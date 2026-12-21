@@ -1,0 +1,6 @@
+# Scoped override for aetheria-cli: host binary hosting the CLI, aetheriad
+# daemon, and rmcp MCP server legitimately performs filesystem, env, network,
+# thread, and clock I/O. Clean stdout framing is enforced via print_stdout lint.
+
+disallowed-types = []
+disallowed-methods = []

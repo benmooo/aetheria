@@ -1,0 +1,34 @@
+[[invariant]]
+id = "no_wall_tunneling"
+kind = "max_penetration"
+severity = "error"
+max_depth = 1.0
+
+[[invariant]]
+id = "finite_transforms"
+kind = "finite_components"
+severity = "fatal"
+components = ["core.transform2d", "core.velocity"]
+
+[[invariant]]
+id = "hp_within_bounds"
+kind = "field_range"
+severity = "error"
+component = "combat.health"
+field = "hp_bp"
+min = 0
+max_field = "max_hp_bp"
+
+[[invariant]]
+id = "non_negative_currency"
+kind = "field_range"
+severity = "error"
+component = "core.inventory"
+field = "gold_bp"
+min = 0
+
+[[invariant]]
+id = "tick_budget_us"
+kind = "tick_duration_max"
+severity = "warn"
+max_us = 2000

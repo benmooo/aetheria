@@ -1,0 +1,182 @@
+# Specification: Command Protocol, CLI & Error Taxonomy
+
+- **Status:** Normative (Baseline v0.1)
+- **Applies To:** `aetheria-protocol`, `aetheria-cli`, `aetheriad`, `rmcp` MCP server, `viewer/`
+- **Related:** [RFC-0001](../rfc/0001-aetheria-architecture.md) · [ADR-0004](../adr/0004-agent-protocol-and-session-lifecycle.md)
+
+Every command below is defined **once** in `aetheria-protocol` using `serde` + `schemars` 1.0 (JSON Schema 2020-12) and compiled into CLI subcommands (`aetheria <namespace> <cmd>`), JSON-RPC 2.0 methods (`<namespace>.<cmd>`), and `rmcp` MCP tools (`aetheria_<namespace>_<cmd>`).
+
+---
+
+## 1. Full Command Catalog (8 Namespaces, 31 Commands)
+
+### `world` — Session & Time-as-an-API
+| Command | Cap | Mutates | Summary | Key Return Fields |
+| :--- | :--- | :--- | :--- | :--- |
+| `world.load` | `mutate` | Yes | Load project, compile specs, run static checks, initialize tick 0. | `world_id`, `tick`, `hash`, `spec_hash`, `validation_report` |
+| `world.unload` | `mutate` | Yes | Tear down session and release retained checkpoints. | `unloaded`, `world_id` |
+| `world.status` | `read` | No | Return active session metadata, tick, hash, retained checkpoint range. | `world_id`, `tick`, `hash`, `checkpoints`, `entity_count` |
+| `world.step` | `mutate` | Yes | Advance simulation by `n` ticks (default `1`) with optional `InputFrame`s. | `tick`, `hash`, `events[]`, `violations[]` |
+| `world.run` | `mutate` | Yes | Execute bounded scenario (`seed`, `ticks`, `inputs`, `capture`). | `RunReport` |
+| `world.rewind` | `mutate` | Yes | Seek deterministically to `target_tick` via nearest checkpoint + replay. | `tick`, `hash`, `restored_from_checkpoint`, `replayed_ticks` |
+| `world.diff` | `read` | No | Structural diff between `tick_a` and `tick_b` (`display` or `strict` mode). | `WorldDiff` (`spawned`, `despawned`, `modified`, `omitted_count`) |
+| `world.snapshot` | `export` | No | Write canonical `WorldSnapshot` (`*.snap.bin`) at current/requested tick. | `artifact_path`, `hash`, `bytes`, `schema_hash` |
+
+### `entity` — ECS Inspection & Live Patching
+| Command | Cap | Mutates | Summary | Key Return Fields |
+| :--- | :--- | :--- | :--- | :--- |
+| `entity.spawn` | `mutate` | Yes | Spawn entity from prefab with typed component overrides. | `entity_id`, `hash` |
+| `entity.despawn` | `mutate` | Yes | Queue entity despawn via deferred `Commands` buffer. | `entity_id`, `hash` |
+| `entity.query` | `read` | No | Paginated query by components, tags, or spatial AABB/circle (ID-sorted). | `entities[]`, `total_count`, `truncated`, `next_cursor` |
+| `entity.inspect` | `read` | No | Return all canonical components and active flags for one `EntityId`. | `entity_id`, `prefab`, `components` |
+| `entity.patch_component` | `mutate` | Yes | Apply schema-validated JSON patch to a component field (float-normalized). | `entity_id`, `component`, `previous`, `current`, `hash` |
+
+### `spec` — Authoring & Schema Introspection
+| Command | Cap | Mutates | Summary | Key Return Fields |
+| :--- | :--- | :--- | :--- | :--- |
+| `spec.validate` | `read` | No | Run schema, reference, budget, and reachability validation on project files. | `ok`, `diagnostics[]`, `spec_hash`, `elapsed_ms` |
+| `spec.reload` | `mutate` | Yes | Recompile TOML specs & Behavior IR atomically at tick boundary. | `ok`, `spec_hash`, `changed_files[]`, `diagnostics[]` |
+| `spec.schema` | `read` | No | Export JSON Schema 2020-12 for commands, TOML files, or ECS components. | `schemas` |
+
+### `script` — Tier-2 Wasmtime Component Management
+| Command | Cap | Mutates | Summary | Key Return Fields |
+| :--- | :--- | :--- | :--- | :--- |
+| `script.list` | `read` | No | List loaded Tier-2 modules, `BLAKE3` hashes, fuel caps, and capabilities. | `modules[]` |
+| `script.reload` | `admin` | Yes | Validate, stage, optional dry-run, and atomically swap `.wasm` module. | `module_id`, `old_hash`, `new_hash`, `diagnostics[]` |
+| `script.inspect` | `read` | No | Return WIT imports/exports, capability diff, and last trap/fuel stats. | `module_id`, `capabilities[]`, `last_fuel_used`, `last_trap` |
+
+### `replay` — Regression Traces
+| Command | Cap | Mutates | Summary | Key Return Fields |
+| :--- | :--- | :--- | :--- | :--- |
+| `replay.record` | `export` | No | Export recorded sparse `InputScript` + checkpoint hashes to `.replay.json`. | `replay_path`, `total_ticks`, `final_hash` |
+| `replay.verify` | `verify` | No | Replay `.replay.json` and assert checkpoints/final hash & invariants. | `passed`, `first_mismatch_tick`, `expected_hash`, `actual_hash`, `violations[]` |
+| `replay.inspect` | `read` | No | Summarize metadata, duration, `spec_hash`, `script_hashes`, input density. | `metadata`, `input_count`, `checkpoint_count` |
+
+### `verify` — Solvers, Invariants & Synthetic QA
+| Command | Cap | Mutates | Summary | Key Return Fields |
+| :--- | :--- | :--- | :--- | :--- |
+| `verify.invariants` | `verify` | No | Evaluate invariant suite on current state or across a replay window. | `passed`, `violations[]`, `checked_ticks` |
+| `verify.reachability` | `verify` | No | Run region-compressed BFS/A* key-lock & clearance solver on level(s). | `reachable`, `solution_path[]`, `unreached_targets[]`, `softlocks[]`, `clearance_issues[]` |
+| `verify.playtest` | `verify` | No | Launch `rayon`-parallel synthetic bots (`scripted` / `fuzz` / `search`). | `job_id` or `sessions`, `win_rate`, `crash_clusters[]`, `minimized_repros[]` |
+| `verify.minimize` | `verify` | No | Run `ddmin` delta debugging to shrink a failing `.replay.json`. | `repro_path`, `original_ticks`, `minimized_ticks`, `signature`, `attempts` |
+
+### `perceive` — Three-Tier Eyes
+| Command | Cap | Mutates | Summary | Key Return Fields |
+| :--- | :--- | :--- | :--- | :--- |
+| `perceive.digest` | `read` | No | Emit Tier-0 semantic JSON digest (`full` or `delta`, ~200–800 tokens). | `SemanticDigest` |
+| `perceive.frame` | `read` | No | Render Tier-1 CPU annotated frame or multi-tick contact sheet (PNG). | `artifact_path`, `legend`, `annotations[]`, `render_ms` |
+| `perceive.diff` | `read` | No | Compare rendered PNG against golden baseline (`channel_tolerance`). | `diff_pct`, `diff_pixel_count`, `changed_bbox`, `diff_artifact_path` |
+
+### `slice` — Human Director Deliverables
+| Command | Cap | Mutates | Summary | Key Return Fields |
+| :--- | :--- | :--- | :--- | :--- |
+| `slice.export` | `export` | No | Export standalone playable `wasm32` slice bundle or replay clip. | `bundle_path`, `manifest`, `viewer_url` |
+| `slice.compare` | `export` | No | Generate side-by-side A/B variant comparison report & contact sheets. | `report_path`, `metric_deltas`, `contact_sheet_a`, `contact_sheet_b` |
+
+---
+
+## 2. Wire Envelopes (JSON-RPC 2.0)
+
+### Request
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 42,
+  "method": "world.step",
+  "params": {
+    "world_id": "w_01j8x",
+    "ticks": 10,
+    "inputs": []
+  }
+}
+```
+
+### Success Response
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 42,
+  "result": {
+    "tick": 10,
+    "hash": "9f2a84c1...",
+    "events": [],
+    "violations": []
+  }
+}
+```
+
+### Streaming Notification (`aetheria/event`)
+```json
+{
+  "jsonrpc": "2.0",
+  "method": "aetheria/event",
+  "params": {
+    "world_id": "w_01j8x",
+    "kind": "verify_progress",
+    "completed": 120,
+    "total": 500,
+    "clusters_found": 1
+  }
+}
+```
+
+---
+
+## 3. CLI Conventions & Exit Codes
+
+```text
+aetheria [--project <DIR>] [--json] [--quiet] <namespace> <command> [flags...]
+aetheria daemon [--socket <PATH>] [--http <ADDR>] [--idle-ttl <SECS>]
+aetheria mcp [--stdio | --http <ADDR>] [--project <DIR>] [--capabilities <LIST>]
+```
+
+- `--json` emits **single canonical JSON object** on `stdout` (zero ANSI colors, zero logs). All diagnostics/logs go strictly to `stderr`.
+- **CLI Exit Codes:**
+
+| Exit Code | Meaning |
+| :--- | :--- |
+| `0` | Success (command completed, validation passed, invariants passed, hashes matched) |
+| `1` | Internal / runtime / I/O / protocol error |
+| `2` | Spec / schema / patch validation error |
+| `3` | Invariant violation, reachability failure, or synthetic verification failure |
+| `4` | Determinism hash mismatch (`replay.verify` / `aetheria-determinism-check`) |
+| `5` | Capability, sandbox, or path-escape security violation |
+
+---
+
+## 4. Standard `ERR_*` Error Taxonomy
+
+| Code | JSON-RPC Code | Exit | Retryable | Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `ERR_INTERNAL` | `-32603` | `1` | No | Unexpected engine error |
+| `ERR_INVALID_PARAMS` | `-32602` | `1` | No | Malformed request payload or missing required argument |
+| `ERR_UNKNOWN_WORLD` | `-32001` | `1` | No | `world_id` not found or expired |
+| `ERR_WORLD_BUSY` | `-32002` | `1` | Yes | World writer lock held by another mutating command |
+| `ERR_CHECKPOINT_EVICTED` | `-32003` | `1` | No | Requested `rewind` tick older than oldest retained checkpoint |
+| `ERR_SPEC_VALIDATION` | `-32010` | `2` | No | TOML syntax, schema, reference, or budget error |
+| `ERR_PREFAB_CYCLE` | `-32011` | `2` | No | Cyclic `extends` chain in prefabs |
+| `ERR_SCHEMA_MISMATCH` | `-32012` | `2` | No | `WorldSnapshot` `schema_hash` or component schema mismatch |
+| `ERR_INVALID_PATCH` | `-32013` | `2` | No | `entity.patch_component` rejected invalid field/type/non-finite float |
+| `ERR_SNAPSHOT_CORRUPT` | `-32014` | `2` | No | Snapshot magic/version invalid or `BLAKE3` MAC failed |
+| `ERR_INVARIANT_FAILED` | `-32020` | `3` | No | One or more `error`/`fatal` invariants failed |
+| `ERR_UNREACHABLE_LEVEL` | `-32021` | `3` | No | Static reachability or key-lock solver failed |
+| `ERR_SOLVER_LIMIT` | `-32022` | `3` | No | Solver exceeded `max_expanded_states` ceiling |
+| `ERR_SCRIPT_TRAP` | `-32023` | `3` | No | Tier-2 Wasm guest trapped or exhausted fuel |
+| `ERR_GOLDEN_DIFF` | `-32024` | `3` | No | Visual diff exceeded `max_diff_pct` threshold |
+| `ERR_HASH_MISMATCH` | `-32030` | `4` | No | Replay/cross-platform `BLAKE3` state hash diverged |
+| `ERR_PATH_ESCAPE` | `-32040` | `5` | No | Path attempted `..` traversal or symlink escape outside project root |
+| `ERR_CAPABILITY_DENIED` | `-32041` | `5` | No | Client or Tier-2 script lacked required capability |
+
+Every diagnostic entry returned in `error.diagnostics[]` or `spec.validate` follows this exact shape:
+
+```json
+{
+  "file": "levels/floor_01_hub.toml",
+  "line": 18,
+  "column": 4,
+  "rule_id": "unknown_legend_glyph",
+  "severity": "error",
+  "message": "Glyph 'Z' is not defined in [legend].",
+  "fix_hint": "Add '\"Z\" = \"<prefab_or_tile>\"' under [legend] or replace 'Z' in layout."
+}
+```

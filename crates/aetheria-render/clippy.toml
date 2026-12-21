@@ -1,0 +1,10 @@
+# Scoped override for aetheria-render: permits Instant (frame timing) and
+# std::fs (asset/readback I/O) while keeping ambient RNG and network forbidden.
+
+disallowed-types = []
+
+disallowed-methods = [
+    { path = "rand::thread_rng", reason = "Cosmetic cues must derive from deterministic PresentationCue events" },
+    { path = "rand::rng", reason = "Cosmetic cues must derive from deterministic PresentationCue events" },
+    { path = "std::net::TcpStream::connect", reason = "Network I/O is forbidden in renderer crates" },
+]

@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  lint-and-wasm:
+    name: Format, Clippy, Feature Guard & wasm32
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Clippy (strict determinism policy)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Feature-unification guard (rapier2d SIMD ban)
+        run: |
+          tree=$(cargo tree -e features -p aetheria-physics)
+          if echo "$tree" | grep -E 'rapier2d feature "(simd-stable|simd-nightly|simd8)"'; then
+            echo "Forbidden rapier2d SIMD feature detected!"
+            exit 1
+          fi
+      - name: Check wasm32-unknown-unknown target portability
+        run: cargo wasm-check
+
+  wasm-determinism:
+    name: WASM Slice & 10k Determinism Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: Swatinem/rust-cache@v2
+      - name: Build release wasm32 slice
+        run: cargo build --target wasm32-unknown-unknown --release -p aetheria-wasm
+      - name: Verify 10,000-tick WASM determinism parity
+        run: node scripts/verify_wasm_determinism.mjs
+
+  viewer:
+    name: Director Console (viewer/) Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Install dependencies
+        working-directory: viewer
+        run: bun install --frozen-lockfile
+      - name: Typecheck & build viewer
+        working-directory: viewer
+        run: bun run typecheck && bun run build
+
+  test:
+    name: Test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+      - uses: Swatinem/rust-cache@v2
+      - name: Run workspace tests
+        run: cargo test --workspace

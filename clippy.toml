@@ -1,0 +1,50 @@
+# Fail-closed workspace determinism policy (ADR-0002, docs/specs/ci-and-quality-gates.md).
+# Clippy resolves clippy.toml upward from CARGO_MANIFEST_DIR, so every simulation
+# crate inherits these bans automatically. Host/I/O crates (aetheria-perception,
+# aetheria-verify, aetheria-render, aetheria-cli) provide minimal per-crate
+# clippy.toml overrides containing only the I/O or timing items they require.
+
+disallowed-types = [
+    { path = "std::collections::HashMap", reason = "Use BTreeMap or IndexMap<K, V, FxBuildHasher> for deterministic iteration" },
+    { path = "std::collections::HashSet", reason = "Use BTreeSet for deterministic iteration" },
+    { path = "std::time::Instant", reason = "Wall-clock time is forbidden in simulation crates" },
+    { path = "std::time::SystemTime", reason = "Wall-clock time is forbidden in simulation crates" },
+]
+
+disallowed-methods = [
+    { path = "rand::thread_rng", reason = "Use aetheria_math::RngStream (ChaCha8Rng)" },
+    { path = "rand::rng", reason = "Use aetheria_math::RngStream (ChaCha8Rng)" },
+    { path = "std::env::var", reason = "Ambient environment access is forbidden in simulation crates" },
+    { path = "std::env::args", reason = "Ambient CLI access is forbidden in simulation crates" },
+    { path = "std::fs::read", reason = "Filesystem I/O is forbidden in simulation crates" },
+    { path = "std::fs::write", reason = "Filesystem I/O is forbidden in simulation crates" },
+    { path = "std::net::TcpStream::connect", reason = "Network I/O is forbidden in simulation crates" },
+    { path = "std::thread::spawn", reason = "Spawning threads inside sim crates breaks determinism" },
+    # Platform-dependent libm transcendentals — route through aetheria-math (libm crate)
+    { path = "f32::sin", reason = "Use aetheria_math::sin_f32 (libm)" },
+    { path = "f32::cos", reason = "Use aetheria_math::cos_f32 (libm)" },
+    { path = "f32::tan", reason = "Use aetheria_math::tan_f32 (libm)" },
+    { path = "f32::asin", reason = "Use aetheria_math::asin_f32 (libm)" },
+    { path = "f32::acos", reason = "Use aetheria_math::acos_f32 (libm)" },
+    { path = "f32::atan", reason = "Use aetheria_math::atan_f32 (libm)" },
+    { path = "f32::atan2", reason = "Use aetheria_math::atan2_f32 (libm)" },
+    { path = "f32::exp", reason = "Use aetheria_math::exp_f32 (libm)" },
+    { path = "f32::ln", reason = "Use aetheria_math::ln_f32 (libm)" },
+    { path = "f32::log2", reason = "Use aetheria_math::log2_f32 (libm)" },
+    { path = "f32::log10", reason = "Use aetheria_math::log10_f32 (libm)" },
+    { path = "f32::powf", reason = "Use aetheria_math::powf_f32 (libm)" },
+    { path = "f32::hypot", reason = "Use aetheria_math::hypot_f32 (libm)" },
+    { path = "f64::sin", reason = "Use aetheria_math::sin_f64 (libm)" },
+    { path = "f64::cos", reason = "Use aetheria_math::cos_f64 (libm)" },
+    { path = "f64::tan", reason = "Use aetheria_math::tan_f64 (libm)" },
+    { path = "f64::asin", reason = "Use aetheria_math::asin_f64 (libm)" },
+    { path = "f64::acos", reason = "Use aetheria_math::acos_f64 (libm)" },
+    { path = "f64::atan", reason = "Use aetheria_math::atan_f64 (libm)" },
+    { path = "f64::atan2", reason = "Use aetheria_math::atan2_f64 (libm)" },
+    { path = "f64::exp", reason = "Use aetheria_math::exp_f64 (libm)" },
+    { path = "f64::ln", reason = "Use aetheria_math::ln_f64 (libm)" },
+    { path = "f64::log2", reason = "Use aetheria_math::log2_f64 (libm)" },
+    { path = "f64::log10", reason = "Use aetheria_math::log10_f64 (libm)" },
+    { path = "f64::powf", reason = "Use aetheria_math::powf_f64 (libm)" },
+    { path = "f64::hypot", reason = "Use aetheria_math::hypot_f64 (libm)" },
+]

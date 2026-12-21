@@ -22,7 +22,7 @@ Traditional game engines are GUI-first. Aetheria inverts the stack into a **prog
 ```mermaid
 flowchart TD
     CLI["aetheria-cli\n(CLI + aetheriad + rmcp MCP)"] --> PROTO["aetheria-protocol\n(Commands + JSON Schema)"]
-    VIEWER["viewer/\n(TS/React Director Console)"] -. WebSocket .-> PROTO
+    VIEWER["viewer/\n(TS/React Director Console)"] -. WebSocket / HTTP .-> CLI
     PROTO --> VERIFY["aetheria-verify\n(Invariants, Solvers, Bots)"]
     PROTO --> PERC["aetheria-perception\n(Semantic Digest + tiny-skia)"]
     PROTO --> RENDER["aetheria-render\n(wgpu 2D Pipeline)"]
@@ -45,13 +45,13 @@ flowchart TD
 
 | Layer | Technology |
 | :--- | :--- |
-| **Core** | Rust (Edition 2024, `rustc 1.100+`), native + `wasm32-unknown-unknown` |
-| **ECS & State** | Custom deterministic `aetheria-ecs`, `postcard` snapshots, `blake3` checksums |
-| **Math & Physics** | Fixed-point discrete economy (`i64`), `libm`, `ChaCha8Rng`, `rapier2d` (`enhanced-determinism`) |
-| **Authoring** | TOML specs & tables + embedded ASCII/RLE tilemaps + `schemars` JSON Schema 2020-12 |
-| **Scripting** | Tier-1 declarative Behavior IR · Tier-2 `wasmtime` + WIT (`nan_canonicalization`, fuel) |
+| **Core** | Rust (Edition 2024, MSRV `1.98+`, pinned `1.100.x`), native + `wasm32-unknown-unknown` |
+| **ECS & State** | Custom deterministic Sparse-Set `aetheria-ecs`, `postcard` snapshots, `blake3` checksums |
+| **Math & Physics** | Fixed-point discrete economy (`i64` bp), `libm`, `ChaCha8Rng`, `rapier2d` (`enhanced-determinism`, no SIMD features) |
+| **Authoring** | TOML specs & tables + embedded ASCII/RLE tilemaps + `schemars` 1.0 JSON Schema 2020-12 |
+| **Scripting** | Tier-1 declarative Behavior IR · Tier-2 `wasmtime` + WIT (native-only `wasmtime-host`, fuel, NaN canonicalization) |
 | **Agent Surface** | `aetheria` CLI · `aetheriad` JSON-RPC 2.0 daemon · `rmcp` MCP server |
-| **Perception & Viewer** | Tier-0 JSON digest · Tier-1 `tiny-skia` PNG · Tier-2 `wgpu` · TS/Vite/React `viewer/` |
+| **Perception & Viewer** | Tier-0 JSON digest · Tier-1 `tiny-skia` PNG (bundled font) · Tier-2 `wgpu` · TS/Vite/React `viewer/` |
 
 ---
 
@@ -59,11 +59,21 @@ flowchart TD
 
 > **Phase:** Architecture & Foundation (Legacy WebGL v0 prototype purged on 2026-12-21).
 
+- **Documentation Hub:** [docs/README.md](docs/README.md)
 - **RFC:** [RFC-0001: Aetheria Architecture & Tech Stack Blueprint](docs/rfc/0001-aetheria-architecture.md)
 - **ADRs:**
   - [ADR-0001: Core Tech Stack Selection](docs/adr/0001-tech-stack.md)
   - [ADR-0002: Determinism, Snapshotting & Structural Diffing](docs/adr/0002-determinism-and-snapshotting.md)
   - [ADR-0003: Two-Tier Scripting & Declarative Specs](docs/adr/0003-scripting-and-declarative-specs.md)
+  - [ADR-0004: Agent Protocol, Session Lifecycle & Transport Hygiene](docs/adr/0004-agent-protocol-and-session-lifecycle.md)
+  - [ADR-0005: Three-Tier Perception Pyramid & Shared `DrawList` IR](docs/adr/0005-perception-pyramid-and-drawlist-ir.md)
+  - [ADR-0006: Verification Harness, Reachability Solvers & Synthetic QA](docs/adr/0006-verification-harness-and-synthetic-qa.md)
+  - [ADR-0007: ECS Memory Model, `EntityId` Recycling & Schema Evolution](docs/adr/0007-ecs-memory-model-and-schema-evolution.md)
+- **Specifications:**
+  - [File Formats & Binary Snapshot Layout](docs/specs/file-formats.md)
+  - [Command Protocol, CLI & Error Taxonomy](docs/specs/protocol-and-cli.md)
+  - [`aetheria-blueprint` — 2D Action-Roguelike](docs/specs/blueprint-roguelike.md)
+  - [CI Pipeline, Compiler Policy & Multi-Agent Studio Gates](docs/specs/ci-and-quality-gates.md)
 - **Roadmap & Linear Tracking:** [docs/roadmap.md](docs/roadmap.md)
 
 ## License

@@ -1,0 +1,7 @@
+# Portable determinism policy (ADR-0002):
+# NEVER pass -C target-cpu=native or -C target-feature=+fma to simulation or
+# release builds. Cross-platform BLAKE3 hashes must match across aarch64,
+# x86_64, and wasm32-unknown-unknown.
+
+[alias]
+wasm-check = "check --target wasm32-unknown-unknown -p aetheria-math -p aetheria-ecs -p aetheria-physics -p aetheria-spec -p aetheria-script -p aetheria-sim -p aetheria-blueprint -p aetheria-perception -p aetheria-render"

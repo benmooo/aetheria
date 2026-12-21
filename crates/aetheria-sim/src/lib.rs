@@ -1,0 +1,27 @@
+//! Core fixed-timestep simulation runner, input log replay, snapshot ring buffer,
+//! and Time-as-an-API (`run`, `step`, `rewind`, `diff`) surface.
+
+mod error;
+mod events;
+mod input;
+mod runner;
+mod snapshot;
+
+pub use error::SimError;
+pub use events::{InvariantViolation, PresentationCue, Severity, SimEvent, TickPhase};
+pub use input::{
+    BUTTON_DASH, BUTTON_INTERACT, BUTTON_PRIMARY, BUTTON_SECONDARY, BUTTON_USE_ITEM, HoldMode,
+    InputFrame, InputScript, REPLAY_FORMAT_VERSION, ReplayCheckpoint, ReplayInputEntry, ReplayLog,
+};
+pub use runner::{
+    NoopHooks, PhaseContext, ReplayVerifyReport, RewindReport, RunReport, RunRequest, SimHooks,
+    SimRunner, SimWorld, StepReport,
+};
+pub use snapshot::{
+    SIM_HASH_DOMAIN, SimHashHeader, SimSnapshot, SnapshotRingBuffer, compute_sim_hash,
+};
+
+/// Returns this crate's canonical workspace name.
+pub const fn crate_name() -> &'static str {
+    "aetheria-sim"
+}

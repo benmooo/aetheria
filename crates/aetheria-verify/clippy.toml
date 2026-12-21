@@ -1,0 +1,16 @@
+# Scoped override for aetheria-verify: permits Instant (telemetry/budgets),
+# std::fs (replay/repro I/O), and std::thread (parallel bot harnesses) while
+# keeping HashMap/HashSet, ambient RNG, and network access strictly forbidden.
+
+disallowed-types = [
+    { path = "std::collections::HashMap", reason = "Use BTreeMap or IndexMap<K, V, FxBuildHasher> for deterministic aggregation" },
+    { path = "std::collections::HashSet", reason = "Use BTreeSet for deterministic coverage tracking" },
+]
+
+disallowed-methods = [
+    { path = "rand::thread_rng", reason = "Use deterministic per-worker seeded RNG streams" },
+    { path = "rand::rng", reason = "Use deterministic per-worker seeded RNG streams" },
+    { path = "std::env::var", reason = "Pass explicit config rather than reading ambient env vars" },
+    { path = "std::env::args", reason = "Ambient CLI access is forbidden in library crates" },
+    { path = "std::net::TcpStream::connect", reason = "Network I/O is forbidden in verification harness" },
+]

@@ -24,3 +24,6 @@ viewer/*.local
 *.swp
 *.swo
 *~
+
+# Generated WASM artifact (copied by viewer/scripts/sync-wasm.mjs)
+/viewer/public/aetheria_wasm.wasm

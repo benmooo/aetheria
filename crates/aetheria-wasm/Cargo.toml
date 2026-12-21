@@ -1,0 +1,32 @@
+[package]
+name = "aetheria-wasm"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+aetheria-math = { workspace = true }
+aetheria-ecs = { workspace = true }
+aetheria-physics = { workspace = true }
+aetheria-script = { workspace = true }
+aetheria-sim = { workspace = true }
+aetheria-blueprint = { workspace = true }
+aetheria-perception = { workspace = true }
+aetheria-verify = { workspace = true }
+aetheria-spec = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+blake3 = { workspace = true }
+
+[lints.rust]
+# Allows `#[unsafe(no_mangle)]` extern "C" WASM FFI boundary exports.
+unsafe_code = "allow"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+disallowed_types = "deny"
+disallowed_methods = "deny"

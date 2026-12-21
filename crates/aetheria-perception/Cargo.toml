@@ -1,0 +1,24 @@
+[package]
+name = "aetheria-perception"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+aetheria-ecs.workspace = true
+aetheria-math.workspace = true
+aetheria-sim.workspace = true
+aetheria-spec.workspace = true
+png.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tiny-skia.workspace = true
+
+[dev-dependencies]
+blake3.workspace = true
+
+[lints]
+workspace = true

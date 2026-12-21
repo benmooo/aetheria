@@ -8,6 +8,12 @@
   - [ADR-0001: Core Tech Stack Selection](../adr/0001-tech-stack.md)
   - [ADR-0002: Determinism, Snapshotting & Structural Diffing](../adr/0002-determinism-and-snapshotting.md)
   - [ADR-0003: Two-Tier Scripting & Declarative Specs](../adr/0003-scripting-and-declarative-specs.md)
+  - [ADR-0004: Agent Protocol, Session Lifecycle & Transport Hygiene](../adr/0004-agent-protocol-and-session-lifecycle.md)
+  - [ADR-0005: Three-Tier Perception Pyramid & Shared `DrawList` IR](../adr/0005-perception-pyramid-and-drawlist-ir.md)
+  - [ADR-0006: Verification Harness, Reachability Solvers & Synthetic QA](../adr/0006-verification-harness-and-synthetic-qa.md)
+  - [ADR-0007: ECS Memory Model, `EntityId` Recycling & Schema Evolution](../adr/0007-ecs-memory-model-and-schema-evolution.md)
+- **Related Specifications:**
+  - [Documentation Hub](../README.md) · [File Formats](../specs/file-formats.md) · [Protocol & CLI](../specs/protocol-and-cli.md) · [Blueprint Roguelike](../specs/blueprint-roguelike.md) · [CI & Quality Gates](../specs/ci-and-quality-gates.md)
 
 ---
 
@@ -64,16 +70,16 @@ Full trade-off matrices and rejected alternatives are documented in [ADR-0001](.
 
 | Layer | Choice | Key Rationale |
 | :--- | :--- | :--- |
-| **Core Language** | **Rust (Edition 2024, `rustc 1.100+`)** | Memory safety, fearless parallelism (`rayon`), native speed, first-class `wasm32-unknown-unknown` target, and strong proc-macro/schema ecosystem. |
-| **ECS** | **Custom deterministic ECS (`aetheria-ecs`)** | Archetype/sparse-set hybrid with stable `EntityId(u32 index, u32 gen)`, guaranteed ID-sorted iteration, `schemars` component registry, `postcard` snapshots, and structural JSON diffing. Zero hidden parallelism hazards. |
-| **Math & RNG** | **Integer ticks + fixed-point economy (`i64`) + `libm` + `ChaCha8Rng`** | Discrete ticks (`u64`), basis-points/millicoins (`i64`) for economy/damage, canonical `libm` transcendentals, and hierarchical PRNG streams `H(world_seed, subsystem_id, tick)`. |
-| **Physics (2D Wedge)** | **`rapier2d` (`enhanced-determinism`, `serde-serialize`, no `simd8`)** | Mature continuous collision detection (CCD) with cross-platform determinism mode and full serde snapshot support. Trait-wrapped for future `rapier3d`. |
+| **Core Language** | **Rust (Edition 2024, MSRV `1.98+`, pinned `1.100.x` in `rust-toolchain.toml`)** | Memory safety, fearless parallelism (`rayon`), native speed, first-class `wasm32-unknown-unknown` target, and strong proc-macro/schema ecosystem. |
+| **ECS** | **Custom deterministic Sparse-Set ECS (`aetheria-ecs`)** | Dense Sparse-Set columns with stable `EntityId(u32 index, u32 gen)`, min-index recycling, `BLAKE3`-derived `ComponentTypeId`, ID-sorted iteration, `schemars` 1.0 registry, `postcard` snapshots, and structural JSON diffing ([ADR-0007](../adr/0007-ecs-memory-model-and-schema-evolution.md)). |
+| **Math & RNG** | **Integer ticks + fixed-point economy (`i64` bp) + `libm` + `ChaCha8Rng`** | Discrete ticks (`u64`), basis-points (`i64`) for HP/economy/damage, canonical `libm` transcendentals, signed-zero normalization, and hierarchical PRNG streams `H(world_seed, subsystem_id, tick)`. |
+| **Physics (2D Wedge)** | **`rapier2d` (`enhanced-determinism`, `serde-serialize`; forbidding `simd-stable`, `simd-nightly`, `simd8`)** | Mature continuous collision detection (CCD) with cross-platform determinism mode and full serde snapshot support (including `NarrowPhase`, joints, and islands). Trait-wrapped for future `rapier3d`. |
 | **Checksums & Hashing** | **`blake3`** | Fast, portable, cryptographic canonical world-state hash every N ticks for instant desync detection and replay verification. |
-| **Serialization** | **`postcard` (binary snapshots) + canonical JSON (wire/diff)** | Compact, deterministic binary layout for ring-buffer checkpoints; deterministic key-ordered JSON for diffs, traces, and agent APIs. |
-| **Authoring Format** | **TOML specs/prefabs/tables + embedded ASCII/RLE tilemaps** | Human- and LLM-friendly, clean line-based `git diff`, zero YAML indentation hazards, validated against JSON Schema 2020-12 via `schemars`. |
-| **Scripting (2-Tier)** | **Tier 1: Declarative TOML → Behavior IR**<br>**Tier 2: `wasmtime` + Component Model (WIT)** | 80% of content is intent-level data. Custom logic runs in isolated Wasm with `nan_canonicalization = true`, `consume_fuel(true)`, zero ambient WASI, and stateless hot reload. Optional `mlua` (Luau) adapter behind `ScriptHost`. |
-| **Agent Protocol & CLI** | **`aetheriad` daemon + `aetheria` CLI + `rmcp` MCP server** | Single typed command registry compiled once into CLI flags, JSON-RPC 2.0 (Unix socket / stdio / streamable HTTP), and official Rust MCP server with `schemars` schemas. |
-| **Perception (Eyes)** | **Tier 0: Semantic JSON Digest**<br>**Tier 1: `tiny-skia` + `png` (CPU)**<br>**Tier 2: `wgpu` (GPU)** | Zero-GPU CI/Docker support for Tier 0 & Tier 1 annotated contact sheets and hitbox overlays; GPU parity via `wgpu` (Vulkan/Metal/DX12/WebGPU; Lavapipe/WARP in CI). |
+| **Serialization** | **`postcard` (ephemeral binary snapshots) + canonical JSON (wire/diff/replays)** | Compact, deterministic binary layout for ring-buffer checkpoints (`AETH` framing + `schema_hash` + `BLAKE3` MAC); canonical key-ordered JSON for diffs, traces, `.replay.json`, and agent APIs. |
+| **Authoring Format** | **TOML specs/prefabs/tables + embedded ASCII/RLE tilemaps** | Human- and LLM-friendly, clean line-based `git diff`, zero YAML indentation hazards, validated against JSON Schema 2020-12 via `schemars` 1.0 ([File Formats](../specs/file-formats.md)). |
+| **Scripting (2-Tier)** | **Tier 1: Declarative TOML → Behavior IR**<br>**Tier 2: `wasmtime` + WIT (native-only `wasmtime-host` feature)** | 80% of content is portable intent-level data. Custom logic runs in isolated Wasm with `cranelift_nan_canonicalization(true)`, `relaxed_simd_deterministic(true)`, `consume_fuel(true)`, `memory_init_cow(false)`, zero ambient WASI, and stateless hot reload ([ADR-0003](../adr/0003-scripting-and-declarative-specs.md)). |
+| **Agent Protocol & CLI** | **`aetheriad` daemon + `aetheria` CLI + `rmcp` MCP server** | Single typed command registry (`schemars` 1.0) compiled once into CLI flags, JSON-RPC 2.0 (Unix socket / stdio / WebSocket / Streamable HTTP), and official Rust MCP server ([ADR-0004](../adr/0004-agent-protocol-and-session-lifecycle.md)). |
+| **Perception (Eyes)** | **Tier 0: Semantic JSON Digest**<br>**Tier 1: `tiny-skia` + bundled font (CPU)**<br>**Tier 2: `wgpu` (GPU)** | Zero-GPU CI/Docker support for Tier 0 & Tier 1 annotated contact sheets and hitbox overlays using a shared `DrawList` IR; GPU parity via `wgpu` (Vulkan/Metal/DX12/WebGPU; Lavapipe/WARP in CI) ([ADR-0005](../adr/0005-perception-pyramid-and-drawlist-ir.md)). |
 | **Director Console** | **`viewer/` (TypeScript + Vite + React + WebSocket) + `wasm32` slice exporter** | Thin visual lens over `aetheriad` and exported replays. Humans scrub timelines, inspect overlays, test playable slices, and compare A/B variants in any browser. |
 | **Parallelism & Build** | **`rayon` (bot farms) + `tokio` (daemon I/O) + `just`** | Strict separation between synchronous deterministic sim threads and async protocol/UI I/O. |
 
@@ -86,7 +92,7 @@ Aetheria is structured as a **12-crate Cargo workspace** plus the thin **`viewer
 ```mermaid
 flowchart TD
     CLI["aetheria-cli\n(CLI binary + aetheriad + rmcp MCP)"] --> PROTO["aetheria-protocol\n(Command/Query envelopes + JSON Schema)"]
-    VIEWER["viewer/\n(TS/React Director Console)"] -. WebSocket / JSON-RPC .-> PROTO
+    VIEWER["viewer/\n(TS/React Director Console)"] -. WebSocket / HTTP JSON-RPC .-> CLI
     VIEWER -. Loads WASM .-> SLICE["wasm32 Playable Slice"]
 
     PROTO --> VERIFY["aetheria-verify\n(Invariants, Solvers, Bots, Minimizer)"]
@@ -116,13 +122,13 @@ flowchart TD
 | :--- | :--- | :--- |
 | `aetheria-math` | Tick clock types, fixed-point scalars (`Millicoin`, `BasisPoints`, `Fixed32`), `libm` wrappers, deterministic `RngStream` (`ChaCha8Rng`), `StateHash` (`blake3`). | `std::time::Instant`, `std::thread`, `rand::thread_rng`, I/O. |
 | `aetheria-ecs` | Deterministic `World`, `EntityId(index, gen)`, dense component columns, sorted query iterators, `ComponentMeta` + `schemars` registry, `postcard` snapshot/restore, structural JSON diff. | Physics, rendering, async runtimes, filesystem. |
-| `aetheria-physics` | `PhysicsBackend` trait + `Rapier2dBackend` (`enhanced-determinism`, `serde-serialize`), CCD, deterministic collision event queue sorted by `(entity_a, entity_b)`. | Rendering, scripting, I/O, `simd8`. |
+| `aetheria-physics` | `PhysicsBackend` trait + `Rapier2dBackend` (`enhanced-determinism`, `serde-serialize`), CCD, deterministic collision event queue sorted by `(entity_a, entity_b)`. | Rendering, scripting, I/O, `simd-stable`, `simd-nightly`, `simd8`. |
 | `aetheria-spec` | TOML parser, `schemars` validator, ASCII/RLE tilemap compiler, prefab inheritance resolver, declarative weapon/enemy/room IR builder. | Rendering, network, wall-clock time. |
-| `aetheria-script` | Tier-1 compiled Behavior IR VM + `ScriptHost` trait + Tier-2 `wasmtime` WIT runtime (`nan_canonicalization`, fuel metering, stateless hot reload). | Ambient WASI, filesystem, network, clocks. |
+| `aetheria-script` | Tier-1 compiled Behavior IR VM + `ScriptHost` trait + Tier-2 `wasmtime` WIT runtime gated behind native-only `wasmtime-host` feature (`cranelift_nan_canonicalization`, `relaxed_simd_deterministic`, fuel metering, stateless hot reload). | Ambient WASI, filesystem, network, clocks. |
 | `aetheria-sim` | Core simulation runner: fixed 60 Hz tick driver, input log record/replay, snapshot ring buffer, `run()`/`step()`/`rewind()`/`diff()` API, telemetry & event buffer. | `wgpu`, `tiny-skia`, `tokio`, UI. |
-| `aetheria-perception` | Tier-0 semantic scene-graph digest, spatial queries, event summaries, and Tier-1 CPU rasterizer (`tiny-skia`) producing annotated PNG frames, contact sheets, and golden diffs. | `wgpu`, GPU drivers, windowing. |
-| `aetheria-verify` | Static save-time validators, runtime invariant evaluators, BFS/A* reachability & key-lock solver, `rayon`-parallel bots (scripted, fuzzer, search), delta-debugging minimizer. | GPU drivers, UI. |
-| `aetheria-render` | Tier-2 `wgpu` 2D sprite/tile/overlay renderer with offscreen readback and browser WebGPU/WebGL2 support. Purely consumes immutable `WorldSnapshot`s. | Mutation of simulation state. |
+| `aetheria-perception` | Shared `DrawList` IR, Tier-0 semantic scene-graph digest, spatial queries, event summaries, and Tier-1 CPU rasterizer (`tiny-skia` + bundled deterministic font) producing annotated PNG frames, contact sheets, and golden diffs. | `wgpu`, GPU drivers, windowing, host OS fonts. |
+| `aetheria-verify` | Static save-time validators, runtime invariant evaluators, region-compressed BFS/A* reachability & key-lock solver, `rayon`-parallel bots (scripted, fuzzer, search), delta-debugging minimizer. | GPU drivers, UI. |
+| `aetheria-render` | Tier-2 `wgpu` 2D sprite/tile/overlay renderer with offscreen readback and browser WebGPU/WebGL2 support. Purely consumes immutable `WorldSnapshot` pairs, `DrawList` IR, and downstream `PresentationCue` events. | Mutation of simulation state. |
 | `aetheria-protocol` | Single source of truth for typed commands, queries, responses, error codes, capability scopes, and auto-generated JSON Schema 2020-12 descriptors. | Direct GPU access. |
 | `aetheria-blueprint` | Opinionated 2D action-roguelike starter skeleton (rooms, doors, player controller, combat, projectiles, loot, AI states, invariant pack, reference bots). | Hardcoded UI. |
 | `aetheria-cli` | Ships `aetheria` CLI binary, `aetheriad` local Unix-socket/HTTP daemon, and `rmcp` MCP stdio/HTTP server. | Game-specific hacks outside `blueprint`. |
@@ -181,7 +187,13 @@ pub struct RunReport {
   - `hash_a`, `hash_b`
 - **Cross-platform CI gate:** Every PR replays a canonical 10,000-tick blueprint scenario on **macOS ARM64**, **Linux x86_64**, and **`wasm32-unknown-unknown`**. Mismatched `BLAKE3` hashes fail CI immediately.
 
-See [ADR-0002](../adr/0002-determinism-and-snapshotting.md) for compiler flags, NaN handling, and snapshot internals.
+### 5.4 Coordinate System, Units & Presentation Boundary
+
+- **Y-down screen-aligned 2D coordinates:** `(0.0, 0.0)` top-left, `+X` East, `+Y` South, `1 tile = 16.0` world units ([ADR-0005 §2](../adr/0005-perception-pyramid-and-drawlist-ir.md)).
+- **Explicit units:** `_ticks` (`TICK_HZ = 60`), `_bp` (`i64` basis points, `100 bp = 1.00` unit) for HP/damage/economy/drop weights, and finite normalized `f32` (`-0.0` → `+0.0`) for spatial physics.
+- **Authoritative vs presentation:** `hitstop_ticks` and `invuln_ticks` are authoritative simulation state inside `BLAKE3` hashes. Audio SFX triggers, screen shake, cosmetic particles, and render interpolation (`alpha ∈ [0, 1]`) are purely downstream consumers of `PresentationCue` events and never affect hashes. See [Blueprint Specification](../specs/blueprint-roguelike.md).
+
+See [ADR-0002](../adr/0002-determinism-and-snapshotting.md) for compiler flags, Clippy bans, `NarrowPhase` snapshotting, and `postcard` rules.
 
 ---
 
@@ -260,7 +272,7 @@ layout = """
 
 ### 6.3 Core Typed Command Catalog (CLI / JSON-RPC / MCP)
 
-Every command shares one typed Rust struct (`schemars::JsonSchema` + `serde`), guaranteeing exact parity across `aetheria <cmd>`, `aetheriad` JSON-RPC 2.0, and `rmcp` MCP tools.
+Every command shares one typed Rust struct (`schemars` 1.0 + `serde`), guaranteeing exact parity across `aetheria <namespace> <cmd>`, `aetheriad` JSON-RPC 2.0, and `rmcp` MCP tools. Below is the core subset — the full **8-namespace, 31-command catalog**, error taxonomy (`ERR_*`), CLI exit codes, and `Diagnostic` schema live in [Protocol & CLI Spec](../specs/protocol-and-cli.md) and [ADR-0004](../adr/0004-agent-protocol-and-session-lifecycle.md).
 
 | Command | Purpose | Key Return Fields |
 | :--- | :--- | :--- |
@@ -297,13 +309,13 @@ Raw 1080p screenshots burn thousands of tokens while hiding exact entity IDs, ve
     "id": "e1",
     "pos": [112.5, 48.0],
     "vel": [2.0, 0.0],
-    "hp": 80,
-    "max_hp": 100,
+    "hp_bp": 8000,
+    "max_hp_bp": 10000,
     "state": "dash",
-    "cooldowns": { "dash": 14, "primary": 0 }
+    "cooldowns_ticks": { "dash": 14, "primary": 0 }
   },
   "nearby_entities": [
-    { "id": "e14", "prefab": "slime_basic", "rel": [28.0, -4.0], "dist": 28.3, "hp": 20, "state": "chase" },
+    { "id": "e14", "prefab": "slime_basic", "rel": [28.0, -4.0], "dist": 28.3, "hp_bp": 2000, "state": "chase" },
     { "id": "e7",  "prefab": "wall_solid",  "rel": [6.5, 0.0],   "dist": 6.5,  "overlap": true }
   ],
   "events_this_tick": [
@@ -312,7 +324,9 @@ Raw 1080p screenshots burn thousands of tokens while hiding exact entity IDs, ve
   "violations": [
     { "rule": "no_wall_tunneling", "severity": "error", "entities": ["e1", "e7"], "detail": "penetration 1.75 > max 1.0" }
   ],
-  "diff_summary": { "modified": 3, "spawned": 0, "despawned": 0 }
+  "diff_summary": { "modified": 3, "spawned": 0, "despawned": 0 },
+  "omitted_entities": 0,
+  "omitted_events": 0
 }
 ```
 
@@ -373,9 +387,19 @@ package aetheria:sim@0.1.0;
 
 interface host {
     record entity-id { index: u32, gen: u32 }
-    get-pos: func(id: entity-id) -> option<tuple<f32, f32>>;
+    record vec2 { x: f32, y: f32 }
+
+    // Read-only world queries (bounded & canonical EntityId order)
+    get-pos: func(id: entity-id) -> option<vec2>;
+    get-hp-bp: func(id: entity-id) -> option<i64>;
+    query-radius: func(center: vec2, radius: f32, tag: string, max-results: u32) -> list<entity-id>;
+
+    // Explicit mutation intents queued for the canonical tick phase
     apply-impulse: func(id: entity-id, dx: f32, dy: f32);
+    spawn-prefab: func(prefab: string, pos: vec2) -> option<entity-id>;
     emit-event: func(kind: string, payload-json: string);
+
+    // Deterministic subsystem PRNG (maps to RngSubsystem::Script + stream)
     rng-next-u32: func(stream: u32) -> u32;
 }
 
@@ -385,9 +409,11 @@ world gameplay-system {
 }
 ```
 
-- **Hot reload without state loss:** Scripts are **stateless systems** over host ECS state. Reloading a compiled `.wasm` module swaps the component instance between ticks while leaving world memory intact.
-- **Content guardrails:** Every procedural/AI asset passes budget checks (dimensions, triangle/sprite count, memory cap, collider complexity, palette distance) before entering a level.
-- **Multi-agent studio contracts:** Specialized sub-agents (systems, level design, narrative, QA) operate in isolated **Git worktrees**, each modifying strictly scoped paths and gated by the same deterministic `aetheria spec validate` + `aetheria verify` CI command before merge.
+- **Host-boundary & `wasm32` guardrails:** All floats passed from guest to host are validated finite and signed-zero normalized; `query-radius` clamps `max-results` (`<= 128`); `wasmtime` is gated behind native-only feature `wasmtime-host` so Tier-1 slices compile cleanly to `wasm32-unknown-unknown` ([ADR-0003](../adr/0003-scripting-and-declarative-specs.md)).
+- **Hot reload without state loss:** Scripts are **stateless systems** over host ECS state. Reloading a compiled `.wasm` module swaps the component instance atomically between ticks while leaving world memory intact.
+- **Content guardrails:** Every procedural/AI asset passes budget checks (dimensions, triangle/sprite count, memory cap, collider complexity, palette distance) declared in `game.toml` and `assets/manifest.toml`.
+- **Security & operational guardrails:** Daemon binds to Unix socket (`0600`) or `127.0.0.1` by default, enforces project-root path canonicalization against `..`/symlink escapes, scopes commands by capability (`read`, `mutate`, `verify`, `export`, `admin`), and routes all `tracing` logs strictly to `stderr` to preserve clean MCP `stdio` framing ([ADR-0004](../adr/0004-agent-protocol-and-session-lifecycle.md)).
+- **Multi-agent studio contracts:** Specialized sub-agents (systems, level design, balance, QA) operate in isolated **Git worktrees**, each modifying strictly scoped paths and gated by the deterministic CI pipeline before merge ([CI & Quality Gates](../specs/ci-and-quality-gates.md)).
 
 ---
 

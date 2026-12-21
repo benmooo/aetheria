@@ -3,7 +3,7 @@
 - **Workspace:** `akatsukii` (`https://linear.app/akatsukii`)
 - **Team:** `Akatsukii` (`AKA`)
 - **Last Synced:** 2026-12-21
-- **Architecture Source of Truth:** [RFC-0001](rfc/0001-aetheria-architecture.md) · [ADR-0001](adr/0001-tech-stack.md) · [ADR-0002](adr/0002-determinism-and-snapshotting.md) · [ADR-0003](adr/0003-scripting-and-declarative-specs.md)
+- **Architecture Source of Truth:** [Docs Hub](README.md) · [RFC-0001](rfc/0001-aetheria-architecture.md) · [ADR-0001](adr/0001-tech-stack.md)–[ADR-0007](adr/0007-ecs-memory-model-and-schema-evolution.md) · [Specs](specs/file-formats.md)
 
 > **Workspace plan note:** Linear's current workspace tier does not enable team-scoped initiatives (`leadTeam`) or nested `subInitiatives` (Enterprise feature). All three initiatives (`I-1`, `I-2`, `I-3`) are created as peer workspace-level initiatives, and each Project is linked directly to both `I-1` and its corresponding horizon (`I-2` or `I-3`).
 

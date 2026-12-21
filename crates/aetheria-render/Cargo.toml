@@ -1,0 +1,18 @@
+[package]
+name = "aetheria-render"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+aetheria-ecs = { workspace = true }
+aetheria-math = { workspace = true }
+aetheria-perception = { workspace = true }
+aetheria-sim = { workspace = true }
+schemars = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

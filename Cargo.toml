@@ -1,0 +1,65 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/aetheria-math",
+    "crates/aetheria-ecs",
+    "crates/aetheria-physics",
+    "crates/aetheria-spec",
+    "crates/aetheria-script",
+    "crates/aetheria-sim",
+    "crates/aetheria-blueprint",
+    "crates/aetheria-perception",
+    "crates/aetheria-verify",
+    "crates/aetheria-render",
+    "crates/aetheria-protocol",
+    "crates/aetheria-cli",
+    "crates/aetheria-wasm",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+license = "MIT"
+
+[workspace.dependencies]
+aetheria-math = { path = "crates/aetheria-math" }
+aetheria-ecs = { path = "crates/aetheria-ecs" }
+aetheria-physics = { path = "crates/aetheria-physics" }
+aetheria-spec = { path = "crates/aetheria-spec" }
+aetheria-script = { path = "crates/aetheria-script" }
+aetheria-sim = { path = "crates/aetheria-sim" }
+aetheria-blueprint = { path = "crates/aetheria-blueprint" }
+aetheria-perception = { path = "crates/aetheria-perception" }
+aetheria-verify = { path = "crates/aetheria-verify" }
+aetheria-render = { path = "crates/aetheria-render" }
+aetheria-protocol = { path = "crates/aetheria-protocol" }
+
+# Canonical Horizon 1 shared dependencies (ADR-0001 / ADR-0002)
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+blake3 = "1"
+postcard = { version = "1", features = ["alloc"] }
+libm = "0.2"
+rand_core = "0.9"
+rand_chacha = "0.9"
+schemars = "1"
+toml = "0.8"
+thiserror = "2"
+# enhanced-determinism + serde-serialize; NEVER enable simd-stable, simd-nightly, or simd8.
+rapier2d = { version = "0.36", default-features = false, features = ["dim2", "f32", "enhanced-determinism", "serde-serialize"] }
+tiny-skia = "0.11"
+png = "0.17"
+rayon = "1"
+clap = { version = "4", features = ["derive"] }
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+disallowed_types = "deny"
+disallowed_methods = "deny"
