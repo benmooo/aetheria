@@ -17,6 +17,9 @@ wasm-slice:
 wasm-determinism:
     node scripts/verify_wasm_determinism.mjs
 
+wasmtime-test:
+    cargo test -p aetheria-script --features wasmtime-host
+
 viewer-build:
     cd viewer && bun run typecheck && bun run build
 

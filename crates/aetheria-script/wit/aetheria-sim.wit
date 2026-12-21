@@ -1,0 +1,24 @@
+package aetheria:sim@0.1.0;
+
+interface host {
+    record entity-id { index: u32, gen: u32 }
+    record vec2 { x: f32, y: f32 }
+
+    // Read-only world queries (bounded & canonical EntityId order)
+    get-pos: func(id: entity-id) -> option<vec2>;
+    get-hp-bp: func(id: entity-id) -> option<i64>;
+    query-radius: func(center: vec2, radius: f32, tag: string, max-results: u32) -> list<entity-id>;
+
+    // Explicit mutation intents queued for the canonical tick phase
+    apply-impulse: func(id: entity-id, dx: f32, dy: f32);
+    spawn-prefab: func(prefab: string, pos: vec2) -> option<entity-id>;
+    emit-event: func(kind: string, payload-json: string);
+
+    // Deterministic subsystem PRNG (maps to RngSubsystem::Script + stream)
+    rng-next-u32: func(stream: u32) -> u32;
+}
+
+world gameplay-system {
+    import host;
+    export on-tick: func(tick: u64, dt-ticks: u32) -> result<_, string>;
+}

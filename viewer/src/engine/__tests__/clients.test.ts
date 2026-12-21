@@ -109,6 +109,103 @@ describe('DaemonHttpClient JSON-RPC 2.0 framing', () => {
     );
     expect((frameCall?.body?.params as Record<string, unknown>)?.include_png_base64).toBe(true);
   });
+
+  test('dispatches Horizon 2 Scale QA RPCs (runSweep, runGuardrails, auditWorktree)', async () => {
+    const methods: string[] = [];
+    const mockFetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as {
+        id: number;
+        method: string;
+        params: Record<string, unknown>;
+      };
+      methods.push(body.method);
+      if (body.method === 'verify.sweep') {
+        return new Response(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id: body.id,
+            result: {
+              report: {
+                level_id: 'floor_01_hub',
+                base_seed: 1,
+                total_variants: 2,
+                total_sessions: 4,
+                variants: [
+                  {
+                    variant: { variant_id: 'v0', label: 'damage=1200' },
+                    metrics: {
+                      win_rate: 0.75,
+                      mean_clear_ticks: 90,
+                      mean_damage_taken_bp: 500,
+                      violation_rate: 0,
+                      unbeatable_seeds: 0,
+                      objective_score: 0.92,
+                    },
+                    pareto_rank: 0,
+                  },
+                ],
+                recommendations: ['Prefer v0'],
+              },
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (body.method === 'spec.guardrails') {
+        return new Response(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id: body.id,
+            result: {
+              passed: true,
+              diagnostics: [],
+              auto_colliders: { hero_idle: { vertex_count: 4 } },
+              total_asset_bytes: 128,
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          id: body.id,
+          result: {
+            report: {
+              role: body.params.role,
+              passed: false,
+              allowed_files: [],
+              forbidden_violations: ['crates/aetheria-ecs/src/schema.rs'],
+              escalations: ['crates/aetheria-ecs/src/schema.rs'],
+              required_gates: ['determinism-10k'],
+            },
+          },
+        }),
+        { status: 200 },
+      );
+    }) as typeof fetch;
+
+    const client = new DaemonHttpClient('http://127.0.0.1:7420', mockFetch);
+
+    const sweep = await client.runSweep({
+      level_id: 'floor_01_hub',
+      seeds_per_variant: 2,
+      axes: [{ target: 'weapon.pulse_carbine', field: 'damage_bp', values: [900, 1200] }],
+    });
+    expect(sweep.report.variants[0].pareto_rank).toBe(0);
+    expect(sweep.report.total_variants).toBe(2);
+
+    const guard = await client.runGuardrails({ world_id: 'w_0001', check_orphans: true });
+    expect(guard.passed).toBe(true);
+    expect(guard.total_asset_bytes).toBe(128);
+
+    const audit = await client.auditWorktree('level_design', [
+      'crates/aetheria-ecs/src/schema.rs',
+    ]);
+    expect(audit.report.passed).toBe(false);
+    expect(audit.report.escalations).toEqual(['crates/aetheria-ecs/src/schema.rs']);
+    expect(methods).toEqual(['verify.sweep', 'spec.guardrails', 'studio.audit_worktree']);
+  });
 });
 
 describe('AetheriaWasmClient real WASM integration', () => {

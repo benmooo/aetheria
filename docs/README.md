@@ -42,7 +42,7 @@ Welcome to the architectural and technical specification for **Aetheria** — an
 | Document | Status | Contents |
 | :--- | :--- | :--- |
 | [File Formats & Binary Snapshot Layout](specs/file-formats.md) | Normative v0.1 | `game.toml`, prefabs, tables, ASCII/RLE levels, invariants, assets, `.replay.json`, `*.snap.bin` |
-| [Command Protocol, CLI & Error Taxonomy](specs/protocol-and-cli.md) | Normative v0.1 | 8 namespaces / 31 commands, JSON-RPC envelopes, CLI exit codes, `ERR_*` codes, `Diagnostic` schema |
+| [Command Protocol, CLI & Error Taxonomy](specs/protocol-and-cli.md) | Normative v0.1 | 9 namespaces / 36 commands, JSON-RPC envelopes, CLI exit codes, `ERR_*` codes, `Diagnostic` schema |
 | [`aetheria-blueprint` — 2D Action-Roguelike](specs/blueprint-roguelike.md) | Normative v0.1 | Units, `InputFrame`, ECS components, state machines, presentation boundary, 10k-tick benchmark |
 | [CI Pipeline, Compiler Policy & Studio Gates](specs/ci-and-quality-gates.md) | Normative v0.1 | `rust-toolchain.toml`, `clippy.toml`, 8-stage CI matrix, worktree contracts, `tracing` policy |
 
@@ -51,6 +51,7 @@ Welcome to the architectural and technical specification for **Aetheria** — an
 ## 4. Roadmap & Execution Tracking
 
 - [Roadmap & Linear Tracking Index](roadmap.md) — Active initiatives (`I-1`–`I-3`), projects (`P-AKA-8`–`P-AKA-11`), milestones, cycles, and issue dependencies.
+- **Playable WASM Slice & Director Console:** `viewer/` (TypeScript + Vite + React 19 UI with `WASM Local`, `Daemon HTTP`, and `A/B Compare` modes) and `scripts/verify_wasm_determinism.mjs` (Node.js 10,000-tick cross-platform hash parity check against `target/wasm32-unknown-unknown/release/aetheria_wasm.wasm`).
 
 ---
 

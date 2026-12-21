@@ -67,6 +67,41 @@ impl<'a> HostGuard<'a> {
         self.fuel_budget
     }
 
+    /// Synchronizes reported fuel usage with an external VM meter (e.g., Wasmtime).
+    pub fn sync_fuel_consumed(&mut self, consumed: u64) {
+        self.fuel_consumed = self.fuel_consumed.max(consumed);
+    }
+
+    /// Borrows this guard's active [`ScriptModuleMeta`].
+    #[must_use]
+    pub const fn meta(&self) -> &ScriptModuleMeta {
+        self.meta
+    }
+
+    /// Borrows this guard's active [`ScriptLimits`].
+    #[must_use]
+    pub const fn limits(&self) -> &ScriptLimits {
+        self.limits
+    }
+
+    /// Exports an owned `'static` snapshot of the attached [`ScriptWorldView`].
+    #[must_use]
+    pub fn snapshot_world(&self) -> crate::types::OwnedScriptWorld {
+        self.world.to_owned_snapshot()
+    }
+
+    /// Merges intents, violations, and fuel accounting collected inside a sandboxed VM run.
+    pub fn merge_vm_outcome(
+        &mut self,
+        intents: Vec<ScriptIntent>,
+        violations: Vec<ScriptViolation>,
+        fuel_consumed: u64,
+    ) {
+        self.pending_intents.extend(intents);
+        self.violations.extend(violations);
+        self.fuel_consumed = self.fuel_consumed.max(fuel_consumed);
+    }
+
     /// Accounts `amount` fuel units, aborting with `script_fuel_exhausted` if exceeded.
     pub fn consume_fuel(&mut self, amount: u64) -> Result<(), ScriptError> {
         let next = self.fuel_consumed.saturating_add(amount);

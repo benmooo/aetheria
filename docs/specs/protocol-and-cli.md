@@ -8,7 +8,7 @@ Every command below is defined **once** in `aetheria-protocol` using `serde` + `
 
 ---
 
-## 1. Full Command Catalog (8 Namespaces, 31 Commands)
+## 1. Full Command Catalog (9 Namespaces, 36 Commands)
 
 ### `world` — Session & Time-as-an-API
 | Command | Cap | Mutates | Summary | Key Return Fields |
@@ -37,6 +37,7 @@ Every command below is defined **once** in `aetheria-protocol` using `serde` + `
 | `spec.validate` | `read` | No | Run schema, reference, budget, and reachability validation on project files. | `ok`, `diagnostics[]`, `spec_hash`, `elapsed_ms` |
 | `spec.reload` | `mutate` | Yes | Recompile TOML specs & Behavior IR atomically at tick boundary. | `ok`, `spec_hash`, `changed_files[]`, `diagnostics[]` |
 | `spec.schema` | `read` | No | Export JSON Schema 2020-12 for commands, TOML files, or ECS components. | `schemas` |
+| `spec.guardrails` | `read` | No | Audit asset manifest budgets, PNG palette coherence, auto-colliders, and missing/orphan refs (`asset_bytes_b64`, `alpha_threshold`, `max_palette_distance_sq`, `check_orphans`). | `passed`, `diagnostics[]`, `auto_colliders`, `total_asset_bytes` |
 
 ### `script` — Tier-2 Wasmtime Component Management
 | Command | Cap | Mutates | Summary | Key Return Fields |
@@ -59,12 +60,15 @@ Every command below is defined **once** in `aetheria-protocol` using `serde` + `
 | `verify.reachability` | `verify` | No | Run region-compressed BFS/A* key-lock & clearance solver on level(s). | `reachable`, `solution_path[]`, `unreached_targets[]`, `softlocks[]`, `clearance_issues[]` |
 | `verify.playtest` | `verify` | No | Launch `rayon`-parallel synthetic bots (`scripted` / `fuzz` / `search`). | `job_id` or `sessions`, `win_rate`, `crash_clusters[]`, `minimized_repros[]` |
 | `verify.minimize` | `verify` | No | Run `ddmin` delta debugging to shrink a failing `.replay.json`. | `repro_path`, `original_ticks`, `minimized_ticks`, `signature`, `attempts` |
+| `verify.sweep` | `verify` | No | Run `rayon`-parallel Cartesian balance parameter sweep with Pareto ranking (`SweepConfig`). | `SweepReport` (`variants[]`, `recommendations[]`) |
+| `verify.farm_shard` | `verify` | No | Execute one deterministic shard of a distributed headless bot farm (`FarmShardRequest`). | `FarmShardResult` (`worker_indices[]`, `sessions[]`, `shard_hash`) |
+| `verify.farm_merge` | `verify` | No | Merge and integrity-check shards `0..total_shards` into a canonical `PlaytestReport`. | `PlaytestReport` |
 
 ### `perceive` — Three-Tier Eyes
 | Command | Cap | Mutates | Summary | Key Return Fields |
 | :--- | :--- | :--- | :--- | :--- |
 | `perceive.digest` | `read` | No | Emit Tier-0 semantic JSON digest (`full` or `delta`, ~200–800 tokens). | `SemanticDigest` |
-| `perceive.frame` | `read` | No | Render Tier-1 CPU annotated frame or multi-tick contact sheet (PNG). | `artifact_path`, `legend`, `annotations[]`, `render_ms` |
+| `perceive.frame` | `read` | No | Render Tier-1 CPU annotated frame or multi-tick contact sheet (PNG); supports `layer_mask` (defaults to `DEFAULT_DEBUG`) and `include_png_base64`. | `artifact_path`, `legend`, `annotations[]`, `render_ms`, `png_base64?` |
 | `perceive.diff` | `read` | No | Compare rendered PNG against golden baseline (`channel_tolerance`). | `diff_pct`, `diff_pixel_count`, `changed_bbox`, `diff_artifact_path` |
 
 ### `slice` — Human Director Deliverables
@@ -72,6 +76,11 @@ Every command below is defined **once** in `aetheria-protocol` using `serde` + `
 | :--- | :--- | :--- | :--- | :--- |
 | `slice.export` | `export` | No | Export standalone playable `wasm32` slice bundle or replay clip. | `bundle_path`, `manifest`, `viewer_url` |
 | `slice.compare` | `export` | No | Generate side-by-side A/B variant comparison report & contact sheets. | `report_path`, `metric_deltas`, `contact_sheet_a`, `contact_sheet_b` |
+
+### `studio` — Multi-Agent Worktree Governance
+| Command | Cap | Mutates | Summary | Key Return Fields |
+| :--- | :--- | :--- | :--- | :--- |
+| `studio.audit_worktree` | `read` | No | Audit changed file paths against a `StudioRole` (`systems`, `level_design`, `balance`, `qa`) worktree contract and flag `schema_hash` escalations. | `WorktreeAuditReport` (`passed`, `allowed_files[]`, `forbidden_violations[]`, `escalations[]`, `required_gates[]`) |
 
 ---
 
@@ -126,9 +135,14 @@ Every command below is defined **once** in `aetheria-protocol` using `serde` + `
 
 ```text
 aetheria [--project <DIR>] [--json] [--quiet] <namespace> <command> [flags...]
-aetheria daemon [--socket <PATH>] [--http <ADDR>] [--idle-ttl <SECS>]
+aetheria daemon [--socket <PATH>] [--http 127.0.0.1:7420] [--allow-remote] [--idle-ttl <SECS>]
 aetheria mcp [--stdio | --http <ADDR>] [--project <DIR>] [--capabilities <LIST>]
+aetheria slice export --output <DIR> [--level <ID>] [--seed <U64>] [--wasm <PATH>]
+aetheria studio audit-worktree --role <ROLE> --files <CSV>
 ```
+
+- Loopback HTTP daemon (`--http`) serves `GET /health` (`{"ok":true,"sessions":N}`), `OPTIONS /rpc` (CORS preflight), and `POST /rpc` (JSON-RPC 2.0) on a single-writer `LocalSet`; non-loopback binds are refused unless `--allow-remote` is explicitly supplied ([ADR-0004 §5](../adr/0004-agent-protocol-and-session-lifecycle.md)).
+- `aetheria slice export` writes a self-contained browser-runnable bundle (`index.html`, `manifest.json`, `replay.json`, and `aetheria_wasm.wasm` when available).
 
 - `--json` emits **single canonical JSON object** on `stdout` (zero ANSI colors, zero logs). All diagnostics/logs go strictly to `stderr`.
 - **CLI Exit Codes:**

@@ -60,6 +60,8 @@ pub fn default_store_limits() -> wasmtime::StoreLimits {
 }
 ```
 
+> **Implementation Note (`wasmtime 51.0.2`):** The workspace builds `wasmtime` with lean native-only features `["cranelift", "runtime", "std"]`. Because `Config::wasm_threads` is gated behind the `threads` feature, omitting `threads` compiles out WebAssembly threads completely (stronger than runtime disabling). Likewise, `Config::wasm_component_model` is gated behind the `component-model` feature when enabled. The canonical WIT contract is committed at `crates/aetheria-script/wit/aetheria-sim.wit`, and `WasmtimeScriptHost` runs with zero `unsafe` via `OwnedScriptWorld`.
+
 - **Per-tick fuel budget:** Default `500_000` fuel units per system per tick (overridable in `game.toml` within engine maximums). Infinite loops trap cleanly and deterministically as an invariant failure (`script_fuel_exhausted`) instead of hanging headless bots.
 - **Zero ambient WASI authority:** No filesystem, no network, no environment variables, no wall clock, no OS randomness. All external inputs enter via the host WIT interface.
 

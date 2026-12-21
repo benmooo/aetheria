@@ -30,7 +30,7 @@ fn cli_spec_schema_emits_valid_json_schema_2020_12() {
         .get("command_schemas")
         .and_then(Value::as_object)
         .expect("command_schemas object");
-    assert_eq!(schemas.len(), 31);
+    assert_eq!(schemas.len(), 36);
     let comp_schemas = body
         .get("component_schemas")
         .and_then(Value::as_object)
@@ -159,7 +159,7 @@ fn mcp_stdio_child_process_framing_is_clean_and_executes_tools() {
     let tools = parsed[2]["result"]["tools"]
         .as_array()
         .expect("tools array");
-    assert_eq!(tools.len(), 31);
+    assert_eq!(tools.len(), 36);
     for tool in tools {
         assert!(tool["name"].as_str().is_some());
         assert!(tool["inputSchema"].is_object());
@@ -182,7 +182,7 @@ fn mcp_stdio_child_process_framing_is_clean_and_executes_tools() {
         .as_str()
         .expect("resource text");
     let schema_obj: Value = serde_json::from_str(schema_text).expect("valid schema JSON");
-    assert_eq!(schema_obj.as_object().expect("map").len(), 31);
+    assert_eq!(schema_obj.as_object().expect("map").len(), 36);
 }
 
 #[tokio::test]
@@ -526,4 +526,23 @@ fn cli_slice_export_writes_playable_bundle() {
     assert_eq!(replay["seed"], 42);
 
     let _ = std::fs::remove_dir_all(&out_dir);
+}
+
+#[test]
+fn cli_studio_audit_worktree_subcommand() {
+    let ok = Command::new(bin())
+        .args([
+            "--json",
+            "studio",
+            "audit-worktree",
+            "--role",
+            "level_design",
+            "--files",
+            "levels/floor_01_hub.toml,prefabs/actors.toml",
+        ])
+        .output()
+        .expect("run studio audit-worktree");
+    assert_eq!(ok.status.code(), Some(0));
+    let body: Value = serde_json::from_slice(&ok.stdout).expect("valid JSON");
+    assert_eq!(body["report"]["passed"], true);
 }

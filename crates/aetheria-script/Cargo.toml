@@ -8,7 +8,7 @@ license.workspace = true
 [features]
 default = []
 # Native-only Wasmtime/WIT host backend (ADR-0003). Disabled on wasm32 targets.
-wasmtime-host = []
+wasmtime-host = ["dep:wasmtime"]
 
 [dependencies]
 aetheria-ecs = { workspace = true }
@@ -19,6 +19,10 @@ schemars = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+wasmtime = { workspace = true, optional = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+wat = { workspace = true }
 
 [lints]
 workspace = true

@@ -13,15 +13,15 @@ fn command_catalog_and_json_schema_2020_12_are_complete() {
     let catalog = command_catalog();
     assert_eq!(
         catalog.len(),
-        31,
-        "all 8 namespace tables must be registered"
+        36,
+        "all 9 namespace tables must be registered"
     );
 
     let namespaces: BTreeSet<&str> = catalog.iter().map(|c| c.namespace).collect();
     assert_eq!(
         namespaces,
         BTreeSet::from([
-            "world", "entity", "spec", "script", "replay", "verify", "perceive", "slice"
+            "world", "entity", "spec", "script", "replay", "verify", "perceive", "slice", "studio"
         ])
     );
 
@@ -463,7 +463,7 @@ fn end_to_end_jsonrpc_session_workflow() {
     // 11. spec.schema + world.unload
     let schemas = call(&mut mgr, 16, "spec.schema", json!({ "kind": "all" }));
     assert_eq!(schemas["component_schemas"].as_object().unwrap().len(), 16);
-    assert_eq!(schemas["command_schemas"].as_object().unwrap().len(), 31);
+    assert_eq!(schemas["command_schemas"].as_object().unwrap().len(), 36);
 
     let unloaded = call(
         &mut mgr,
@@ -473,4 +473,175 @@ fn end_to_end_jsonrpc_session_workflow() {
     );
     assert_eq!(unloaded["unloaded"], true);
     assert_eq!(mgr.session_count(), 0);
+}
+
+#[test]
+fn horizon2_commands_round_trip() {
+    let mut sessions = SessionManager::new();
+    let caps = CapabilitySet::all();
+
+    // 1. spec.guardrails (embedded project, clean empty asset map)
+    let gr = sessions.dispatch(
+        &JsonRpcRequest::new(json!(1), "spec.guardrails", json!({})),
+        &caps,
+    );
+    assert!(gr.error.is_none(), "spec.guardrails failed: {:?}", gr.error);
+    assert_eq!(gr.result.as_ref().unwrap()["passed"], true);
+    assert_eq!(gr.result.as_ref().unwrap()["total_asset_bytes"], 0);
+
+    // Bad base64 rejected with ERR_INVALID_PARAMS.
+    let bad_gr = sessions.dispatch(
+        &JsonRpcRequest::new(
+            json!(2),
+            "spec.guardrails",
+            json!({ "asset_bytes_b64": { "assets/bad.png": "!!!not-base64!!!" } }),
+        ),
+        &caps,
+    );
+    assert!(bad_gr.error.is_some());
+
+    // 2. verify.sweep (small 2-variant grid, fast runtime)
+    let sweep = sessions.dispatch(
+        &JsonRpcRequest::new(
+            json!(3),
+            "verify.sweep",
+            json!({
+                "level_id": "floor_01_hub",
+                "base_seed": 42,
+                "seeds_per_variant": 1,
+                "max_ticks": 10,
+                "bot_class": "Search",
+                "axes": [
+                    { "target": "weapon.pulse_carbine", "field": "damage_bp", "values": [1000, 1500] }
+                ]
+            }),
+        ),
+        &caps,
+    );
+    assert!(
+        sweep.error.is_none(),
+        "verify.sweep failed: {:?}",
+        sweep.error
+    );
+    assert_eq!(
+        sweep.result.as_ref().unwrap()["report"]["total_variants"],
+        2
+    );
+    assert_eq!(
+        sweep.result.as_ref().unwrap()["report"]["total_sessions"],
+        2
+    );
+
+    // 3. verify.farm_shard -> verify.farm_merge round-trip
+    let s0 = sessions.dispatch(
+        &JsonRpcRequest::new(
+            json!(4),
+            "verify.farm_shard",
+            json!({
+                "job_id": "job_1",
+                "shard_id": 0,
+                "total_shards": 2,
+                "level_id": "floor_01_hub",
+                "base_seed": 99,
+                "total_sessions": 4,
+                "max_ticks": 10,
+                "bot_class": "Fuzz"
+            }),
+        ),
+        &caps,
+    );
+    let s1 = sessions.dispatch(
+        &JsonRpcRequest::new(
+            json!(5),
+            "verify.farm_shard",
+            json!({
+                "job_id": "job_1",
+                "shard_id": 1,
+                "total_shards": 2,
+                "level_id": "floor_01_hub",
+                "base_seed": 99,
+                "total_sessions": 4,
+                "max_ticks": 10,
+                "bot_class": "Fuzz"
+            }),
+        ),
+        &caps,
+    );
+    assert!(s0.error.is_none() && s1.error.is_none());
+    let shard0 = s0.result.unwrap()["shard"].clone();
+    let shard1 = s1.result.unwrap()["shard"].clone();
+
+    let merged = sessions.dispatch(
+        &JsonRpcRequest::new(
+            json!(6),
+            "verify.farm_merge",
+            json!({ "shards": [shard1.clone(), shard0] }),
+        ),
+        &caps,
+    );
+    assert!(
+        merged.error.is_none(),
+        "farm_merge failed: {:?}",
+        merged.error
+    );
+    assert_eq!(
+        merged.result.as_ref().unwrap()["report"]["total_sessions"],
+        4
+    );
+
+    // Missing shard rejected cleanly.
+    let bad_merge = sessions.dispatch(
+        &JsonRpcRequest::new(json!(7), "verify.farm_merge", json!({ "shards": [shard1] })),
+        &caps,
+    );
+    assert!(bad_merge.error.is_some());
+
+    // 4. studio.audit_worktree: pass, forbidden violation, and schema_hash escalation
+    let ok_audit = sessions.dispatch(
+        &JsonRpcRequest::new(
+            json!(8),
+            "studio.audit_worktree",
+            json!({
+                "role": "level_design",
+                "changed_files": ["levels/floor_01_hub.toml"]
+            }),
+        ),
+        &caps,
+    );
+    assert!(ok_audit.error.is_none());
+    assert_eq!(ok_audit.result.as_ref().unwrap()["report"]["passed"], true);
+
+    let bad_audit = sessions.dispatch(
+        &JsonRpcRequest::new(
+            json!(9),
+            "studio.audit_worktree",
+            json!({
+                "role": "level_design",
+                "changed_files": ["crates/aetheria-ecs/src/world.rs"]
+            }),
+        ),
+        &caps,
+    );
+    assert_eq!(
+        bad_audit.result.as_ref().unwrap()["report"]["passed"],
+        false
+    );
+
+    let esc_audit = sessions.dispatch(
+        &JsonRpcRequest::new(
+            json!(10),
+            "studio.audit_worktree",
+            json!({
+                "role": "systems",
+                "changed_files": ["crates/aetheria-ecs/src/schema.rs"]
+            }),
+        ),
+        &caps,
+    );
+    assert!(
+        !esc_audit.result.as_ref().unwrap()["report"]["escalations"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
 }

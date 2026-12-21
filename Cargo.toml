@@ -55,6 +55,9 @@ clap = { version = "4", features = ["derive"] }
 tokio = { version = "1", features = ["full"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+# Native-only Tier-2 sandboxed scripting host (ADR-0003); NEVER enabled on wasm32.
+wasmtime = { version = "51", default-features = false, features = ["cranelift", "runtime", "std"] }
+wat = "1"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

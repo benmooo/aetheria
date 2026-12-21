@@ -126,6 +126,12 @@ pub enum TopCommand {
         #[command(subcommand)]
         command: SliceCommand,
     },
+    /// Multi-agent studio worktree governance (`studio.*`).
+    Studio {
+        /// Studio subcommand (`audit-worktree`).
+        #[command(subcommand)]
+        command: StudioCommand,
+    },
     /// Dispatch any dotted JSON-RPC method directly (`<namespace>.<command>`).
     Call {
         /// Dotted method name (e.g., `world.load`).
@@ -180,6 +186,20 @@ pub enum SliceCommand {
         /// JSON parameters object.
         #[command(flatten)]
         args: ParamsArg,
+    },
+}
+
+/// Subcommands under `aetheria studio`.
+#[derive(Subcommand, Debug)]
+pub enum StudioCommand {
+    /// Audit changed files against multi-agent Git worktree role contracts.
+    AuditWorktree {
+        /// Agent role (`systems`, `level_design`, `balance`, or `qa`).
+        #[arg(long)]
+        role: String,
+        /// Comma-separated list of changed relative file paths.
+        #[arg(long)]
+        files: String,
     },
 }
 
@@ -314,6 +334,29 @@ pub fn run_cli(cli: Cli) -> ExitCode {
                 "slice.compare",
                 &args.params,
             ),
+        },
+        TopCommand::Studio { command } => match command {
+            StudioCommand::AuditWorktree { role, files } => {
+                let changed_files: Vec<String> = files
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToOwned::to_owned)
+                    .collect();
+                let params = json!({
+                    "role": role,
+                    "changed_files": changed_files,
+                });
+                let raw = serde_json::to_string(&params).unwrap_or_else(|_| "{}".to_string());
+                run_direct(
+                    &mut sessions,
+                    &caps,
+                    &cli.project,
+                    cli.json,
+                    "studio.audit_worktree",
+                    &raw,
+                )
+            }
         },
         TopCommand::Call { method, args } => run_direct(
             &mut sessions,

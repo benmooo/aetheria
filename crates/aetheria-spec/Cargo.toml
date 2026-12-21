@@ -9,6 +9,7 @@ license.workspace = true
 aetheria-ecs.workspace = true
 aetheria-math.workspace = true
 blake3.workspace = true
+png.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true

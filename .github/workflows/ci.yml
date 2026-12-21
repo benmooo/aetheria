@@ -80,3 +80,5 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Run workspace tests
         run: cargo test --workspace
+      - name: Run Wasmtime host tests (native-only)
+        run: cargo test -p aetheria-script --features wasmtime-host

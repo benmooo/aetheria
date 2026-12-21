@@ -5,7 +5,7 @@ use aetheria_ecs::EntityId;
 use aetheria_math::{StateHash, Tick, Vec2};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use thiserror::Error;
 
 /// Default ceiling on `query-radius` results (ADR-0003 §2).
@@ -344,6 +344,70 @@ pub struct ScriptTickOutput {
     pub fuel_consumed: u64,
 }
 
+/// Owned, `'static` snapshot of [`ScriptWorldView`] enabling zero-`unsafe`
+/// execution inside `wasmtime::Store<T: 'static>`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct OwnedScriptWorld {
+    /// World-space entity positions keyed by canonical [`EntityId`].
+    pub positions: BTreeMap<EntityId, Vec2>,
+    /// Entity HP values in basis points keyed by canonical [`EntityId`].
+    pub hp_bp: BTreeMap<EntityId, i64>,
+    /// Entity tag sets keyed by canonical [`EntityId`].
+    pub tags: BTreeMap<EntityId, BTreeSet<String>>,
+    /// Deterministic base seed for `RngSubsystem::Script` draws.
+    pub rng_seed: u64,
+    /// Per-stream draw counters for reproducible sequential RNG draws.
+    pub rng_counters: BTreeMap<u32, u32>,
+}
+
+impl ScriptWorldView for OwnedScriptWorld {
+    fn get_pos(&self, id: EntityId) -> Option<Vec2> {
+        self.positions.get(&id).copied().map(Vec2::canonicalized)
+    }
+
+    fn get_hp_bp(&self, id: EntityId) -> Option<i64> {
+        self.hp_bp.get(&id).copied()
+    }
+
+    fn query_radius(
+        &self,
+        center: Vec2,
+        radius: f32,
+        tag: &str,
+        max_results: u32,
+    ) -> Vec<EntityId> {
+        let r_sq = radius * radius;
+        let mut hits = Vec::new();
+        // `self.positions` is a `BTreeMap`, so iteration is strictly ascending by `EntityId`.
+        for (&id, &pos) in &self.positions {
+            if !tag.is_empty() && !self.tags.get(&id).is_some_and(|set| set.contains(tag)) {
+                continue;
+            }
+            let dx = pos.x - center.x;
+            let dy = pos.y - center.y;
+            if dx * dx + dy * dy <= r_sq {
+                hits.push(id);
+                if hits.len() >= max_results as usize {
+                    break;
+                }
+            }
+        }
+        hits
+    }
+
+    fn rng_next_u32(&mut self, stream: u32) -> u32 {
+        let counter = self.rng_counters.entry(stream).or_insert(0);
+        let draw = *counter;
+        *counter = counter.wrapping_add(1);
+        let mut rng = aetheria_math::RngStream::new(
+            self.rng_seed,
+            aetheria_math::RngSubsystem::Script(stream),
+            Tick::new(u64::from(draw)),
+        );
+        rng.next_u32()
+    }
+}
+
 /// Read-only world query and RNG interface exposed to scripts via [`HostGuard`].
 ///
 /// Matches the canonical `aetheria:sim@0.1.0` WIT `host` interface (ADR-0003 §2).
@@ -360,6 +424,11 @@ pub trait ScriptWorldView {
 
     /// Draws the next deterministic `u32` from `RngSubsystem::Script(stream)`.
     fn rng_next_u32(&mut self, stream: u32) -> u32;
+
+    /// Exports an owned `'static` snapshot for native `wasmtime` execution (zero `unsafe`).
+    fn to_owned_snapshot(&self) -> OwnedScriptWorld {
+        OwnedScriptWorld::default()
+    }
 }
 
 /// Narrow execution trait implemented by Tier-2 Wasmtime modules and test/mock hosts.

@@ -7,7 +7,13 @@ import { TimelineScrubber } from './components/TimelineScrubber';
 import { TopBar } from './components/TopBar';
 import { ViewportCanvas } from './components/ViewportCanvas';
 import { AudioCueSynth } from './engine/audioCues';
-import { DaemonHttpClient } from './engine/daemonClient';
+import {
+  DaemonHttpClient,
+  type GuardrailReport,
+  type StudioRole,
+  type SweepReport,
+  type WorktreeAuditReport,
+} from './engine/daemonClient';
 import {
   Buttons,
   DEFAULT_BENCHMARK_SEED,
@@ -73,6 +79,12 @@ export function App() {
   const [reachability, setReachability] = useState<ReachabilityReport | null>(null);
   const [benchmark, setBenchmark] = useState<BenchmarkResult | null>(null);
   const [benchmarkRunning, setBenchmarkRunning] = useState(false);
+  const [sweepReport, setSweepReport] = useState<SweepReport | null>(null);
+  const [sweepRunning, setSweepRunning] = useState(false);
+  const [guardrailReport, setGuardrailReport] = useState<GuardrailReport | null>(null);
+  const [guardrailRunning, setGuardrailRunning] = useState(false);
+  const [worktreeReport, setWorktreeReport] = useState<WorktreeAuditReport | null>(null);
+  const [worktreeRunning, setWorktreeRunning] = useState(false);
   const [knobs, setKnobs] = useState<KnobDescriptor[]>([]);
   const [daemonHealthy, setDaemonHealthy] = useState<boolean | null>(null);
 
@@ -546,6 +558,66 @@ export function App() {
     }, 16);
   }, []);
 
+  const handleRunSweep = useCallback(
+    async (seedsPerVariant: number) => {
+      if (mode !== 'daemon') return;
+      setSweepRunning(true);
+      setError(null);
+      try {
+        const res = await daemonRef.current.runSweep({
+          level_id: levelId,
+          seeds_per_variant: seedsPerVariant,
+          max_ticks: 120,
+          bot_class: 'Search',
+          axes: [
+            { target: 'weapon.pulse_carbine', field: 'damage_bp', values: [900, 1200, 1800] },
+            { target: 'weapon.pulse_carbine', field: 'cooldown_ticks', values: [12, 24] },
+          ],
+        });
+        setSweepReport(res.report);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setSweepRunning(false);
+      }
+    },
+    [mode, levelId],
+  );
+
+  const handleRunGuardrails = useCallback(async () => {
+    if (mode !== 'daemon') return;
+    setGuardrailRunning(true);
+    setError(null);
+    try {
+      const res = await daemonRef.current.runGuardrails({
+        ...(daemonWorldRef.current ? { world_id: daemonWorldRef.current } : {}),
+        check_orphans: true,
+      });
+      setGuardrailReport(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setGuardrailRunning(false);
+    }
+  }, [mode]);
+
+  const handleAuditWorktree = useCallback(
+    async (role: StudioRole, files: string[]) => {
+      if (mode !== 'daemon') return;
+      setWorktreeRunning(true);
+      setError(null);
+      try {
+        const res = await daemonRef.current.auditWorktree(role, files);
+        setWorktreeReport(res.report);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setWorktreeRunning(false);
+      }
+    },
+    [mode],
+  );
+
   const handleExportReplay = useCallback(async () => {
     try {
       if (mode === 'daemon' && daemonWorldRef.current) {
@@ -640,6 +712,16 @@ export function App() {
             benchmarkRunning={benchmarkRunning}
             onRunBenchmark={handleRunBenchmark}
             benchmarkSupported={mode !== 'daemon' && Boolean(wasmRef.current)}
+            daemonMode={mode === 'daemon'}
+            sweepReport={sweepReport}
+            sweepRunning={sweepRunning}
+            onRunSweep={(n) => void handleRunSweep(n)}
+            guardrailReport={guardrailReport}
+            guardrailRunning={guardrailRunning}
+            onRunGuardrails={() => void handleRunGuardrails()}
+            worktreeReport={worktreeReport}
+            worktreeRunning={worktreeRunning}
+            onAuditWorktree={(role, files) => void handleAuditWorktree(role, files)}
           />
         </div>
 

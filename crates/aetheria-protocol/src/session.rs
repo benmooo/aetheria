@@ -20,10 +20,13 @@ use aetheria_sim::{
     HoldMode, InputScript, InvariantViolation, REPLAY_FORMAT_VERSION, ReplayCheckpoint, ReplayLog,
     RunRequest, Severity, SimEvent, SimRunner, SimWorld,
 };
-use aetheria_spec::{CompiledProject, compile_project};
+use aetheria_spec::{CompiledProject, GuardrailConfig, compile_project, run_content_guardrails};
 use aetheria_verify::{
-    BotClass, BotPolicy, FailureSignature, InvariantCtx, InvariantMode, InvariantSuite,
-    PlaytestConfig, SessionResult, minimize_input_script, run_playtest, solve_level_reachability,
+    BotClass, BotPolicy, FailureSignature, FarmShardRequest, FarmShardResult, FuzzBlueprintBot,
+    InvariantCtx, InvariantMode, InvariantSuite, PlaytestConfig, ScriptedBlueprintBot,
+    SearchBlueprintBot, SessionResult, StudioRole, SweepConfig, audit_worktree_changes,
+    merge_shard_results, minimize_input_script, run_farm_shard, run_parameter_sweep, run_playtest,
+    solve_level_reachability,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -38,14 +41,17 @@ use crate::commands::{
     ReplayInspectParams, ReplayInspectResult, ReplayRecordParams, ReplayRecordResult,
     ReplayVerifyParams, ReplayVerifyResult, ScriptInspectParams, ScriptInspectResult,
     ScriptListResult, ScriptModuleSummary, ScriptReloadParams, ScriptReloadResult,
-    SliceCompareParams, SliceCompareResult, SliceExportParams, SliceExportResult, SpecReloadParams,
-    SpecReloadResult, SpecSchemaParams, SpecSchemaResult, SpecValidateParams, SpecValidateResult,
-    VerifyInvariantsParams, VerifyInvariantsResult, VerifyMinimizeParams, VerifyMinimizeResult,
-    VerifyPlaytestParams, VerifyPlaytestResult, VerifyReachabilityParams, VerifyReachabilityResult,
-    WorldDiffParams, WorldDiffResult, WorldIdParams, WorldLoadParams, WorldLoadResult,
-    WorldRewindParams, WorldRewindResult, WorldRunParams, WorldRunResult, WorldSnapshotParams,
-    WorldSnapshotResult, WorldStatusResult, WorldStepParams, WorldStepResult, WorldUnloadResult,
-    command_schemas, lookup_command,
+    SliceCompareParams, SliceCompareResult, SliceExportParams, SliceExportResult,
+    SpecGuardrailsParams, SpecGuardrailsResult, SpecReloadParams, SpecReloadResult,
+    SpecSchemaParams, SpecSchemaResult, SpecValidateParams, SpecValidateResult,
+    StudioAuditWorktreeParams, StudioAuditWorktreeResult, VerifyFarmMergeParams,
+    VerifyFarmMergeResult, VerifyFarmShardParams, VerifyFarmShardResult, VerifyInvariantsParams,
+    VerifyInvariantsResult, VerifyMinimizeParams, VerifyMinimizeResult, VerifyPlaytestParams,
+    VerifyPlaytestResult, VerifyReachabilityParams, VerifyReachabilityResult, VerifySweepParams,
+    VerifySweepResult, WorldDiffParams, WorldDiffResult, WorldIdParams, WorldLoadParams,
+    WorldLoadResult, WorldRewindParams, WorldRewindResult, WorldRunParams, WorldRunResult,
+    WorldSnapshotParams, WorldSnapshotResult, WorldStatusResult, WorldStepParams, WorldStepResult,
+    WorldUnloadResult, command_schemas, lookup_command,
 };
 use crate::error::{ErrorCode, ProtocolError};
 use crate::sandbox::validate_scoped_path;
@@ -139,6 +145,7 @@ impl SessionManager {
             "spec.validate" => to_val(self.spec_validate(parse_params(params)?)?),
             "spec.reload" => to_val(self.spec_reload(parse_params(params)?)?),
             "spec.schema" => to_val(self.spec_schema(parse_params(params)?)?),
+            "spec.guardrails" => to_val(self.spec_guardrails(parse_params(params)?)?),
             // script.*
             "script.list" => to_val(self.script_list(parse_params(params)?)?),
             "script.reload" => to_val(self.script_reload(parse_params(params)?)?),
@@ -152,6 +159,9 @@ impl SessionManager {
             "verify.reachability" => to_val(self.verify_reachability(parse_params(params)?)?),
             "verify.playtest" => to_val(self.verify_playtest(parse_params(params)?)?),
             "verify.minimize" => to_val(self.verify_minimize(parse_params(params)?)?),
+            "verify.sweep" => to_val(self.verify_sweep(parse_params(params)?)?),
+            "verify.farm_shard" => to_val(self.verify_farm_shard(parse_params(params)?)?),
+            "verify.farm_merge" => to_val(self.verify_farm_merge(parse_params(params)?)?),
             // perceive.*
             "perceive.digest" => to_val(self.perceive_digest(parse_params(params)?)?),
             "perceive.frame" => to_val(self.perceive_frame(parse_params(params)?)?),
@@ -159,6 +169,8 @@ impl SessionManager {
             // slice.*
             "slice.export" => to_val(self.slice_export(parse_params(params)?)?),
             "slice.compare" => to_val(self.slice_compare(parse_params(params)?)?),
+            // studio.*
+            "studio.audit_worktree" => to_val(self.studio_audit_worktree(parse_params(params)?)?),
             _ => Err(ProtocolError::invalid_params(format!(
                 "Unhandled command `{method}`"
             ))),
@@ -1036,6 +1048,126 @@ impl SessionManager {
             png_hash_b: fb.png_blake3,
         })
     }
+
+    // -----------------------------------------------------------------------
+    // Horizon 2: spec.guardrails, verify.{sweep,farm_shard,farm_merge}, studio.*
+    // -----------------------------------------------------------------------
+
+    fn spec_guardrails(
+        &self,
+        p: SpecGuardrailsParams,
+    ) -> Result<SpecGuardrailsResult, ProtocolError> {
+        let project: CompiledProject = match p.world_id {
+            Some(ref wid) => self.session(wid)?.sim.project().clone(),
+            None => compile_default_project().map_err(|r| {
+                ProtocolError::new(
+                    ErrorCode::ErrSpecValidation,
+                    format!("{} errors", r.diagnostics.len()),
+                )
+            })?,
+        };
+        let mut asset_bytes = BTreeMap::new();
+        for (path, b64) in &p.asset_bytes_b64 {
+            let decoded = decode_base64(b64).map_err(|msg| {
+                ProtocolError::invalid_params(format!("invalid base64 for asset `{path}`: {msg}"))
+            })?;
+            asset_bytes.insert(path.clone(), decoded);
+        }
+        let cfg = GuardrailConfig {
+            alpha_threshold: p.alpha_threshold,
+            max_palette_distance_sq: p.max_palette_distance_sq,
+            check_orphans: p.check_orphans,
+        };
+        let report = run_content_guardrails(&project, &asset_bytes, &cfg);
+        Ok(SpecGuardrailsResult {
+            passed: report.passed,
+            diagnostics: report.diagnostics,
+            auto_colliders: to_val(report.auto_colliders)?,
+            total_asset_bytes: report.total_asset_bytes,
+        })
+    }
+
+    fn verify_sweep(&self, p: VerifySweepParams) -> Result<VerifySweepResult, ProtocolError> {
+        let cfg = SweepConfig {
+            level_id: p.level_id,
+            base_seed: p.base_seed,
+            seeds_per_variant: p.seeds_per_variant.clamp(1, 32),
+            max_ticks: p.max_ticks.clamp(1, 1_200),
+            bot_class: p.bot_class,
+            target_win_rate_min: p.target_win_rate_min,
+            target_win_rate_max: p.target_win_rate_max,
+            thread_count: p.thread_count,
+            axes: p.axes,
+        };
+        let report =
+            run_parameter_sweep(&cfg).map_err(|e| ProtocolError::invalid_params(e.to_string()))?;
+        Ok(VerifySweepResult {
+            report: to_val(report)?,
+        })
+    }
+
+    fn verify_farm_shard(
+        &self,
+        p: VerifyFarmShardParams,
+    ) -> Result<VerifyFarmShardResult, ProtocolError> {
+        let req = FarmShardRequest {
+            base_seed: p.base_seed,
+            bot_class: p.bot_class,
+            total_sessions: p.total_sessions.clamp(1, 64),
+            max_ticks: p.max_ticks.clamp(1, 1_200),
+            shard_id: p.shard_id,
+            total_shards: p.total_shards,
+            thread_count: p.thread_count,
+        };
+        let level_id = p.level_id.clone();
+        let shard = run_farm_shard(&req, move |cls, _idx, _seed| -> Box<dyn BotPolicy> {
+            match cls {
+                BotClass::Scripted => Box::new(ScriptedBlueprintBot {
+                    level_id: level_id.clone(),
+                    script: InputScript::new(),
+                }),
+                BotClass::Fuzz => Box::new(FuzzBlueprintBot {
+                    level_id: level_id.clone(),
+                }),
+                BotClass::Search => Box::new(SearchBlueprintBot {
+                    level_id: level_id.clone(),
+                }),
+            }
+        })
+        .map_err(|e| ProtocolError::invalid_params(e.to_string()))?;
+        Ok(VerifyFarmShardResult {
+            shard: to_val(shard)?,
+        })
+    }
+
+    fn verify_farm_merge(
+        &self,
+        p: VerifyFarmMergeParams,
+    ) -> Result<VerifyFarmMergeResult, ProtocolError> {
+        let mut typed_shards = Vec::with_capacity(p.shards.len());
+        for (i, val) in p.shards.into_iter().enumerate() {
+            let shard: FarmShardResult = serde_json::from_value(val).map_err(|err| {
+                ProtocolError::invalid_params(format!("invalid shard[{i}]: {err}"))
+            })?;
+            typed_shards.push(shard);
+        }
+        let report = merge_shard_results(&typed_shards)
+            .map_err(|e| ProtocolError::invalid_params(e.to_string()))?;
+        Ok(VerifyFarmMergeResult {
+            report: to_val(report)?,
+        })
+    }
+
+    fn studio_audit_worktree(
+        &self,
+        p: StudioAuditWorktreeParams,
+    ) -> Result<StudioAuditWorktreeResult, ProtocolError> {
+        let role = parse_studio_role(&p.role)?;
+        let report = audit_worktree_changes(role, &p.changed_files);
+        Ok(StudioAuditWorktreeResult {
+            report: to_val(report)?,
+        })
+    }
 }
 
 fn parse_params<T: DeserializeOwned>(value: Value) -> Result<T, ProtocolError> {
@@ -1112,6 +1244,55 @@ fn encode_base64(input: &[u8]) -> String {
         }
     }
     out
+}
+
+/// Standard RFC 4648 base64 decoder (zero external dependency).
+fn decode_base64(input: &str) -> Result<Vec<u8>, &'static str> {
+    fn val(b: u8) -> Result<u8, &'static str> {
+        match b {
+            b'A'..=b'Z' => Ok(b - b'A'),
+            b'a'..=b'z' => Ok(b - b'a' + 26),
+            b'0'..=b'9' => Ok(b - b'0' + 52),
+            b'+' => Ok(62),
+            b'/' => Ok(63),
+            _ => Err("unexpected base64 character"),
+        }
+    }
+
+    let bytes: Vec<u8> = input.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
+    if bytes.is_empty() {
+        return Ok(Vec::new());
+    }
+    if !bytes.len().is_multiple_of(4) {
+        return Err("base64 length must be a multiple of 4");
+    }
+    let mut out = Vec::with_capacity((bytes.len() / 4) * 3);
+    for chunk in bytes.as_chunks::<4>().0 {
+        let a = val(chunk[0])?;
+        let b = val(chunk[1])?;
+        out.push((a << 2) | (b >> 4));
+        if chunk[2] != b'=' {
+            let c = val(chunk[2])?;
+            out.push((b << 4) | (c >> 2));
+            if chunk[3] != b'=' {
+                let d = val(chunk[3])?;
+                out.push((c << 6) | d);
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn parse_studio_role(raw: &str) -> Result<StudioRole, ProtocolError> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "systems" => Ok(StudioRole::Systems),
+        "level_design" | "level-design" | "leveldesign" => Ok(StudioRole::LevelDesign),
+        "balance" => Ok(StudioRole::Balance),
+        "qa" => Ok(StudioRole::Qa),
+        other => Err(ProtocolError::invalid_params(format!(
+            "unknown studio role `{other}` (expected systems|level_design|balance|qa)"
+        ))),
+    }
 }
 
 fn entity_component_names(world: &World, entity: EntityId) -> Vec<String> {

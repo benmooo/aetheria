@@ -1,4 +1,4 @@
-//! Single typed command registry covering all 8 namespaces (31 commands in
+//! Single typed command registry covering all 9 namespaces (36 commands in
 //! `docs/specs/protocol-and-cli.md` §1) with `schemars` 1.x JSON Schema 2020-12 output.
 
 use std::collections::BTreeMap;
@@ -152,7 +152,7 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         true,
         "Apply schema-validated JSON patch to a component (float-normalized)."
     ),
-    // spec (3)
+    // spec (4)
     cmd_meta!(
         "spec",
         "spec.validate",
@@ -176,6 +176,14 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         Capability::Read,
         false,
         "Export JSON Schema 2020-12 documents for commands and ECS components."
+    ),
+    cmd_meta!(
+        "spec",
+        "spec.guardrails",
+        "aetheria_spec_guardrails",
+        Capability::Read,
+        false,
+        "Run content pipeline guardrails (palette, auto-colliders, budgets, asset refs)."
     ),
     // script (3)
     cmd_meta!(
@@ -227,7 +235,7 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         false,
         "Summarize ReplayLog metadata, spec/script hashes, and input density."
     ),
-    // verify (4)
+    // verify (7)
     cmd_meta!(
         "verify",
         "verify.invariants",
@@ -259,6 +267,30 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         Capability::Verify,
         false,
         "Run staged ddmin minimization over a failing input script."
+    ),
+    cmd_meta!(
+        "verify",
+        "verify.sweep",
+        "aetheria_verify_sweep",
+        Capability::Verify,
+        false,
+        "Run a rayon-parallel parameter sweep optimizer with Pareto ranking."
+    ),
+    cmd_meta!(
+        "verify",
+        "verify.farm_shard",
+        "aetheria_verify_farm_shard",
+        Capability::Verify,
+        false,
+        "Execute one deterministic shard of a distributed synthetic bot farm job."
+    ),
+    cmd_meta!(
+        "verify",
+        "verify.farm_merge",
+        "aetheria_verify_farm_merge",
+        Capability::Verify,
+        false,
+        "Validate and merge distributed bot farm shard results into a canonical PlaytestReport."
     ),
     // perceive (3)
     cmd_meta!(
@@ -301,6 +333,15 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         Capability::Export,
         false,
         "Generate side-by-side A/B comparison metric deltas and contact sheets."
+    ),
+    // studio (1)
+    cmd_meta!(
+        "studio",
+        "studio.audit_worktree",
+        "aetheria_studio_audit_worktree",
+        Capability::Read,
+        false,
+        "Audit changed files against multi-agent Git worktree role contracts."
     ),
 ];
 
@@ -346,6 +387,7 @@ pub fn command_schemas() -> BTreeMap<String, Value> {
     insert_schema!("spec.validate", SpecValidateParams);
     insert_schema!("spec.reload", SpecReloadParams);
     insert_schema!("spec.schema", SpecSchemaParams);
+    insert_schema!("spec.guardrails", SpecGuardrailsParams);
 
     insert_schema!("script.list", WorldIdParams);
     insert_schema!("script.reload", ScriptReloadParams);
@@ -359,6 +401,9 @@ pub fn command_schemas() -> BTreeMap<String, Value> {
     insert_schema!("verify.reachability", VerifyReachabilityParams);
     insert_schema!("verify.playtest", VerifyPlaytestParams);
     insert_schema!("verify.minimize", VerifyMinimizeParams);
+    insert_schema!("verify.sweep", VerifySweepParams);
+    insert_schema!("verify.farm_shard", VerifyFarmShardParams);
+    insert_schema!("verify.farm_merge", VerifyFarmMergeParams);
 
     insert_schema!("perceive.digest", PerceiveDigestParams);
     insert_schema!("perceive.frame", PerceiveFrameParams);
@@ -366,6 +411,8 @@ pub fn command_schemas() -> BTreeMap<String, Value> {
 
     insert_schema!("slice.export", SliceExportParams);
     insert_schema!("slice.compare", SliceCompareParams);
+
+    insert_schema!("studio.audit_worktree", StudioAuditWorktreeParams);
 
     out
 }
@@ -1234,4 +1281,183 @@ pub struct SliceCompareResult {
     pub png_hash_a: String,
     /// PNG BLAKE3 digest for variant B.
     pub png_hash_b: String,
+}
+
+// ---------------------------------------------------------------------------
+// Horizon 2: spec.guardrails, verify.{sweep,farm_shard,farm_merge}, studio.*
+// ---------------------------------------------------------------------------
+
+/// Params for `spec.guardrails`.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct SpecGuardrailsParams {
+    /// Optional loaded session identifier (defaults to embedded project when omitted).
+    #[serde(default)]
+    pub world_id: Option<String>,
+    /// Optional map of relative asset path -> base64-encoded PNG bytes.
+    #[serde(default)]
+    pub asset_bytes_b64: BTreeMap<String, String>,
+    /// Minimum alpha value treating a pixel as opaque (`16` default).
+    #[serde(default = "default_alpha_threshold")]
+    pub alpha_threshold: u8,
+    /// Maximum allowed squared Euclidean RGB distance to nearest swatch (`0` default).
+    #[serde(default)]
+    pub max_palette_distance_sq: u32,
+    /// Flag undeclared files in `asset_bytes_b64` as orphan warnings (`true` default).
+    #[serde(default = "default_true")]
+    pub check_orphans: bool,
+}
+
+const fn default_alpha_threshold() -> u8 {
+    16
+}
+
+const fn default_true() -> bool {
+    true
+}
+
+/// Result for `spec.guardrails`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct SpecGuardrailsResult {
+    /// `true` iff no error/fatal diagnostics occurred.
+    pub passed: bool,
+    /// Deterministically sorted guardrail diagnostics.
+    pub diagnostics: Vec<Diagnostic>,
+    /// Extracted deterministic auto-colliders keyed by asset ID.
+    pub auto_colliders: Value,
+    /// Total decoded asset byte count audited.
+    pub total_asset_bytes: u64,
+}
+
+/// Params for `verify.sweep`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct VerifySweepParams {
+    /// Level ID evaluated across all variants (defaults to `"floor_01_hub"`).
+    #[serde(default = "default_hub_level_id")]
+    pub level_id: String,
+    /// Base RNG seed partitioned deterministically across sessions.
+    #[serde(default = "default_seed")]
+    pub base_seed: u64,
+    /// Number of independent seeds evaluated per variant (`2` default).
+    #[serde(default = "default_seeds_per_variant")]
+    pub seeds_per_variant: u32,
+    /// Maximum ticks per bot session (`120` default).
+    #[serde(default = "default_bot_ticks")]
+    pub max_ticks: u64,
+    /// Bot policy class (`"Search"`, `"Fuzz"`, or `"Scripted"`).
+    #[serde(default = "default_search_bot_class")]
+    pub bot_class: aetheria_verify::BotClass,
+    /// Lower bound of target win rate (`0.0..=1.0`).
+    #[serde(default = "default_win_rate_min")]
+    pub target_win_rate_min: f64,
+    /// Upper bound of target win rate (`0.0..=1.0`).
+    #[serde(default = "default_win_rate_max")]
+    pub target_win_rate_max: f64,
+    /// Optional explicit `rayon` thread count.
+    #[serde(default)]
+    pub thread_count: Option<usize>,
+    /// Parameter axes forming the Cartesian sweep grid.
+    #[serde(default)]
+    pub axes: Vec<aetheria_verify::KnobAxis>,
+}
+
+fn default_hub_level_id() -> String {
+    "floor_01_hub".to_string()
+}
+
+const fn default_seeds_per_variant() -> u32 {
+    2
+}
+
+const fn default_search_bot_class() -> aetheria_verify::BotClass {
+    aetheria_verify::BotClass::Search
+}
+
+const fn default_win_rate_min() -> f64 {
+    0.4
+}
+
+const fn default_win_rate_max() -> f64 {
+    0.8
+}
+
+/// Result for `verify.sweep`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct VerifySweepResult {
+    /// Serialized `aetheria_verify::SweepReport` JSON.
+    pub report: Value,
+}
+
+/// Params for `verify.farm_shard`.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct VerifyFarmShardParams {
+    /// Optional job identifier echoed in metadata.
+    #[serde(default)]
+    pub job_id: Option<String>,
+    /// Zero-based shard index (`0..total_shards`).
+    pub shard_id: u32,
+    /// Total number of shards in this job (`>= 1`).
+    pub total_shards: u32,
+    /// Level ID evaluated by this shard (defaults to `"floor_01_hub"`).
+    #[serde(default = "default_hub_level_id")]
+    pub level_id: String,
+    /// Base RNG seed shared across all shards.
+    #[serde(default = "default_seed")]
+    pub base_seed: u64,
+    /// Total sessions across all shards (`4` default).
+    #[serde(default = "default_farm_total_sessions")]
+    pub total_sessions: u32,
+    /// Maximum ticks per worker session (`120` default).
+    #[serde(default = "default_bot_ticks")]
+    pub max_ticks: u64,
+    /// Bot policy class (`"Fuzz"`, `"Search"`, or `"Scripted"`).
+    #[serde(default = "default_fuzz_bot_class")]
+    pub bot_class: aetheria_verify::BotClass,
+    /// Optional explicit `rayon` thread count.
+    #[serde(default)]
+    pub thread_count: Option<usize>,
+}
+
+const fn default_farm_total_sessions() -> u32 {
+    4
+}
+
+const fn default_fuzz_bot_class() -> aetheria_verify::BotClass {
+    aetheria_verify::BotClass::Fuzz
+}
+
+/// Result for `verify.farm_shard`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct VerifyFarmShardResult {
+    /// Serialized `aetheria_verify::FarmShardResult` JSON (with `shard_hash`).
+    pub shard: Value,
+}
+
+/// Params for `verify.farm_merge`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct VerifyFarmMergeParams {
+    /// Shards returned by `verify.farm_shard` covering `0..total_shards`.
+    pub shards: Vec<Value>,
+}
+
+/// Result for `verify.farm_merge`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct VerifyFarmMergeResult {
+    /// Merged canonical `aetheria_verify::PlaytestReport` JSON.
+    pub report: Value,
+}
+
+/// Params for `studio.audit_worktree`.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct StudioAuditWorktreeParams {
+    /// Agent role: `"systems"`, `"level_design"`, `"balance"`, or `"qa"`.
+    pub role: String,
+    /// Relative paths of files changed in the worktree.
+    pub changed_files: Vec<String>,
+}
+
+/// Result for `studio.audit_worktree`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct StudioAuditWorktreeResult {
+    /// Serialized `aetheria_verify::WorktreeAuditReport` JSON.
+    pub report: Value,
 }
