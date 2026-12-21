@@ -1,24 +1,26 @@
-# Logs
-logs
-*.log
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-lerna-debug.log*
+# Rust workspace build artifacts
+/target/
+**/*.rs.bk
+*.pdb
 
-node_modules
-dist
-dist-ssr
-*.local
+# Note: Cargo.lock is intentionally tracked for workspace reproducibility.
 
-# Editor directories and files
-.vscode/*
-!.vscode/extensions.json
-.idea
+# Aetheria runtime, daemon, and experiment artifacts
+/.aetheria/
+*.replay.bin
+*.snap.bin
+/artifacts/
+
+# Optional web Director Console
+viewer/node_modules/
+viewer/dist/
+viewer/.vite/
+viewer/*.local
+
+# OS and editor artifacts
 .DS_Store
-*.suo
-*.ntvs*
-*.njsproj
-*.sln
-*.sw?
+.zed/
+.vscode/
+*.swp
+*.swo
+*~

@@ -1,117 +1,71 @@
 # Aetheria
 
-1.  **Learn WebGL Fundamentals:** Shaders (GLSL), buffers, attributes, uniforms, transformations, textures. Start with tutorials like webglfundamentals.org.
-2.  **Implement Basic Rendering:** Draw triangles. Implement basic camera and model transformations.
-3.  **Build Scene Graph:** Structure your scene with nodes and transformations.
-4.  **Implement Lighting:** Diffuse, specular, ambient.
-5.  **Add Texturing:** Load and apply textures.
-6.  **Implement Materials:** Combine textures, lighting properties.
-7.  **Optimize:** Reduce draw calls, improve shader performance.
-8.  **Add Advanced Features (Optional):** Shadows, post-processing, PBR.
+> **An AI-native game engine whose best player is an agent: deterministic, text-driven, observable, and machine-verifiable.**
 
-**Milestone 1: Core Rendering Engine**
+*The product is not the renderer. The product is the iteration loop.*
 
-- **Task 1: Basic Geometry (Triangle)**
-  - [x] Create `Triangle` class/function to define vertex data (position, color - initially hardcoded).
-  - [x] Implement a function to create a vertex buffer object (VBO) and populate it with triangle vertex data.
-- [x] Write a vertex shader:
-  - [x] Includes vertex position and color attributes.
-  - [x] Includes a **uniform variable for a color multiplier.**
-  - [x] Pass vertex color to fragment shader.
-- [x] Write a fragment shader:
-  - [x] Receives interpolated color from vertex shader.
-  - [x] Multiplies received color by the color multiplier uniform.
-  - [x] Outputs the final color.
-- [x] Create a shader program from the vertex and fragment shaders.
-- [x] Implement a `drawTriangle` function that:
-  - [x] Binds the VBO.
-  - [x] Sets up attribute pointers for vertex position and color.
-  - [x] **Gets the location of the color multiplier uniform.**
-  - [x] **Sets the value of the color multiplier uniform (e.g., to white initially).**
-  - [x] Uses `gl.drawArrays` to render the triangle.
-- [x] Integrate `drawTriangle` into the main render loop in `App.tsx`.
-- [x] **Add simple UI (e.g., a slider) to control the color multiplier uniform.**
+---
 
-- **Task 2: Transformations (Translation)**
+## Core Thesis
 
-  - [x] Install `gl-matrix` (if not already done): `bun add gl-matrix`
-  - [x] Add a uniform variable for the model matrix in the vertex shader.
-  - [x] Create a `Transform` class/interface to hold translation, rotation, and scale.
-  - [x] Implement a function to create a translation matrix using `gl-matrix`.
-  - [x] Update the `drawTriangle` function to:
-    - [x] Calculate the translation matrix based on the triangle's `Transform`.
-    - [x] Upload the translation matrix to the uniform in the vertex shader.
-    - [x] Multiply the vertex position by the model matrix in the vertex shader.
-  - [x] Add UI (even basic text input) to control the triangle's translation.
+Traditional game engines are GUI-first. Aetheria inverts the stack into a **programmable, observable, deterministic simulation server** designed for coding agents as primary users — while humans sit in the creative director's chair steering taste via playable slices, A/B variants, and annotated clips.
 
-- **Task 3: Camera (Simple Perspective)**
+1. **Deterministic World Model** — fixed 60 Hz integer ticks, hierarchical seeded RNG (`ChaCha8Rng`), replayable input logs, `postcard` snapshots, `BLAKE3` state checksums, and structural tick-to-tick diffs.
+2. **Eyes & Hands (Token-Efficient Perception)** — Tier-0 semantic JSON digests (~200–800 tokens), Tier-1 CPU-rendered annotated contact sheets (`tiny-skia`, zero GPU), and Tier-2 `wgpu` rendering.
+3. **Verification Harness** — save-time schema & BFS/A* reachability solvers, runtime invariant monitors, `rayon`-parallel synthetic playtest bots (scripted, fuzzer, search), and delta-debugging counterexample minimization.
+4. **Text-Native Authoring** — diffable TOML specs + ASCII tilemaps in Git; every action exposed through one typed command registry across `aetheria` CLI, `aetheriad` JSON-RPC daemon, and `rmcp` MCP server.
 
-  - [x] Create a `Camera` class to hold camera parameters (position, target, up vector, FOV, aspect ratio, near, far).
-  - [x] Implement a function to create a perspective projection matrix using `gl-matrix`.
-  - [x] Implement a function to create a view matrix using `gl-matrix` (camera transform).
-  - [x] Add uniform variables for the projection and view matrices in the vertex shader.
-  - [x] Calculate the projection and view matrices based on the camera parameters.
-  - [x] Upload the projection and view matrices to the uniforms.
-  - [x] Update the vertex shader to multiply the vertex position by the model, view, and projection matrices.
-  - [x] Add UI to control camera position/rotation.
+---
 
-- **Task 4: Scene Graph (Basic)**
+## Architecture Overview
 
-  - [ ] Create a `SceneNode` class:
-    - [ ] Contains a `Transform`.
-    - [ ] Can hold child `SceneNode` objects.
-  - [ ] Implement a function to recursively traverse the scene graph.
-  - [ ] Modify the rendering loop to:
-    - [ ] Traverse the scene graph.
-    - [ ] Calculate the model matrix for each node (based on its parent's transform).
-    - [ ] Draw the geometry associated with each node.
-  - [ ] Create a basic scene with a few triangles organized in a hierarchy.
+```mermaid
+flowchart TD
+    CLI["aetheria-cli\n(CLI + aetheriad + rmcp MCP)"] --> PROTO["aetheria-protocol\n(Commands + JSON Schema)"]
+    VIEWER["viewer/\n(TS/React Director Console)"] -. WebSocket .-> PROTO
+    PROTO --> VERIFY["aetheria-verify\n(Invariants, Solvers, Bots)"]
+    PROTO --> PERC["aetheria-perception\n(Semantic Digest + tiny-skia)"]
+    PROTO --> RENDER["aetheria-render\n(wgpu 2D Pipeline)"]
+    PROTO --> BP["aetheria-blueprint\n(2D Action-Roguelike)"]
+    RENDER --> SIM["aetheria-sim\n(Fixed-step Runner + Replay)"]
+    PERC --> SIM
+    VERIFY --> SIM
+    BP --> SIM
+    SIM --> SCRIPT["aetheria-script\n(Behavior IR + Wasmtime/WIT)"]
+    SIM --> SPEC["aetheria-spec\n(TOML + ASCII Tilemaps)"]
+    SIM --> PHYS["aetheria-physics\n(rapier2d enhanced-determinism)"]
+    SIM --> ECS["aetheria-ecs\n(Deterministic World + Diff)"]
+    SCRIPT --> ECS
+    SPEC --> ECS
+    PHYS --> MATH["aetheria-math\n(Fixed-Point, libm, RNG, BLAKE3)"]
+    ECS --> MATH
+```
 
-- **Task 5: Basic Shading (Lambertian)**
-  - [ ] Add a uniform variable for a directional light in the fragment shader.
-  - [ ] Add a uniform variable for the object color in the fragment shader.
-  - [ ] Add a vertex attribute for the vertex normal.
-  - [ ] Calculate the normal vector for the triangle in the `Triangle` class/function.
-  - [ ] Modify the vertex shader to pass the normal vector to the fragment shader.
-  - [ ] Implement the Lambertian shading model in the fragment shader (dot product of normal and light direction).
-  - [ ] Add UI to control the light direction and object color.
+## Tech Stack (2026)
 
-**Milestone 2: Advanced Shading & Texturing**
+| Layer | Technology |
+| :--- | :--- |
+| **Core** | Rust (Edition 2024, `rustc 1.100+`), native + `wasm32-unknown-unknown` |
+| **ECS & State** | Custom deterministic `aetheria-ecs`, `postcard` snapshots, `blake3` checksums |
+| **Math & Physics** | Fixed-point discrete economy (`i64`), `libm`, `ChaCha8Rng`, `rapier2d` (`enhanced-determinism`) |
+| **Authoring** | TOML specs & tables + embedded ASCII/RLE tilemaps + `schemars` JSON Schema 2020-12 |
+| **Scripting** | Tier-1 declarative Behavior IR · Tier-2 `wasmtime` + WIT (`nan_canonicalization`, fuel) |
+| **Agent Surface** | `aetheria` CLI · `aetheriad` JSON-RPC 2.0 daemon · `rmcp` MCP server |
+| **Perception & Viewer** | Tier-0 JSON digest · Tier-1 `tiny-skia` PNG · Tier-2 `wgpu` · TS/Vite/React `viewer/` |
 
-- **Task 6: Phong Shading**
+---
 
-  - [ ] Implement specular highlights in the fragment shader (Phong or Blinn-Phong).
-  - [ ] Add a uniform variable for the specular color and shininess.
-  - [ ] Add UI to control specular properties.
+## Status
 
-- **Task 7: Diffuse Texturing**
+> **Phase:** Architecture & Foundation (Legacy WebGL v0 prototype purged on 2026-12-21).
 
-  - [ ] Find or create a simple texture image.
-  - [ ] Implement a function to load a texture image and create a WebGL texture object.
-  - [ ] Add texture coordinates to the triangle vertex data.
-  - [ ] Add a vertex attribute for texture coordinates.
-  - [ ] Modify the vertex shader to pass texture coordinates to the fragment shader.
-  - [ ] Add a sampler2D uniform in the fragment shader.
-  - [ ] Use `texture2D` in the fragment shader to sample the texture.
-  - [ ] Bind the texture object before drawing.
-  - [ ] Add UI to select different textures.
+- **RFC:** [RFC-0001: Aetheria Architecture & Tech Stack Blueprint](docs/rfc/0001-aetheria-architecture.md)
+- **ADRs:**
+  - [ADR-0001: Core Tech Stack Selection](docs/adr/0001-tech-stack.md)
+  - [ADR-0002: Determinism, Snapshotting & Structural Diffing](docs/adr/0002-determinism-and-snapshotting.md)
+  - [ADR-0003: Two-Tier Scripting & Declarative Specs](docs/adr/0003-scripting-and-declarative-specs.md)
+- **Roadmap & Linear Tracking:** [docs/roadmap.md](docs/roadmap.md)
 
-- **Task 8: Normal Mapping**
+## License
 
-  - [ ] Find or create a normal map image.
-  - [ ] Calculate tangents and bitangents for the triangle.
-  - [ ] Create a TBN matrix (Tangent, Bitangent, Normal) per vertex.
-  - [ ] Pass the TBN matrix to the fragment shader.
-  - [ ] Sample the normal map in the fragment shader.
-  - [ ] Transform the sampled normal from tangent space to world space.
-  - [ ] Use the transformed normal in the lighting calculations.
-
-- **Task 9: PBR (Roughness/Metallic)**
-  - [ ] Add roughness and metallic maps.
-  - [ ] Implement a simplified PBR shading model (e.g., using the Disney BRDF).
-
-**Milestone 3: Post-Processing & Effects**
-
-(Tasks will be added as milestones are completed)
-
-This is a detailed starting point. Remember to focus on one small subtask at a time, and test frequently. Good luck building Aetheria!
+See [LICENSE](LICENSE).
