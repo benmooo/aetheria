@@ -4,22 +4,34 @@
 //! `aetheria-spec` stays pure, deterministic, and `wasm32-unknown-unknown` portable.
 
 pub mod assets;
+pub mod autotile;
 pub mod compiler;
 pub mod diagnostic;
 pub mod guardrails;
+pub mod input_map;
 pub mod invariants;
 pub mod levels;
 pub mod manifest;
 pub mod prefabs;
+pub mod sprites;
 pub mod tables;
 
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_guardrails;
+#[cfg(test)]
+mod tests_h4;
 
 pub use assets::{
     AssetEntry, AssetManifest, PaletteDef, validate_asset_manifest, verify_asset_bytes,
+};
+pub use autotile::{
+    AutoTileMode, BIT4_E, BIT4_N, BIT4_S, BIT4_W, BIT8_E, BIT8_N, BIT8_NE, BIT8_NW, BIT8_S,
+    BIT8_SE, BIT8_SW, BIT8_W, BLOB_47_CANONICAL_MASKS, LevelAutotileMap, blob_8bit_to_tile_index,
+    compile_level_with_autotiles, gate_blob_8bit_mask, is_default_autotile_tag,
+    resolve_autotile_4bit, resolve_autotile_8bit_index, resolve_autotile_8bit_mask,
+    resolve_level_autotiles, resolve_level_autotiles_with,
 };
 pub use compiler::{CompiledProject, SPEC_HASH_DOMAIN, compile_project, compute_spec_hash};
 pub use diagnostic::{
@@ -29,6 +41,10 @@ pub use diagnostic::{
 pub use guardrails::{
     AutoAabb, AutoCollider, GuardrailConfig, GuardrailReport, IntPoint, Rgb8, RgbaImage,
     check_palette_coherence, decode_png_rgba, generate_auto_collider, run_content_guardrails,
+};
+pub use input_map::{
+    InputActionDef, InputActionMapSpec, MAX_ACTION_BITS, SUPPORTED_INPUT_MAP_VERSION,
+    parse_input_action_map, validate_input_action_map,
 };
 pub use invariants::{InvariantDef, InvariantFile, KNOWN_INVARIANT_KINDS};
 pub use levels::{
@@ -40,6 +56,10 @@ pub use manifest::{
     SUPPORTED_FORMAT_VERSION, ScriptEntry, SimulationConfig, validate_manifest,
 };
 pub use prefabs::{CompiledPrefab, MAX_PREFAB_INHERITANCE_DEPTH, PrefabDef, PrefabFile};
+pub use sprites::{
+    AnimationClipDef, SpriteDef, SpriteSheetSpec, canonicalize_sprite_sheet, parse_sprite_sheet,
+    validate_sprite_sheet,
+};
 pub use tables::{
     EnemyDef, EnemyTableFile, LootEntry, LootTableDef, LootTableFile, WeaponDef, WeaponPattern,
     WeaponTableFile,

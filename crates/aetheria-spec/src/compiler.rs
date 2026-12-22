@@ -8,13 +8,16 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::assets::{AssetManifest, validate_asset_manifest};
+use crate::autotile::{AutoTileMode, LevelAutotileMap, resolve_level_autotiles};
 use crate::diagnostic::{
     Diagnostic, DiagnosticSeverity, ValidationReport, find_line_col, toml_error_to_diagnostic,
 };
+use crate::input_map::{InputActionMapSpec, validate_input_action_map};
 use crate::invariants::{InvariantDef, InvariantFile, validate_invariants};
 use crate::levels::{CompiledLevel, LevelFile, compile_level, validate_level_connections};
 use crate::manifest::{GameManifest, validate_manifest};
 use crate::prefabs::{CompiledPrefab, PrefabFile, RawPrefabEntry, compile_prefabs};
+use crate::sprites::{SpriteSheetSpec, canonicalize_sprite_sheet, validate_sprite_sheet};
 use crate::tables::{
     EnemyDef, EnemyTableFile, LootTableDef, LootTableFile, WeaponDef, WeaponTableFile,
     validate_enemies, validate_loot_tables, validate_weapons,
@@ -42,6 +45,15 @@ pub struct CompiledProject {
     pub invariants: Vec<InvariantDef>,
     /// Optional asset manifest.
     pub assets: Option<AssetManifest>,
+    /// Declarative sprite sheets loaded from `assets/sprites/*.toml`, keyed by sprite ID.
+    #[serde(default)]
+    pub sprites: BTreeMap<String, SpriteSheetSpec>,
+    /// Optional declarative action map loaded from `input.toml`.
+    #[serde(default)]
+    pub input_map: Option<InputActionMapSpec>,
+    /// Deterministic 8-bit blob auto-tile variant maps keyed by level ID.
+    #[serde(default)]
+    pub level_autotiles: BTreeMap<String, LevelAutotileMap>,
     /// Deterministic `BLAKE3` digest over all sorted `(path, content)` input files.
     pub spec_hash: StateHash,
 }
@@ -300,6 +312,15 @@ pub fn compile_project(
         }
     }
     validate_level_connections(&level_sources, &levels, &mut diagnostics);
+    let level_autotiles: BTreeMap<String, LevelAutotileMap> = levels
+        .iter()
+        .map(|(level_id, compiled)| {
+            (
+                level_id.clone(),
+                resolve_level_autotiles(compiled, AutoTileMode::Blob8Bit, true),
+            )
+        })
+        .collect();
 
     // 5. Parse & validate invariants.
     let mut invariants: Vec<InvariantDef> = Vec::new();
@@ -342,6 +363,66 @@ pub fn compile_project(
         None
     };
 
+    // 7. Optional declarative sprite sheets (`assets/sprites/*.toml`).
+    let mut sprites: BTreeMap<String, SpriteSheetSpec> = BTreeMap::new();
+    let mut sprite_sources: BTreeMap<String, String> = BTreeMap::new();
+    for (path, &src) in &norm_files {
+        if !path.starts_with("assets/sprites/") || !path.ends_with(".toml") {
+            continue;
+        }
+        match toml::from_str::<SpriteSheetSpec>(src) {
+            Ok(mut spec) => {
+                canonicalize_sprite_sheet(&mut spec);
+                validate_sprite_sheet(path, src, &spec, assets.as_ref(), &mut diagnostics);
+                let sprite_id = spec.sprite.id.clone();
+                if let Some(existing_file) = sprite_sources.get(&sprite_id) {
+                    let (line, col) = find_line_col(src, &sprite_id);
+                    diagnostics.push(Diagnostic::new(
+                        path,
+                        line,
+                        col,
+                        "duplicate_sprite_id",
+                        DiagnosticSeverity::Error,
+                        format!(
+                            "Duplicate sprite id `{sprite_id}` (already defined in `{existing_file}`)."
+                        ),
+                        "Assign a unique [sprite].id to each sprite sheet file.",
+                    ));
+                    continue;
+                }
+                sprite_sources.insert(sprite_id.clone(), path.clone());
+                sprites.insert(sprite_id, spec);
+            }
+            Err(err) => diagnostics.push(toml_error_to_diagnostic(
+                path,
+                src,
+                &err,
+                "invalid_sprite_toml",
+            )),
+        }
+    }
+
+    // 8. Optional root `input.toml` ActionMap.
+    let input_map: Option<InputActionMapSpec> = if let Some(&src) = norm_files.get("input.toml") {
+        match toml::from_str::<InputActionMapSpec>(src) {
+            Ok(spec) => {
+                validate_input_action_map("input.toml", src, &spec, &mut diagnostics);
+                Some(spec)
+            }
+            Err(err) => {
+                diagnostics.push(toml_error_to_diagnostic(
+                    "input.toml",
+                    src,
+                    &err,
+                    "invalid_input_map_toml",
+                ));
+                None
+            }
+        }
+    } else {
+        None
+    };
+
     let report = ValidationReport::finalize(spec_hash, diagnostics);
     if !report.ok {
         return Err(report);
@@ -360,6 +441,9 @@ pub fn compile_project(
         levels,
         invariants,
         assets,
+        sprites,
+        input_map,
+        level_autotiles,
         spec_hash,
     })
 }

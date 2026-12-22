@@ -5,9 +5,10 @@ use aetheria_math::{StateHash, Tick, Vec2, canonicalize_f32};
 use aetheria_physics::{BodyDesc, ColliderDesc, EntityKey, PhysicsBackend, Rapier2dBackend};
 use aetheria_script::ScriptRegistry;
 use aetheria_sim::{
-    BUTTON_DASH, BUTTON_PRIMARY, HoldMode, InputFrame, InputScript, PhaseContext, PresentationCue,
-    ReplayCheckpoint, ReplayLog, RunRequest, SimError, SimHooks, SimRunner, SimSnapshot, SimWorld,
-    SnapshotRingBuffer, TickPhase, crate_name,
+    BUTTON_DASH, BUTTON_PRIMARY, HoldMode, InputFrame, InputFrameV2, InputScript, PhaseContext,
+    PresentationCue, REPLAY_FORMAT_VERSION, REPLAY_FORMAT_VERSION_V2, ReplayCheckpoint,
+    ReplayInputEntryV2, ReplayLog, ReplayLogV2, RunRequest, SimError, SimHooks, SimRunner,
+    SimSnapshot, SimWorld, SnapshotRingBuffer, TickPhase, crate_name,
 };
 use aetheria_spec::{CompiledProject, compile_project};
 use schemars::JsonSchema;
@@ -474,5 +475,120 @@ fn diff_reports_component_changes_between_checkpoints() {
         diff.modified
             .iter()
             .any(|m| m.entity_id == entity && m.component == "sim_test.counter")
+    );
+}
+
+#[test]
+fn input_frame_v2_lossless_round_trip_and_high_bits() {
+    let v1 = InputFrame::new(2, -5, 1, i16::MIN, 1234, BUTTON_PRIMARY | BUTTON_DASH);
+    let v2 = v1.to_v2();
+    assert_eq!(v2.player_id, 2);
+    assert_eq!(v2.move_x, -1);
+    assert_eq!(v2.move_y, 1);
+    assert_eq!(v2.aim_x, -32767);
+    assert_eq!(v2.aim_y, 1234);
+    assert_eq!(v2.action_bits, u32::from(BUTTON_PRIMARY | BUTTON_DASH));
+    assert!(v2.has_action(0));
+    assert!(v2.has_action(2));
+    assert!(!v2.has_action(31));
+    assert!(!v2.has_action(32));
+
+    let back = InputFrame::try_from(v2).expect("lossless v2->v1");
+    assert_eq!(back, v1);
+
+    let pause = v2.with_action(31, true);
+    assert!(pause.has_action(31));
+    assert_eq!(pause.with_action(32, true), pause);
+    let err = pause.try_to_v1().expect_err("bit 31 cannot narrow to u16");
+    assert_eq!(err.code(), "ERR_INVALID_REPLAY");
+    assert_eq!(pause.with_action(31, false).try_to_v1().unwrap(), v1);
+}
+
+#[test]
+fn replay_v1_and_v2_loader_compatibility_and_hash_parity() {
+    let (mut sim_record, _) = build_sim(false, 5, 16);
+    let mut script = InputScript::new();
+    script.set_frame(Tick::new(0), InputFrame::new(0, 1, 0, 32767, 0, 0));
+    script.set_frame(
+        Tick::new(7),
+        InputFrame::new(0, 1, 0, 32767, 0, BUTTON_DASH),
+    );
+
+    let report = sim_record.run(&RunRequest {
+        seed: 42,
+        start_tick: Tick::ZERO,
+        ticks: 20,
+        inputs: script.clone(),
+        checkpoint_every: Some(5),
+    });
+
+    let v1 = ReplayLog {
+        format_version: REPLAY_FORMAT_VERSION,
+        spec_hash: sim_record.project().spec_hash.to_hex(),
+        level_id: "hub".to_string(),
+        seed: 42,
+        tick_hz: 60,
+        total_ticks: 20,
+        hold_mode: HoldMode::HoldLast,
+        inputs: script.to_replay_entries(),
+        expected_checkpoints: report
+            .tick_hashes
+            .iter()
+            .map(|(t, h)| ReplayCheckpoint {
+                tick: t.as_u64(),
+                hash: h.to_hex(),
+            })
+            .collect(),
+        ..ReplayLog::default()
+    };
+
+    let v1_json = v1.to_canonical_json().unwrap();
+    let v2_from_v1_json = ReplayLogV2::from_json(&v1_json).expect("v2 loader accepts v1");
+    assert_eq!(v2_from_v1_json.format_version, REPLAY_FORMAT_VERSION_V2);
+    assert_eq!(v2_from_v1_json, ReplayLogV2::from_v1(&v1));
+
+    let v2_json = v2_from_v1_json.to_canonical_json().unwrap();
+    let v2_roundtrip = ReplayLogV2::from_json(&v2_json).expect("v2 loader accepts v2");
+    assert_eq!(v2_roundtrip, v2_from_v1_json);
+
+    let v1_from_v2_json = ReplayLog::from_json(&v2_json).expect("v1 loader downcasts safe v2");
+    assert_eq!(v1_from_v2_json, v1);
+
+    let (mut sim_verify, _) = build_sim(false, 5, 16);
+    let vr = sim_verify.verify_replay(&v1_from_v2_json, true);
+    assert!(vr.ok);
+    assert_eq!(vr.first_mismatch_tick, None);
+
+    // High-bit v2 replay loads in ReplayLogV2 and fails explicitly when narrowed to v1.
+    let mut high_bit_v2 = v2_from_v1_json;
+    high_bit_v2.inputs.push(ReplayInputEntryV2::from_frame(
+        Tick::new(12),
+        InputFrameV2::new(0, 0, 0, 0, 0, 1u32 << 31),
+    ));
+    let high_bit_json = high_bit_v2.to_canonical_json().unwrap();
+    let parsed_high = ReplayLogV2::from_json(&high_bit_json).expect("v2 preserves bit 31");
+    assert!(parsed_high.to_input_frames_v2()[&Tick::new(12)][0].has_action(31));
+    assert_eq!(
+        ReplayLog::from_json(&high_bit_json).unwrap_err().code(),
+        "ERR_INVALID_REPLAY"
+    );
+    assert_eq!(
+        parsed_high.to_input_script_v1().unwrap_err().code(),
+        "ERR_INVALID_REPLAY"
+    );
+
+    // Unsupported/missing format_version is rejected cleanly.
+    let bad_version = v1_json.replace("\"format_version\": 1", "\"format_version\": 99");
+    assert_eq!(
+        ReplayLog::from_json(&bad_version).unwrap_err().code(),
+        "ERR_INVALID_REPLAY"
+    );
+    assert_eq!(
+        ReplayLogV2::from_json(&bad_version).unwrap_err().code(),
+        "ERR_INVALID_REPLAY"
+    );
+    assert_eq!(
+        ReplayLogV2::from_json("{}").unwrap_err().code(),
+        "ERR_INVALID_REPLAY"
     );
 }

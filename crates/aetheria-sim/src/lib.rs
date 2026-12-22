@@ -11,7 +11,8 @@ pub use error::SimError;
 pub use events::{InvariantViolation, PresentationCue, Severity, SimEvent, TickPhase};
 pub use input::{
     BUTTON_DASH, BUTTON_INTERACT, BUTTON_PRIMARY, BUTTON_SECONDARY, BUTTON_USE_ITEM, HoldMode,
-    InputFrame, InputScript, REPLAY_FORMAT_VERSION, ReplayCheckpoint, ReplayInputEntry, ReplayLog,
+    InputFrame, InputFrameV2, InputScript, REPLAY_FORMAT_VERSION, REPLAY_FORMAT_VERSION_V2,
+    ReplayCheckpoint, ReplayInputEntry, ReplayInputEntryV2, ReplayLog, ReplayLogV2,
 };
 pub use runner::{
     NoopHooks, PhaseContext, ReplayVerifyReport, RewindReport, RunReport, RunRequest, SimHooks,
