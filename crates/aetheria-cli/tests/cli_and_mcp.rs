@@ -30,7 +30,7 @@ fn cli_spec_schema_emits_valid_json_schema_2020_12() {
         .get("command_schemas")
         .and_then(Value::as_object)
         .expect("command_schemas object");
-    assert_eq!(schemas.len(), 36);
+    assert_eq!(schemas.len(), 38);
     let comp_schemas = body
         .get("component_schemas")
         .and_then(Value::as_object)
@@ -159,7 +159,7 @@ fn mcp_stdio_child_process_framing_is_clean_and_executes_tools() {
     let tools = parsed[2]["result"]["tools"]
         .as_array()
         .expect("tools array");
-    assert_eq!(tools.len(), 36);
+    assert_eq!(tools.len(), 38);
     for tool in tools {
         assert!(tool["name"].as_str().is_some());
         assert!(tool["inputSchema"].is_object());
@@ -182,7 +182,7 @@ fn mcp_stdio_child_process_framing_is_clean_and_executes_tools() {
         .as_str()
         .expect("resource text");
     let schema_obj: Value = serde_json::from_str(schema_text).expect("valid schema JSON");
-    assert_eq!(schema_obj.as_object().expect("map").len(), 36);
+    assert_eq!(schema_obj.as_object().expect("map").len(), 38);
 }
 
 #[tokio::test]
@@ -545,4 +545,272 @@ fn cli_studio_audit_worktree_subcommand() {
     assert_eq!(ok.status.code(), Some(0));
     let body: Value = serde_json::from_slice(&ok.stdout).expect("valid JSON");
     assert_eq!(body["report"]["passed"], true);
+}
+
+#[test]
+fn cli_audio_inspect_and_ui_validate_subcommands_and_path_escape() {
+    let seq = TEST_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let base =
+        std::env::temp_dir().join(format!("aetheria-h4-cli-test-{}-{seq}", std::process::id()));
+    let proj = base.join("proj");
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(proj.join("tables")).unwrap();
+    std::fs::create_dir_all(proj.join("ui")).unwrap();
+    std::fs::create_dir_all(proj.join("i18n")).unwrap();
+
+    let audio_toml = r#"
+[buses]
+master_gain = 1.0
+bgm_gain = 0.7
+sfx_gain = 0.9
+ui_gain = 0.8
+
+[cue.sfx_hit]
+asset = "audio_hit"
+bus = "sfx"
+gain = 0.8
+"#;
+    let ui_toml = r#"
+[screen]
+id = "hud"
+layer = "hud"
+safe_margin_px = 12
+blocks_gameplay_input = false
+
+[[widget]]
+id = "hp"
+kind = "label"
+anchor = "top_left"
+offset = [12, 12]
+size = [64, 16]
+text_key = "hud.hp"
+"#;
+    let en_toml = "[hud]\nhp = \"HP\"\n";
+    std::fs::write(proj.join("tables/audio.toml"), audio_toml).unwrap();
+    std::fs::write(proj.join("ui/hud.toml"), ui_toml).unwrap();
+    std::fs::write(proj.join("i18n/en.toml"), en_toml).unwrap();
+
+    // 1. aetheria audio inspect --dry-run
+    let audio_out = Command::new(bin())
+        .args([
+            "--json",
+            "--project",
+            proj.to_str().unwrap(),
+            "audio",
+            "inspect",
+            "--dry-run",
+        ])
+        .output()
+        .expect("run aetheria audio inspect");
+    assert_eq!(audio_out.status.code(), Some(0));
+    let audio_json: Value = serde_json::from_slice(&audio_out.stdout).expect("valid JSON");
+    assert_eq!(audio_json["ok"], true);
+    assert_eq!(audio_json["dry_run_events"].as_array().unwrap().len(), 1);
+
+    // 2. aetheria ui validate
+    let ui_out = Command::new(bin())
+        .args([
+            "--json",
+            "--project",
+            proj.to_str().unwrap(),
+            "ui",
+            "validate",
+            "--viewport-w",
+            "640",
+            "--viewport-h",
+            "360",
+        ])
+        .output()
+        .expect("run aetheria ui validate");
+    assert_eq!(ui_out.status.code(), Some(0));
+    let ui_json: Value = serde_json::from_slice(&ui_out.stdout).expect("valid JSON");
+    assert_eq!(ui_json["ok"], true);
+    assert_eq!(ui_json["screens"].as_array().unwrap().len(), 1);
+    assert_eq!(ui_json["center_occlusion_pct"], 0.0);
+
+    // 3. Path traversal rejection returns exit code 5 and ERR_PATH_ESCAPE.
+    let esc_audio = Command::new(bin())
+        .args([
+            "--json",
+            "--project",
+            proj.to_str().unwrap(),
+            "audio",
+            "inspect",
+            "--table",
+            "../outside.toml",
+        ])
+        .output()
+        .expect("run escaped audio inspect");
+    assert_eq!(esc_audio.status.code(), Some(5));
+    let esc_json: Value = serde_json::from_slice(&esc_audio.stdout).expect("error JSON");
+    assert_eq!(esc_json["code"], "ERR_PATH_ESCAPE");
+
+    let esc_ui = Command::new(bin())
+        .args([
+            "--json",
+            "--project",
+            proj.to_str().unwrap(),
+            "ui",
+            "validate",
+            "--screen",
+            "../outside.toml",
+        ])
+        .output()
+        .expect("run escaped ui validate");
+    assert_eq!(esc_ui.status.code(), Some(5));
+    let esc_ui_json: Value = serde_json::from_slice(&esc_ui.stdout).expect("error JSON");
+    assert_eq!(esc_ui_json["code"], "ERR_PATH_ESCAPE");
+
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[tokio::test]
+async fn mcp_and_daemon_expose_audio_inspect_and_ui_validate() {
+    let audio_toml = r#"
+[buses]
+master_gain = 1.0
+bgm_gain = 0.7
+sfx_gain = 0.9
+ui_gain = 0.8
+
+[cue.sfx_jump]
+asset = "audio_jump"
+bus = "sfx"
+gain = 0.75
+"#;
+    let ui_toml = r#"
+[screen]
+id = "title"
+layer = "menu"
+safe_margin_px = 12
+blocks_gameplay_input = true
+
+[[widget]]
+id = "play_btn"
+kind = "button"
+anchor = "center"
+offset = [0, 0]
+size = [120, 32]
+text = "PLAY"
+"#;
+
+    // 1. Clean-stdio MCP round-trip for both tools.
+    let mut child = Command::new(bin())
+        .args(["--capabilities", "read", "mcp", "--stdio"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn mcp");
+    let mut stdin = child.stdin.take().unwrap();
+    for msg in [
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }),
+        json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {
+                "name": "aetheria_audio_inspect",
+                "arguments": { "table_toml": audio_toml, "dry_run": true }
+            }
+        }),
+        json!({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {
+                "name": "aetheria_ui_validate",
+                "arguments": { "screen_toml": ui_toml, "viewport_w": 640, "viewport_h": 360 }
+            }
+        }),
+    ] {
+        let mut line = serde_json::to_string(&msg).unwrap();
+        line.push('\n');
+        stdin.write_all(line.as_bytes()).unwrap();
+    }
+    stdin.flush().unwrap();
+    drop(stdin);
+
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let lines: Vec<Value> = stdout
+        .lines()
+        .map(|l| serde_json::from_str(l).expect("clean JSON-RPC frame on stdout"))
+        .collect();
+    assert_eq!(lines.len(), 3);
+
+    let tools = lines[0]["result"]["tools"].as_array().unwrap();
+    assert!(tools.iter().any(|t| t["name"] == "aetheria_audio_inspect"));
+    assert!(tools.iter().any(|t| t["name"] == "aetheria_ui_validate"));
+
+    assert_eq!(lines[1]["result"]["isError"], false);
+    assert_eq!(lines[1]["result"]["structuredContent"]["ok"], true);
+    assert_eq!(
+        lines[1]["result"]["structuredContent"]["dry_run_events"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+
+    assert_eq!(lines[2]["result"]["isError"], false);
+    assert_eq!(lines[2]["result"]["structuredContent"]["ok"], true);
+    assert!(
+        lines[2]["result"]["structuredContent"]["center_occlusion_pct"]
+            .as_f64()
+            .unwrap()
+            > 0.0
+    );
+
+    // 2. JSON-RPC daemon HTTP `/rpc` round-trip.
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let (bound_tx, bound_rx) = oneshot::channel();
+    let server = std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(run_daemon_with_addrs(
+            DaemonConfig {
+                socket_path: None,
+                http_addr: Some("127.0.0.1:0".parse().unwrap()),
+                allow_remote: false,
+                idle_ttl_secs: 60,
+                caps: CapabilitySet::read_only(),
+            },
+            SessionManager::new(),
+            shutdown_rx,
+            None,
+            Some(bound_tx),
+        ))
+    });
+    let addr = bound_rx.await.unwrap().http_addr.unwrap();
+
+    let audio_rpc = post_rpc(
+        addr,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 10,
+            "method": "audio.inspect",
+            "params": { "table_toml": audio_toml, "dry_run": true }
+        }),
+    )
+    .await;
+    assert_eq!(audio_rpc["result"]["ok"], true);
+
+    let ui_rpc = post_rpc(
+        addr,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 11,
+            "method": "ui.validate",
+            "params": { "screen_toml": ui_toml, "viewport_w": 640, "viewport_h": 360 }
+        }),
+    )
+    .await;
+    assert_eq!(ui_rpc["result"]["ok"], true);
+
+    let _ = shutdown_tx.send(true);
+    assert!(server.join().unwrap().is_ok());
 }

@@ -4,7 +4,8 @@
 use std::io::{self, BufRead, Write};
 
 use aetheria_protocol::{
-    COMMAND_CATALOG, CapabilitySet, JsonRpcRequest, SessionManager, command_schemas,
+    COMMAND_CATALOG, CapabilitySet, EMBEDDED_BLUEPRINT_URI, JsonRpcRequest, SessionManager,
+    command_schemas,
 };
 use serde_json::{Value, json};
 
@@ -157,15 +158,21 @@ impl McpServer {
             .get("arguments")
             .cloned()
             .unwrap_or_else(|| json!({}));
-        if (meta.name == "world.load" || meta.name == "spec.validate")
-            && let Some(obj) = arguments.as_object_mut()
-            && !obj.contains_key("project_path")
-            && !obj.contains_key("files")
-        {
-            obj.insert(
-                "project_path".to_string(),
-                Value::String(self.default_project.clone()),
-            );
+        if let Some(obj) = arguments.as_object_mut() {
+            let needs_project = ((meta.name == "world.load" || meta.name == "spec.validate")
+                && !obj.contains_key("files"))
+                || (meta.name == "audio.inspect"
+                    && self.default_project != EMBEDDED_BLUEPRINT_URI
+                    && !obj.contains_key("table_toml"))
+                || (meta.name == "ui.validate"
+                    && self.default_project != EMBEDDED_BLUEPRINT_URI
+                    && !obj.contains_key("screen_toml"));
+            if needs_project && !obj.contains_key("project_path") {
+                obj.insert(
+                    "project_path".to_string(),
+                    Value::String(self.default_project.clone()),
+                );
+            }
         }
 
         let rpc_req = JsonRpcRequest::new(id.clone(), meta.name, arguments);

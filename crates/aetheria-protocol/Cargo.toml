@@ -20,12 +20,15 @@ aetheria-perception = { workspace = true }
 aetheria-verify = { workspace = true }
 aetheria-render = { workspace = true }
 aetheria-blueprint = { workspace = true }
+aetheria-audio = { workspace = true }
+aetheria-ui = { workspace = true }
 blake3 = { workspace = true }
 postcard = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+toml = { workspace = true }
 
 [lints]
 workspace = true

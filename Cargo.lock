@@ -123,6 +123,7 @@ dependencies = [
 name = "aetheria-protocol"
 version = "0.1.0"
 dependencies = [
+ "aetheria-audio",
  "aetheria-blueprint",
  "aetheria-ecs",
  "aetheria-math",
@@ -132,6 +133,7 @@ dependencies = [
  "aetheria-script",
  "aetheria-sim",
  "aetheria-spec",
+ "aetheria-ui",
  "aetheria-verify",
  "blake3",
  "postcard",
@@ -139,6 +141,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+ "toml",
 ]
 
 [[package]]

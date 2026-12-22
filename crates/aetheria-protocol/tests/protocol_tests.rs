@@ -13,15 +13,16 @@ fn command_catalog_and_json_schema_2020_12_are_complete() {
     let catalog = command_catalog();
     assert_eq!(
         catalog.len(),
-        36,
-        "all 9 namespace tables must be registered"
+        38,
+        "all 11 namespace tables must be registered"
     );
 
     let namespaces: BTreeSet<&str> = catalog.iter().map(|c| c.namespace).collect();
     assert_eq!(
         namespaces,
         BTreeSet::from([
-            "world", "entity", "spec", "script", "replay", "verify", "perceive", "slice", "studio"
+            "world", "entity", "spec", "script", "replay", "verify", "perceive", "slice", "studio",
+            "audio", "ui"
         ])
     );
 
@@ -463,7 +464,7 @@ fn end_to_end_jsonrpc_session_workflow() {
     // 11. spec.schema + world.unload
     let schemas = call(&mut mgr, 16, "spec.schema", json!({ "kind": "all" }));
     assert_eq!(schemas["component_schemas"].as_object().unwrap().len(), 16);
-    assert_eq!(schemas["command_schemas"].as_object().unwrap().len(), 36);
+    assert_eq!(schemas["command_schemas"].as_object().unwrap().len(), 38);
 
     let unloaded = call(
         &mut mgr,
@@ -711,4 +712,422 @@ fn perceive_frame_backend_selection_and_wgpu_feature() {
         backend_used,
         "cpu_tiny_skia (wgpu-backend feature disabled)"
     );
+}
+
+#[test]
+fn horizon4_audio_inspect_inline_manifest_dry_run_and_sandbox() {
+    use aetheria_protocol::{Capability, lookup_command};
+
+    let meta = lookup_command("audio.inspect").expect("audio.inspect registered");
+    assert_eq!(meta.required_capability, Capability::Read);
+    assert!(!meta.mutates_world);
+    assert_eq!(meta.mcp_tool_name, "aetheria_audio_inspect");
+
+    let mut sessions = SessionManager::new();
+    let read_only = CapabilitySet::read_only();
+
+    let table_toml = r#"
+[buses]
+master_gain = 1.0
+bgm_gain = 0.7
+sfx_gain = 0.9
+ui_gain = 0.8
+
+[cue.sfx_pulse_fire]
+asset = "audio_pulse_fire"
+bus = "sfx"
+gain = 0.85
+pitch_jitter = 0.05
+min_interval_ms = 50
+max_voices = 2
+spatial_falloff_radius = 240.0
+
+[bgm.crypt_theme]
+asset = "audio_bgm_crypt"
+bus = "bgm"
+gain = 0.65
+looping = true
+crossfade_ms = 600
+"#;
+
+    let valid_manifest = r#"
+[[asset]]
+id = "audio_pulse_fire"
+path = "assets/audio/pulse.wav"
+kind = "audio"
+blake3 = "0000000000000000000000000000000000000000000000000000000000000000"
+width_px = 0
+height_px = 0
+bytes = 128
+
+[[asset]]
+id = "audio_bgm_crypt"
+path = "assets/audio/crypt.wav"
+kind = "audio"
+blake3 = "0000000000000000000000000000000000000000000000000000000000000000"
+width_px = 0
+height_px = 0
+bytes = 256
+"#;
+
+    // 1. Valid inline TOML + manifest + dry_run works under read_only capability.
+    let resp = sessions.dispatch(
+        &JsonRpcRequest::new(
+            json!(1),
+            "audio.inspect",
+            json!({
+                "table_toml": table_toml,
+                "manifest_toml": valid_manifest,
+                "dry_run": true
+            }),
+        ),
+        &read_only,
+    );
+    assert!(resp.error.is_none(), "unexpected error: {:?}", resp.error);
+    let res = resp.result.unwrap();
+    assert_eq!(res["ok"], true);
+    assert_eq!(res["cues"].as_array().unwrap().len(), 1);
+    assert_eq!(res["bgm"].as_array().unwrap().len(), 1);
+    let events = res["dry_run_events"].as_array().expect("dry_run_events");
+    assert_eq!(events.len(), 2, "expected 1 SfxPlayed + 1 BgmChanged");
+    assert!(events[0].get("SfxPlayed").is_some());
+    assert!(events[1].get("BgmChanged").is_some());
+
+    // 2. Retrigger within min_interval_ms emits drop warning diagnostic.
+    let debounce = sessions.dispatch(
+        &JsonRpcRequest::new(
+            json!(2),
+            "audio.inspect",
+            json!({
+                "table_toml": table_toml,
+                "dry_run": true,
+                "dry_run_cues": ["sfx_pulse_fire", "sfx_pulse_fire"]
+            }),
+        ),
+        &read_only,
+    );
+    let db_res = debounce.result.unwrap();
+    assert_eq!(db_res["ok"], true);
+    assert!(
+        db_res["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["rule_id"] == "audio_dry_run_dropped")
+    );
+
+    // 3. Missing manifest asset ref produces ok: false and unknown_audio_asset.
+    let bad_ref = sessions.dispatch(
+        &JsonRpcRequest::new(
+            json!(3),
+            "audio.inspect",
+            json!({
+                "table_toml": table_toml,
+                "manifest_toml": ""
+            }),
+        ),
+        &read_only,
+    );
+    let br_res = bad_ref.result.unwrap();
+    assert_eq!(br_res["ok"], false);
+    assert!(
+        br_res["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["rule_id"] == "unknown_audio_asset")
+    );
+
+    // 4. Parse error returns ok: false with audio_toml_parse diagnostic.
+    let bad_toml = sessions.dispatch(
+        &JsonRpcRequest::new(
+            json!(4),
+            "audio.inspect",
+            json!({ "table_toml": "[unknown_section]\nfoo = 1\n" }),
+        ),
+        &read_only,
+    );
+    let bt_res = bad_toml.result.unwrap();
+    assert_eq!(bt_res["ok"], false);
+    assert!(
+        bt_res["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["rule_id"] == "audio_toml_parse")
+    );
+
+    // 5. Disk loading + path-escape rejection (traversal + escaping symlink).
+    let base = std::env::temp_dir().join(format!("aetheria_audio_inspect_{}", std::process::id()));
+    let proj = base.join("proj");
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(proj.join("tables")).unwrap();
+    std::fs::create_dir_all(proj.join("assets")).unwrap();
+    write_fixture(&proj.join("tables/audio.toml"), table_toml);
+    write_fixture(&proj.join("assets/manifest.toml"), valid_manifest);
+    write_fixture(&base.join("secret.toml"), table_toml);
+
+    let disk_ok = sessions.dispatch(
+        &JsonRpcRequest::new(
+            json!(5),
+            "audio.inspect",
+            json!({ "project_path": proj.to_str().unwrap(), "dry_run": true }),
+        ),
+        &read_only,
+    );
+    assert!(disk_ok.error.is_none());
+    assert_eq!(disk_ok.result.unwrap()["ok"], true);
+
+    let traversal = sessions.dispatch(
+        &JsonRpcRequest::new(
+            json!(6),
+            "audio.inspect",
+            json!({
+                "project_path": proj.to_str().unwrap(),
+                "table_path": "../secret.toml"
+            }),
+        ),
+        &read_only,
+    );
+    let terr = traversal.error.expect("traversal must be rejected");
+    assert_eq!(terr.code, -32040);
+    assert_eq!(terr.data.code, ErrorCode::ErrPathEscape);
+    assert_eq!(terr.data.cli_exit_code, 5);
+
+    let no_root = sessions.dispatch(
+        &JsonRpcRequest::new(
+            json!(7),
+            "audio.inspect",
+            json!({ "table_path": "tables/audio.toml" }),
+        ),
+        &read_only,
+    );
+    assert_eq!(
+        no_root.error.expect("table_path without root").data.code,
+        ErrorCode::ErrPathEscape
+    );
+
+    #[cfg(unix)]
+    {
+        let link = proj.join("tables/escape.toml");
+        std::os::unix::fs::symlink(base.join("secret.toml"), &link).unwrap();
+        let sym = sessions.dispatch(
+            &JsonRpcRequest::new(
+                json!(8),
+                "audio.inspect",
+                json!({
+                    "project_path": proj.to_str().unwrap(),
+                    "table_path": "tables/escape.toml"
+                }),
+            ),
+            &read_only,
+        );
+        assert_eq!(
+            sym.error.expect("symlink escape must fail").data.code,
+            ErrorCode::ErrPathEscape
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn horizon4_ui_validate_inline_locale_context_and_sandbox() {
+    use aetheria_protocol::{Capability, lookup_command};
+
+    let meta = lookup_command("ui.validate").expect("ui.validate registered");
+    assert_eq!(meta.required_capability, Capability::Read);
+    assert!(!meta.mutates_world);
+    assert_eq!(meta.mcp_tool_name, "aetheria_ui_validate");
+
+    let mut sessions = SessionManager::new();
+    let read_only = CapabilitySet::read_only();
+
+    let hud_toml = r##"
+[screen]
+id = "hud"
+layer = "hud"
+safe_margin_px = 12
+blocks_gameplay_input = false
+
+[[widget]]
+id = "hp_bar"
+kind = "bar"
+anchor = "top_left"
+offset = [12, 12]
+size = [160, 16]
+bind_value = "player.hp_bp"
+bind_max = "player.max_hp_bp"
+label_key = "hud.hp"
+fg_hex = "#EF4444"
+bg_hex = "#1E293B"
+
+[[widget]]
+id = "status_lbl"
+kind = "label"
+anchor = "top_right"
+offset = [-12, 12]
+size = [60, 16]
+bind_text = "player.status"
+text_key = "hud.status"
+font_size_px = 12
+"##;
+
+    let en_locale = r#"
+[hud]
+hp = "HP"
+status = "OK"
+"#;
+
+    // 1. Valid inline screen + locale + viewport.
+    let ok_resp = sessions.dispatch(
+        &JsonRpcRequest::new(
+            json!(1),
+            "ui.validate",
+            json!({
+                "screen_toml": hud_toml,
+                "locale_toml": en_locale,
+                "viewport_w": 640,
+                "viewport_h": 360
+            }),
+        ),
+        &read_only,
+    );
+    assert!(
+        ok_resp.error.is_none(),
+        "unexpected error: {:?}",
+        ok_resp.error
+    );
+    let ok_res = ok_resp.result.unwrap();
+    assert_eq!(ok_res["ok"], true);
+    assert_eq!(ok_res["screens"].as_array().unwrap().len(), 1);
+    assert_eq!(ok_res["center_occlusion_pct"], 0.0);
+
+    // 2. Missing i18n key fails validation.
+    let miss_i18n = sessions.dispatch(
+        &JsonRpcRequest::new(
+            json!(2),
+            "ui.validate",
+            json!({
+                "screen_toml": hud_toml,
+                "locale_toml": "[hud]\nhp = \"HP\"\n",
+                "viewport_w": 640,
+                "viewport_h": 360
+            }),
+        ),
+        &read_only,
+    );
+    let mi_res = miss_i18n.result.unwrap();
+    assert_eq!(mi_res["ok"], false);
+    assert_eq!(
+        mi_res["screens"][0]["missing_i18n_keys"],
+        json!(["hud.status"])
+    );
+
+    // 3. Center occlusion + context_json clipping detection.
+    let clip_resp = sessions.dispatch(
+        &JsonRpcRequest::new(
+            json!(3),
+            "ui.validate",
+            json!({
+                "screen_toml": hud_toml,
+                "locale_toml": en_locale,
+                "viewport_w": 640,
+                "viewport_h": 360,
+                "context_json": "{\"player\":{\"hp_bp\":8000,\"max_hp_bp\":10000,\"status\":\"A_VERY_LONG_STATUS_TEXT_THAT_OVERFLOWS\"}}"
+            }),
+        ),
+        &read_only,
+    );
+    assert!(clip_resp.error.is_none());
+    let clip_res = clip_resp.result.unwrap();
+    assert_eq!(clip_res["ok"], true);
+    assert!(
+        clip_res["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["code"] == "clipped_text")
+    );
+
+    // 4. Malformed context_json rejected with ERR_INVALID_PARAMS.
+    let bad_ctx = sessions.dispatch(
+        &JsonRpcRequest::new(
+            json!(4),
+            "ui.validate",
+            json!({ "screen_toml": hud_toml, "context_json": "{not json" }),
+        ),
+        &read_only,
+    );
+    assert_eq!(
+        bad_ctx.error.expect("invalid context_json").data.code,
+        ErrorCode::ErrInvalidParams
+    );
+
+    // 5. Disk project scanning + path-escape rejection.
+    let base = std::env::temp_dir().join(format!("aetheria_ui_validate_{}", std::process::id()));
+    let proj = base.join("proj");
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(proj.join("ui")).unwrap();
+    std::fs::create_dir_all(proj.join("i18n")).unwrap();
+    write_fixture(&proj.join("ui/hud.toml"), hud_toml);
+    write_fixture(&proj.join("i18n/en.toml"), en_locale);
+    write_fixture(&base.join("escape.toml"), hud_toml);
+
+    let disk_ok = sessions.dispatch(
+        &JsonRpcRequest::new(
+            json!(5),
+            "ui.validate",
+            json!({ "project_path": proj.to_str().unwrap() }),
+        ),
+        &read_only,
+    );
+    assert!(disk_ok.error.is_none());
+    assert_eq!(disk_ok.result.unwrap()["ok"], true);
+
+    for bad_params in [
+        json!({ "project_path": proj.to_str().unwrap(), "screen_path": "../escape.toml" }),
+        json!({ "project_path": proj.to_str().unwrap(), "ui_dir": ".." }),
+        json!({ "project_path": proj.to_str().unwrap(), "locale_path": "../escape.toml" }),
+        json!({ "screen_path": "ui/hud.toml" }),
+    ] {
+        let resp = sessions.dispatch(
+            &JsonRpcRequest::new(json!(6), "ui.validate", bad_params),
+            &read_only,
+        );
+        let err = resp.error.expect("escape must be rejected");
+        assert_eq!(err.code, -32040);
+        assert_eq!(err.data.code, ErrorCode::ErrPathEscape);
+        assert_eq!(err.data.cli_exit_code, 5);
+    }
+
+    #[cfg(unix)]
+    {
+        let link = proj.join("ui/zzz_escape.toml");
+        std::os::unix::fs::symlink(base.join("escape.toml"), &link).unwrap();
+        let sym = sessions.dispatch(
+            &JsonRpcRequest::new(
+                json!(7),
+                "ui.validate",
+                json!({ "project_path": proj.to_str().unwrap() }),
+            ),
+            &read_only,
+        );
+        assert_eq!(
+            sym.error
+                .expect("symlink escape in ui_dir must fail")
+                .data
+                .code,
+            ErrorCode::ErrPathEscape
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+fn write_fixture(path: &std::path::Path, contents: &str) {
+    use std::io::Write;
+    let mut file = std::fs::File::create(path).expect("create fixture file");
+    file.write_all(contents.as_bytes())
+        .expect("write fixture contents");
 }

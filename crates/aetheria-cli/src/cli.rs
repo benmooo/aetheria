@@ -132,6 +132,18 @@ pub enum TopCommand {
         #[command(subcommand)]
         command: StudioCommand,
     },
+    /// Audio table validation and dry-run inspection (`audio.*`).
+    Audio {
+        /// Audio subcommand (`inspect`).
+        #[command(subcommand)]
+        command: AudioCommand,
+    },
+    /// Declarative UI layout, i18n, and occlusion validation (`ui.*`).
+    Ui {
+        /// UI subcommand (`validate`).
+        #[command(subcommand)]
+        command: UiCommand,
+    },
     /// Dispatch any dotted JSON-RPC method directly (`<namespace>.<command>`).
     Call {
         /// Dotted method name (e.g., `world.load`).
@@ -200,6 +212,64 @@ pub enum StudioCommand {
         /// Comma-separated list of changed relative file paths.
         #[arg(long)]
         files: String,
+    },
+}
+
+/// Subcommands under `aetheria audio`.
+#[derive(Subcommand, Debug)]
+pub enum AudioCommand {
+    /// Validate `tables/audio.toml`, asset refs, buses, voice caps, and optional dry-run log.
+    Inspect {
+        /// Optional relative audio table path inside `--project` (defaults to `tables/audio.toml`).
+        #[arg(long)]
+        table: Option<String>,
+        /// Optional inline `tables/audio.toml` content.
+        #[arg(long)]
+        table_toml: Option<String>,
+        /// Optional inline `assets/manifest.toml` content.
+        #[arg(long)]
+        manifest_toml: Option<String>,
+        /// Run deterministic dry-run cue dispatch through `NullAudioBackend`.
+        #[arg(long)]
+        dry_run: bool,
+        /// Optional JSON parameters object (flags override matching keys).
+        #[command(flatten)]
+        args: ParamsArg,
+    },
+}
+
+/// Subcommands under `aetheria ui`.
+#[derive(Subcommand, Debug)]
+pub enum UiCommand {
+    /// Validate `ui/*.toml` layout bounds, i18n keys, focus graph, and safe-zone occlusion.
+    Validate {
+        /// Optional relative path to a single UI screen TOML inside `--project`.
+        #[arg(long)]
+        screen: Option<String>,
+        /// Optional relative directory inside `--project` containing `*.toml` UI screens.
+        #[arg(long)]
+        ui_dir: Option<String>,
+        /// Optional inline `ui/*.toml` screen content.
+        #[arg(long)]
+        screen_toml: Option<String>,
+        /// Optional inline primary locale TOML content.
+        #[arg(long)]
+        locale_toml: Option<String>,
+        /// Optional relative path to primary locale TOML inside `--project`.
+        #[arg(long)]
+        locale: Option<String>,
+        /// Optional viewport width in pixels.
+        #[arg(long)]
+        viewport_w: Option<u32>,
+        /// Optional viewport height in pixels.
+        #[arg(long)]
+        viewport_h: Option<u32>,
+        /// Optional serialized JSON data context string for dynamic bindings.
+        #[arg(long)]
+        context_json: Option<String>,
+        /// Optional JSON parameters object (flags override matching keys).
+        #[command(flatten)]
+        args: ParamsArg,
     },
 }
 
@@ -358,6 +428,106 @@ pub fn run_cli(cli: Cli) -> ExitCode {
                 )
             }
         },
+        TopCommand::Audio { command } => match command {
+            AudioCommand::Inspect {
+                table,
+                table_toml,
+                manifest_toml,
+                dry_run,
+                args,
+            } => {
+                let mut params: Value = match serde_json::from_str(&args.params) {
+                    Ok(v) => v,
+                    Err(err) => {
+                        let proto =
+                            ProtocolError::invalid_params(format!("Invalid --params JSON: {err}"));
+                        emit_error(cli.json, &proto);
+                        return exit_code_from_protocol(proto.cli_exit_code);
+                    }
+                };
+                if let Some(obj) = params.as_object_mut() {
+                    if let Some(v) = table {
+                        obj.insert("table_path".to_string(), Value::String(v));
+                    }
+                    if let Some(v) = table_toml {
+                        obj.insert("table_toml".to_string(), Value::String(v));
+                    }
+                    if let Some(v) = manifest_toml {
+                        obj.insert("manifest_toml".to_string(), Value::String(v));
+                    }
+                    if dry_run {
+                        obj.insert("dry_run".to_string(), Value::Bool(true));
+                    }
+                }
+                let raw = serde_json::to_string(&params).unwrap_or_else(|_| "{}".to_string());
+                run_direct(
+                    &mut sessions,
+                    &caps,
+                    &cli.project,
+                    cli.json,
+                    "audio.inspect",
+                    &raw,
+                )
+            }
+        },
+        TopCommand::Ui { command } => match command {
+            UiCommand::Validate {
+                screen,
+                ui_dir,
+                screen_toml,
+                locale_toml,
+                locale,
+                viewport_w,
+                viewport_h,
+                context_json,
+                args,
+            } => {
+                let mut params: Value = match serde_json::from_str(&args.params) {
+                    Ok(v) => v,
+                    Err(err) => {
+                        let proto =
+                            ProtocolError::invalid_params(format!("Invalid --params JSON: {err}"));
+                        emit_error(cli.json, &proto);
+                        return exit_code_from_protocol(proto.cli_exit_code);
+                    }
+                };
+                if let Some(obj) = params.as_object_mut() {
+                    if let Some(v) = screen {
+                        obj.insert("screen_path".to_string(), Value::String(v));
+                    }
+                    if let Some(v) = ui_dir {
+                        obj.insert("ui_dir".to_string(), Value::String(v));
+                    }
+                    if let Some(v) = screen_toml {
+                        obj.insert("screen_toml".to_string(), Value::String(v));
+                    }
+                    if let Some(v) = locale_toml {
+                        obj.insert("locale_toml".to_string(), Value::String(v));
+                    }
+                    if let Some(v) = locale {
+                        obj.insert("locale_path".to_string(), Value::String(v));
+                    }
+                    if let Some(v) = viewport_w {
+                        obj.insert("viewport_w".to_string(), Value::from(v));
+                    }
+                    if let Some(v) = viewport_h {
+                        obj.insert("viewport_h".to_string(), Value::from(v));
+                    }
+                    if let Some(v) = context_json {
+                        obj.insert("context_json".to_string(), Value::String(v));
+                    }
+                }
+                let raw = serde_json::to_string(&params).unwrap_or_else(|_| "{}".to_string());
+                run_direct(
+                    &mut sessions,
+                    &caps,
+                    &cli.project,
+                    cli.json,
+                    "ui.validate",
+                    &raw,
+                )
+            }
+        },
         TopCommand::Call { method, args } => run_direct(
             &mut sessions,
             &caps,
@@ -437,15 +607,21 @@ fn run_direct(
         }
     };
 
-    if (method == "world.load" || method == "spec.validate")
-        && let Some(obj) = params.as_object_mut()
-        && !obj.contains_key("project_path")
-        && !obj.contains_key("files")
-    {
-        obj.insert(
-            "project_path".to_string(),
-            Value::String(default_project.to_string()),
-        );
+    if let Some(obj) = params.as_object_mut() {
+        let needs_project = ((method == "world.load" || method == "spec.validate")
+            && !obj.contains_key("files"))
+            || (method == "audio.inspect"
+                && default_project != EMBEDDED_BLUEPRINT_URI
+                && !obj.contains_key("table_toml"))
+            || (method == "ui.validate"
+                && default_project != EMBEDDED_BLUEPRINT_URI
+                && !obj.contains_key("screen_toml"));
+        if needs_project && !obj.contains_key("project_path") {
+            obj.insert(
+                "project_path".to_string(),
+                Value::String(default_project.to_string()),
+            );
+        }
     }
 
     let req = JsonRpcRequest::new(json!(1), method, params);
