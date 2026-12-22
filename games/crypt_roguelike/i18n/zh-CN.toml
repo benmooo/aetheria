@@ -1,0 +1,7 @@
+[hud]
+hp = "生命"
+pause_hint = "ESC 暂停"
+
+[menu]
+resume = "继续"
+quit = "退出"

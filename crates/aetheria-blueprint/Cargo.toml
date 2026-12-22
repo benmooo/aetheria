@@ -12,6 +12,7 @@ path = "src/bin/aetheria-determinism-check.rs"
 [dependencies]
 aetheria-math = { workspace = true }
 aetheria-ecs = { workspace = true }
+aetheria-gameplay = { workspace = true }
 aetheria-physics = { workspace = true }
 aetheria-spec = { workspace = true }
 aetheria-script = { workspace = true }
@@ -21,6 +22,11 @@ schemars = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+
+[dev-dependencies]
+aetheria-audio = { workspace = true }
+aetheria-ui = { workspace = true }
+toml = { workspace = true }
 
 [lints]
 workspace = true

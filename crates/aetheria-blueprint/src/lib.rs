@@ -1,5 +1,9 @@
-//! Reference 2D action-roguelike genre blueprint (rooms, combat, projectiles,
-//! loot, AI enemies, invariants, and canonical 10,000-tick benchmark scenario).
+//! Reference 2D action-roguelike genre blueprint facade (`ADR-0010` §2.1).
+//!
+//! Delegates reusable deterministic gameplay primitives to [`aetheria_gameplay`]
+//! (re-exported as [`gameplay`]) while preserving backward-compatible component
+//! schemas, hooks, invariants, embedded template specs, and canonical 10,000-tick
+//! benchmark hashes.
 
 pub mod benchmark;
 pub mod components;
@@ -8,6 +12,13 @@ pub mod hooks;
 pub mod invariants;
 pub mod spawn;
 pub mod state;
+
+pub use aetheria_gameplay as gameplay;
+pub use aetheria_gameplay::{
+    Aabb2D, BoundedInventory, CurrencyLedger, DamageResult, DamageSpec, GameplayModuleConfig,
+    GameplayRuntime, KeyringMask, TopDownBodyState, TopDownKinematicsConfig, TopDownStepOutput,
+    apply_damage_bp, move_towards_vec2,
+};
 
 pub use benchmark::{
     BENCHMARK_CHECKPOINT_STRIDE, BENCHMARK_LEVEL_ID, BENCHMARK_SEED, BENCHMARK_TOTAL_TICKS,

@@ -35,17 +35,21 @@ dependencies = [
 name = "aetheria-blueprint"
 version = "0.1.0"
 dependencies = [
+ "aetheria-audio",
  "aetheria-ecs",
+ "aetheria-gameplay",
  "aetheria-math",
  "aetheria-physics",
  "aetheria-script",
  "aetheria-sim",
  "aetheria-spec",
+ "aetheria-ui",
  "postcard",
  "schemars",
  "serde",
  "serde_json",
  "thiserror",
+ "toml",
 ]
 
 [[package]]

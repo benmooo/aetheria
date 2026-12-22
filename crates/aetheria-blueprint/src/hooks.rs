@@ -3,9 +3,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use aetheria_ecs::{Command, EntityId};
-use aetheria_math::{
-    LOOT_WEIGHT_TOTAL, RngStream, RngSubsystem, Vec2, atan2_f32, canonicalize_f32, cos_f32, sin_f32,
+use aetheria_gameplay::{
+    DamageSpec, LootEntry as GameplayLootEntry, LootTable as GameplayLootTable, apply_damage_bp,
+    roll_loot as gameplay_roll_loot, slide_velocity_against_walls as gameplay_slide_velocity,
 };
+use aetheria_math::{RngStream, RngSubsystem, Vec2, atan2_f32, canonicalize_f32, cos_f32, sin_f32};
 use aetheria_physics::{
     BodyDesc, BodyKind, ColliderDesc, ColliderShape, CollisionEventKind, CollisionFilter,
     PhysicsBackend,
@@ -42,7 +44,6 @@ const HITSTOP_ON_HIT_TICKS: u32 = 2;
 const POTION_HEAL_BP: i64 = 3_000;
 const COIN_VALUE_BP: i64 = 1_000;
 const SPIKE_DAMAGE_BP: i64 = 750;
-const CRATE_BREAK_DAMAGE_LIMIT: i64 = 0;
 
 /// Authoritative gameplay hook implementation for `aetheria-blueprint`.
 pub struct BlueprintHooks {
@@ -353,15 +354,31 @@ impl SimHooks for BlueprintHooks {
             let Some(hp) = ctx.world.get_mut::<Health>(target) else {
                 continue;
             };
-            if hp.invuln_ticks > 0 {
-                continue;
-            }
-            hp.hp_bp = (hp.hp_bp - dmg_bp).max(0);
-            let new_hp = hp.hp_bp;
             let is_player = player_id == Some(target);
-            let is_dead = new_hp <= CRATE_BREAK_DAMAGE_LIMIT;
+            let grant_invuln = if is_player {
+                PLAYER_HURT_INVULN_TICKS
+            } else {
+                0
+            };
+            let (new_hp, is_dead) = if hp.hp_bp > 0 {
+                let spec = DamageSpec::simple(dmg_bp, grant_invuln, HITSTOP_ON_HIT_TICKS);
+                let dmg_res = apply_damage_bp(hp.hp_bp, hp.max_hp_bp, hp.invuln_ticks, &spec);
+                if !dmg_res.applied {
+                    continue;
+                }
+                hp.hp_bp = dmg_res.new_hp_bp;
+                hp.invuln_ticks = dmg_res.new_invuln_ticks;
+                (dmg_res.new_hp_bp, dmg_res.killed)
+            } else {
+                if hp.invuln_ticks > 0 {
+                    continue;
+                }
+                if is_player {
+                    hp.invuln_ticks = PLAYER_HURT_INVULN_TICKS;
+                }
+                (0, true)
+            };
             if is_player {
-                hp.invuln_ticks = PLAYER_HURT_INVULN_TICKS;
                 if is_dead {
                     self.state.player_state = PlayerState::Dead;
                 }
@@ -1118,7 +1135,7 @@ impl BlueprintHooks {
 fn slide_velocity_against_walls(
     ctx: &PhaseContext<'_>,
     actor: EntityId,
-    mut vel: Vec2,
+    vel: Vec2,
     radius: f32,
 ) -> Vec2 {
     let Some(tf) = ctx.world.get::<Transform2D>(actor).copied() else {
@@ -1129,68 +1146,14 @@ fn slide_velocity_against_walls(
         memberships: u32::MAX,
         mask: LAYER_WORLD | LAYER_DOOR,
     };
-    let dt = aetheria_math::DT_SECS;
-
-    // Project along up to 2 contacts (handles corner slides cleanly).
-    for _ in 0..2 {
-        let speed = vel.length();
-        if speed <= 0.001 {
-            break;
-        }
-        let dir = Vec2::new(vel.x / speed, vel.y / speed);
-        let probe = speed * dt + radius + 0.5;
-        let Some(hit) = ctx
-            .physics
-            .raycast_first(origin, dir, probe, wall_filter, false)
-        else {
-            break;
-        };
-        let inward = vel.dot(hit.normal);
-        if inward < 0.0 {
-            let max_step = (hit.distance - radius - 0.15).max(0.0);
-            let allowed_normal_speed = -(max_step / dt);
-            if inward < allowed_normal_speed {
-                let remove = inward - allowed_normal_speed;
-                vel = Vec2::new(vel.x - hit.normal.x * remove, vel.y - hit.normal.y * remove);
-                continue;
-            }
-        }
-        break;
-    }
-
-    // Also guard pure X and Y axes for grazing corner contacts.
-    let speed_x = vel.x.abs();
-    if speed_x > 0.001 {
-        let dx = if vel.x > 0.0 { 1.0 } else { -1.0 };
-        let probe = speed_x * dt + radius + 0.5;
-        if let Some(hit) =
-            ctx.physics
-                .raycast_first(origin, Vec2::new(dx, 0.0), probe, wall_filter, false)
-        {
-            let max_step = (hit.distance - radius - 0.15).max(0.0);
-            let clamped = max_step / dt;
-            if speed_x > clamped {
-                vel.x = dx * clamped;
-            }
-        }
-    }
-    let speed_y = vel.y.abs();
-    if speed_y > 0.001 {
-        let dy = if vel.y > 0.0 { 1.0 } else { -1.0 };
-        let probe = speed_y * dt + radius + 0.5;
-        if let Some(hit) =
-            ctx.physics
-                .raycast_first(origin, Vec2::new(0.0, dy), probe, wall_filter, false)
-        {
-            let max_step = (hit.distance - radius - 0.15).max(0.0);
-            let clamped = max_step / dt;
-            if speed_y > clamped {
-                vel.y = dy * clamped;
-            }
-        }
-    }
-
-    vel.canonicalized()
+    gameplay_slide_velocity(
+        ctx.physics,
+        origin,
+        vel,
+        radius,
+        wall_filter,
+        aetheria_math::DT_SECS,
+    )
 }
 
 fn spawn_projectile(
@@ -1316,19 +1279,21 @@ fn spawn_projectile(
 }
 
 fn roll_loot(ctx: &PhaseContext<'_>, table_id: &str) -> Option<String> {
-    let table = ctx.project.loot_tables.get(table_id)?;
-    let mut rng = RngStream::new(ctx.world_seed, RngSubsystem::Loot, ctx.tick);
-    let roll = rng.gen_range_u32(0..LOOT_WEIGHT_TOTAL as u32) as i64;
-    let mut acc = 0i64;
-    for entry in &table.entries {
-        acc = acc.saturating_add(entry.weight_bp);
-        if roll < acc {
-            return if entry.item == "none" {
-                None
-            } else {
-                Some(entry.item.clone())
-            };
-        }
-    }
-    None
+    let spec_table = ctx.project.loot_tables.get(table_id)?;
+    let table = GameplayLootTable {
+        table_id: table_id.to_string(),
+        entries: spec_table
+            .entries
+            .iter()
+            .map(|entry| GameplayLootEntry {
+                item_id: entry.item.clone(),
+                quantity: 1,
+                weight_bp: entry.weight_bp,
+            })
+            .collect(),
+    };
+    gameplay_roll_loot(&table, ctx.world_seed, ctx.tick, 0)
+        .ok()
+        .flatten()
+        .map(|(item_id, _qty)| item_id)
 }
