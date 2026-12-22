@@ -208,6 +208,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "aetheria-ui"
+version = "0.1.0"
+dependencies = [
+ "aetheria-math",
+ "aetheria-perception",
+ "aetheria-spec",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "toml",
+]
+
+[[package]]
 name = "aetheria-verify"
 version = "0.1.0"
 dependencies = [

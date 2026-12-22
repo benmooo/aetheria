@@ -1,0 +1,19 @@
+[package]
+name = "aetheria-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+aetheria-math.workspace = true
+aetheria-perception.workspace = true
+aetheria-spec.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+
+[lints]
+workspace = true
