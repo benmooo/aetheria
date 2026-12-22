@@ -120,6 +120,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "aetheria-player"
+version = "0.1.0"
+dependencies = [
+ "aetheria-audio",
+ "aetheria-blueprint",
+ "aetheria-ecs",
+ "aetheria-math",
+ "aetheria-perception",
+ "aetheria-render",
+ "aetheria-sim",
+ "aetheria-spec",
+ "aetheria-ui",
+ "blake3",
+ "clap",
+ "png",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "aetheria-protocol"
 version = "0.1.0"
 dependencies = [

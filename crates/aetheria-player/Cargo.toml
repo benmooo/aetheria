@@ -1,0 +1,41 @@
+[package]
+name = "aetheria-player"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+default = []
+wgpu-backend = ["aetheria-render/wgpu-backend"]
+
+[lib]
+name = "aetheria_player"
+path = "src/lib.rs"
+
+[[bin]]
+name = "aetheria-player"
+path = "src/main.rs"
+
+[dependencies]
+aetheria-audio = { workspace = true }
+aetheria-blueprint = { workspace = true }
+aetheria-ecs = { workspace = true }
+aetheria-math = { workspace = true }
+aetheria-perception = { workspace = true }
+aetheria-render = { workspace = true }
+aetheria-sim = { workspace = true }
+aetheria-spec = { workspace = true }
+aetheria-ui = { workspace = true }
+blake3 = { workspace = true }
+png = { workspace = true }
+schemars = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+clap = { workspace = true }
+
+[lints]
+workspace = true

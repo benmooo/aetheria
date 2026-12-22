@@ -1,0 +1,11 @@
+# Scoped override for aetheria-player: host player shell legitimately performs
+# filesystem I/O for *.save.json persistence and PNG dumps, while keeping ambient
+# RNG and network calls forbidden.
+
+disallowed-types = []
+
+disallowed-methods = [
+    { path = "rand::thread_rng", reason = "Player presentation must stay deterministic or use decoupled seeded PRNGs" },
+    { path = "rand::rng", reason = "Player presentation must stay deterministic or use decoupled seeded PRNGs" },
+    { path = "std::net::TcpStream::connect", reason = "Network I/O is forbidden in the local player shell" },
+]
