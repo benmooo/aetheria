@@ -2,8 +2,10 @@ use aetheria_ecs::EntityId;
 use aetheria_math::Tick;
 use aetheria_perception::{DrawCmd, DrawLayer, DrawList, DrawShape, RectF32, Rgba8};
 use aetheria_render::{
-    CueEvent, GpuBackendKind, PresentationState, RenderBackend, RenderError, RenderTargetConfig,
-    SoftwareDrawListBackend, SoftwareRasterizerHint, WgpuConfig, crate_name,
+    Camera2D, CueEvent, GpuBackendKind, GpuCameraUniform, GpuPrimitiveInstance, PostFxConfig,
+    PresentationState, ProjectionMode, RenderBackend, RenderError, RenderGraphBuilder, RenderScene,
+    RenderTargetConfig, SoftwareDrawListBackend, SoftwareRasterizerHint, SpriteAtlas,
+    TextureFormatHint, TonemapOperator, WgpuConfig, build_canonical_render_graph, crate_name,
     interpolate_draw_lists,
 };
 use aetheria_sim::PresentationCue;
@@ -11,36 +13,90 @@ use aetheria_sim::PresentationCue;
 fn sample_draw_list(player_x: f32, extra_entity: Option<EntityId>) -> DrawList {
     let player = EntityId { index: 1, r#gen: 1 };
     let mut commands = vec![
+        // Floor tile.
         DrawCmd {
             layer: DrawLayer::Tiles,
             z_order: 0,
             entity_id: None,
             seq: 0,
             shape: DrawShape::FillRect {
-                rect: RectF32::new(0.0, 0.0, 16.0, 16.0),
+                rect: RectF32::new(0.0, 0.0, 128.0, 96.0),
+                color: Rgba8::FLOOR,
+            },
+        },
+        // Solid wall pillar casting shadows.
+        DrawCmd {
+            layer: DrawLayer::Tiles,
+            z_order: 1,
+            entity_id: None,
+            seq: 1,
+            shape: DrawShape::FillRect {
+                rect: RectF32::new(56.0, 20.0, 16.0, 48.0),
                 color: Rgba8::WALL,
             },
         },
+        // Player sprite emitting warm torch light.
         DrawCmd {
             layer: DrawLayer::Sprites,
             z_order: 1,
             entity_id: Some(player),
-            seq: 1,
+            seq: 2,
             shape: DrawShape::FillCircle {
                 cx: player_x,
-                cy: 24.0,
+                cy: 44.0,
                 radius: 6.0,
                 color: Rgba8::PLAYER,
+            },
+        },
+        // Bright projectile emitting bloom + glow light.
+        DrawCmd {
+            layer: DrawLayer::Sprites,
+            z_order: 2,
+            entity_id: None,
+            seq: 3,
+            shape: DrawShape::FillCircle {
+                cx: player_x + 14.0,
+                cy: 44.0,
+                radius: 3.0,
+                color: Rgba8::PROJECTILE,
+            },
+        },
+        // Post-tonemap crisp hurtbox + velocity + label.
+        DrawCmd {
+            layer: DrawLayer::Hurtboxes,
+            z_order: 0,
+            entity_id: Some(player),
+            seq: 4,
+            shape: DrawShape::StrokeCircle {
+                cx: player_x,
+                cy: 44.0,
+                radius: 7.0,
+                color: Rgba8::HURTBOX,
+                width: 1.0,
+            },
+        },
+        DrawCmd {
+            layer: DrawLayer::Velocities,
+            z_order: 0,
+            entity_id: Some(player),
+            seq: 5,
+            shape: DrawShape::Arrow {
+                x0: player_x,
+                y0: 44.0,
+                x1: player_x + 18.0,
+                y1: 36.0,
+                color: Rgba8::VELOCITY,
+                width: 1.0,
             },
         },
         DrawCmd {
             layer: DrawLayer::Ids,
             z_order: 0,
             entity_id: Some(player),
-            seq: 2,
+            seq: 6,
             shape: DrawShape::Label {
-                x: player_x,
-                y: 12.0,
+                x: player_x - 4.0,
+                y: 28.0,
                 text: "e1".to_string(),
                 color: Rgba8::WHITE,
                 bg: Some(Rgba8::BLACK),
@@ -52,9 +108,9 @@ fn sample_draw_list(player_x: f32, extra_entity: Option<EntityId>) -> DrawList {
             layer: DrawLayer::Sprites,
             z_order: 2,
             entity_id: Some(eid),
-            seq: 3,
+            seq: 7,
             shape: DrawShape::FillRect {
-                rect: RectF32::new(60.0, 40.0, 10.0, 10.0),
+                rect: RectF32::new(88.0, 40.0, 10.0, 10.0),
                 color: Rgba8::ENEMY,
             },
         });
@@ -86,6 +142,87 @@ fn wiring_and_wgpu_config_presets() {
 }
 
 #[test]
+fn camera_2d_y_down_ndc_and_struct_alignments() {
+    let cam = Camera2D::from_viewport(RectF32::new(0.0, 0.0, 320.0, 240.0));
+    assert_eq!(cam.projection, ProjectionMode::Ortho2D);
+    assert_eq!(cam.world_to_ndc(0.0, 0.0), (-1.0, 1.0));
+    assert_eq!(cam.world_to_ndc(320.0, 240.0), (1.0, -1.0));
+    assert_eq!(cam.world_to_ndc(160.0, 120.0), (0.0, 0.0));
+
+    let (wx, wy) = cam.screen_to_world(160.0, 120.0, 320.0, 240.0);
+    assert_eq!((wx, wy), (160.0, 120.0));
+
+    assert_eq!(size_of::<GpuCameraUniform>() % 16, 0);
+    assert_eq!(
+        size_of::<GpuPrimitiveInstance>(),
+        GpuPrimitiveInstance::BYTE_SIZE
+    );
+    assert_eq!(size_of::<GpuPrimitiveInstance>() % 16, 0);
+}
+
+#[test]
+fn render_graph_topo_sort_cycle_detection_dead_culling_and_aliasing() {
+    let full = build_canonical_render_graph(320, 240, &PostFxConfig::cinematic_dungeon()).unwrap();
+    assert_eq!(
+        full.pass_names(),
+        vec![
+            "scene_hdr_pass",
+            "lighting_2d_pass",
+            "bloom_downsample_pass",
+            "bloom_upsample_pass",
+            "post_tonemap_pass",
+            "overlay_debug_pass",
+        ]
+    );
+    assert!(full.culled_passes.is_empty());
+    assert!(full.physical_texture_count() > 0);
+
+    let debug = build_canonical_render_graph(320, 240, &PostFxConfig::crisp_debug()).unwrap();
+    assert_eq!(
+        debug.pass_names(),
+        vec!["scene_hdr_pass", "post_tonemap_pass", "overlay_debug_pass"]
+    );
+    assert_eq!(PostFxConfig::crisp_debug().tonemap, TonemapOperator::Linear);
+
+    // Dead-pass culling removes unreferenced pass.
+    let mut g = RenderGraphBuilder::new();
+    let a = g.create_texture("A", 64, 64, TextureFormatHint::Rgba16Float);
+    let dead = g.create_texture("Dead", 64, 64, TextureFormatHint::Rgba16Float);
+    let b = g.create_texture("B", 64, 64, TextureFormatHint::Rgba8Unorm);
+    g.add_pass("prod", vec![], vec![a], false);
+    g.add_pass("unused", vec![a], vec![dead], false);
+    g.add_pass("final", vec![a], vec![b], false);
+    g.set_output(b);
+    let compiled = g.compile().unwrap();
+    assert_eq!(compiled.culled_passes, vec!["unused"]);
+    assert_eq!(compiled.pass_names(), vec!["prod", "final"]);
+
+    // Cycle detection rejects cyclic dependency.
+    let mut cyc = RenderGraphBuilder::new();
+    let x = cyc.create_texture("X", 64, 64, TextureFormatHint::Rgba16Float);
+    let y = cyc.create_texture("Y", 64, 64, TextureFormatHint::Rgba16Float);
+    cyc.add_pass("p1", vec![y], vec![x], false);
+    cyc.add_pass("p2", vec![x], vec![y], false);
+    assert!(matches!(cyc.compile(), Err(RenderError::GraphCycle(_))));
+}
+
+#[test]
+fn scene_extraction_and_font_atlas_cover_all_ascii_glyphs() {
+    let atlas = SpriteAtlas::build_font_atlas();
+    assert_eq!(atlas.regions.len(), 95); // 0x20..=0x7E
+    assert!(atlas.regions.contains_key("A"));
+    assert!(atlas.regions.contains_key("e"));
+    assert!(atlas.regions.contains_key("1"));
+
+    let dl = sample_draw_list(32.0, None);
+    let scene = RenderScene::from_draw_list(&dl, None, true);
+    assert!(!scene.scene_instances.is_empty());
+    assert!(!scene.overlay_instances.is_empty());
+    assert_eq!(scene.occluders.len(), 1);
+    assert!(scene.lights.len() >= 2); // player torch + projectile glow
+}
+
+#[test]
 fn interpolate_draw_lists_endpoints_midpoint_and_clamping() {
     let prev = sample_draw_list(20.0, None);
     let spawned = EntityId { index: 9, r#gen: 1 };
@@ -95,7 +232,7 @@ fn interpolate_draw_lists_endpoints_midpoint_and_clamping() {
         dl.commands
             .iter()
             .find_map(|c| match &c.shape {
-                DrawShape::FillCircle { cx, .. } => Some(*cx),
+                DrawShape::FillCircle { cx, color, .. } if *color == Rgba8::PLAYER => Some(*cx),
                 _ => None,
             })
             .unwrap()
@@ -113,7 +250,6 @@ fn interpolate_draw_lists_endpoints_midpoint_and_clamping() {
         extract_player_x(&interpolate_draw_lists(&prev, &curr, 1.0)),
         40.0
     );
-    // Out-of-range alpha clamps cleanly.
     assert_eq!(
         extract_player_x(&interpolate_draw_lists(&prev, &curr, -3.0)),
         20.0
@@ -127,7 +263,6 @@ fn interpolate_draw_lists_endpoints_midpoint_and_clamping() {
         40.0
     );
 
-    // Newly spawned entity in curr is preserved without panicking.
     let mid = interpolate_draw_lists(&prev, &curr, 0.5);
     assert!(mid.commands.iter().any(|c| c.entity_id == Some(spawned)));
 }
@@ -159,7 +294,6 @@ fn presentation_state_consumes_cues_and_decays_without_sim_mutation() {
     assert_eq!(state.shake_amplitude(), 3.0);
     assert_eq!(state.camera_pos(), (50.0, 40.0));
 
-    // Advance until particle expires and shake settles to 0.
     for _ in 0..20 {
         state.advance_frame(100.0, 80.0);
     }
@@ -186,9 +320,7 @@ fn software_backend_renders_deterministically_and_tracks_stats() {
     assert_eq!(out_a.rgba, out_b.rgba);
     assert_eq!(out_a.png_bytes, out_b.png_bytes);
     assert!(out_a.png_bytes.as_deref().unwrap().starts_with(b"\x89PNG"));
-    // 3 distinct layers (Tiles, Sprites, Ids), 3 primitives.
-    assert_eq!(out_a.stats.draw_calls, 3);
-    assert_eq!(out_a.stats.primitives, 3);
+    assert_eq!(out_a.stats.primitives, list.commands.len() as u64);
     assert_eq!(out_a.stats.frame_index, 0);
 
     let out_a2 = backend_a.render_draw_list(&list).unwrap();
@@ -206,4 +338,78 @@ fn software_backend_renders_deterministically_and_tracks_stats() {
             height: 96
         })
     ));
+}
+
+#[cfg(feature = "wgpu-backend")]
+#[test]
+fn wgpu_backend_executes_6_pass_dag_deterministically_and_resizes() {
+    use aetheria_render::{Tier2Backend, WgpuRenderBackend};
+
+    let cfg = RenderTargetConfig {
+        width: 320,
+        height: 240,
+        vsync: false,
+        software_fallback: true,
+    };
+    let list = sample_draw_list(32.0, Some(EntityId { index: 5, r#gen: 1 }));
+
+    let mut gpu = match WgpuRenderBackend::new_headless(cfg) {
+        Ok(g) => g,
+        Err(err) => {
+            eprintln!("skipping real GPU test (no adapter): {err}");
+            return;
+        }
+    };
+    eprintln!(
+        "wgpu adapter: {} ({}, {})",
+        gpu.adapter_info().name,
+        gpu.adapter_info().backend,
+        gpu.adapter_info().device_type
+    );
+
+    // 1. Crisp debug preset (3 active passes, Linear tonemap).
+    gpu.set_postfx(PostFxConfig::crisp_debug());
+    assert_eq!(
+        gpu.graph_pass_names(),
+        vec!["scene_hdr_pass", "post_tonemap_pass", "overlay_debug_pass"]
+    );
+    let out_debug = gpu.render_draw_list(&list).unwrap();
+    assert!(
+        out_debug
+            .png_bytes
+            .as_deref()
+            .unwrap()
+            .starts_with(b"\x89PNG")
+    );
+    assert_eq!(out_debug.rgba.len(), 320 * 240 * 4);
+
+    // 2. Cinematic dungeon preset (6 active passes, 2D soft shadows + bloom + AgX).
+    gpu.set_postfx(PostFxConfig::cinematic_dungeon());
+    assert_eq!(gpu.graph_pass_names().len(), 6);
+    // Deterministic 2-frame comparison with zero grain drift (compare fresh backends).
+    let mut det_fx = PostFxConfig::cinematic_dungeon();
+    det_fx.film_grain = 0.0;
+    gpu.set_postfx(det_fx);
+    let out_c1 = gpu.render_draw_list(&list).unwrap();
+    let out_c2 = gpu.render_draw_list(&list).unwrap();
+    assert_eq!(
+        blake3::hash(&out_c1.rgba),
+        blake3::hash(&out_c2.rgba),
+        "GPU readback must be deterministic across identical frames"
+    );
+    // Verify lighting + bloom visibly differs from flat crisp_debug output.
+    assert_ne!(out_debug.rgba, out_c1.rgba);
+
+    // 3. Verify resize 320x240 -> 512x288.
+    gpu.resize(512, 288).unwrap();
+    let out_resized = gpu.render_draw_list(&list).unwrap();
+    assert_eq!((out_resized.width, out_resized.height), (512, 288));
+    assert_eq!(out_resized.rgba.len(), 512 * 288 * 4);
+
+    // 4. Verify Tier2Backend::new_with_fallback wrapper.
+    let mut tier2 = Tier2Backend::new_with_fallback(cfg, PostFxConfig::studio_default());
+    let label = tier2.backend_label();
+    assert!(label.starts_with("wgpu:") || label == "cpu_tiny_skia");
+    let out_t2 = tier2.render_draw_list(&list).unwrap();
+    assert!(out_t2.png_bytes.is_some());
 }

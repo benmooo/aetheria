@@ -25,7 +25,7 @@ flowchart TD
     VIEWER["viewer/\n(TS/React Director Console)"] -. WebSocket / HTTP .-> CLI
     PROTO --> VERIFY["aetheria-verify\n(Invariants, Solvers, Bots)"]
     PROTO --> PERC["aetheria-perception\n(Semantic Digest + tiny-skia)"]
-    PROTO --> RENDER["aetheria-render\n(wgpu 2D Pipeline)"]
+    PROTO --> RENDER["aetheria-render\n(wgpu 31 6-Pass Graph + PostFX)"]
     PROTO --> BP["aetheria-blueprint\n(2D Action-Roguelike)"]
     RENDER --> SIM["aetheria-sim\n(Fixed-step Runner + Replay)"]
     PERC --> SIM
@@ -51,7 +51,7 @@ flowchart TD
 | **Authoring** | TOML specs & tables + embedded ASCII/RLE tilemaps + `schemars` 1.0 JSON Schema 2020-12 |
 | **Scripting** | Tier-1 declarative Behavior IR · Tier-2 `wasmtime` + WIT (native-only `wasmtime-host`, fuel, NaN canonicalization) |
 | **Agent Surface** | `aetheria` CLI · `aetheriad` JSON-RPC 2.0 daemon · `rmcp` MCP server |
-| **Perception & Viewer** | Tier-0 JSON digest · Tier-1 `tiny-skia` PNG (bundled font) · Tier-2 `wgpu` · TS/Vite/React `viewer/` |
+| **Perception & Viewer** | Tier-0 JSON digest · Tier-1 `tiny-skia` PNG (bundled font) · Tier-2 `wgpu 31.0.1` (6-pass DAG, AgX, 2D SDF shadows) · TS/Vite/React `viewer/` |
 
 ---
 
@@ -69,6 +69,7 @@ flowchart TD
   - [ADR-0005: Three-Tier Perception Pyramid & Shared `DrawList` IR](docs/adr/0005-perception-pyramid-and-drawlist-ir.md)
   - [ADR-0006: Verification Harness, Reachability Solvers & Synthetic QA](docs/adr/0006-verification-harness-and-synthetic-qa.md)
   - [ADR-0007: ECS Memory Model, `EntityId` Recycling & Schema Evolution](docs/adr/0007-ecs-memory-model-and-schema-evolution.md)
+  - [ADR-0008: Modern `wgpu` Tier-2 Render Graph, Analytical 2D SDF Lighting & PostFX](docs/adr/0008-wgpu-render-graph-and-2d-lighting.md)
 - **Specifications:**
   - [File Formats & Binary Snapshot Layout](docs/specs/file-formats.md)
   - [Command Protocol, CLI & Error Taxonomy](docs/specs/protocol-and-cli.md)

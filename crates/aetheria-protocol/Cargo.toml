@@ -5,6 +5,10 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[features]
+default = []
+wgpu-backend = ["aetheria-render/wgpu-backend"]
+
 [dependencies]
 aetheria-math = { workspace = true }
 aetheria-ecs = { workspace = true }

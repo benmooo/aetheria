@@ -15,6 +15,15 @@ pub enum RenderError {
         /// Requested target height in pixels.
         height: u32,
     },
+    /// Render graph DAG contained a cycle.
+    #[error("render graph cycle detected: {0}")]
+    GraphCycle(String),
+    /// No suitable GPU adapter was found for the requested backend.
+    #[error("no suitable GPU adapter available")]
+    NoAdapter,
+    /// GPU device or pipeline initialization failed.
+    #[error("GPU device initialization failed: {0}")]
+    DeviceInit(String),
     /// Underlying rasterizer or encoder failed.
     #[error("render backend error: {0}")]
     Backend(String),

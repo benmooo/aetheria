@@ -645,3 +645,70 @@ fn horizon2_commands_round_trip() {
             .is_empty()
     );
 }
+
+#[test]
+fn perceive_frame_backend_selection_and_wgpu_feature() {
+    let mut sessions = SessionManager::new();
+    let caps = CapabilitySet::all();
+
+    let load = sessions.dispatch(
+        &JsonRpcRequest::new(
+            json!(1),
+            "world.load",
+            json!({ "project_path": "embedded://blueprint", "level_id": "floor_01_hub" }),
+        ),
+        &caps,
+    );
+    let world_id = load.result.unwrap()["world_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // Default CPU backend.
+    let cpu_frame = sessions.dispatch(
+        &JsonRpcRequest::new(
+            json!(2),
+            "perceive.frame",
+            json!({ "world_id": world_id, "width": 160, "height": 120 }),
+        ),
+        &caps,
+    );
+    assert!(cpu_frame.error.is_none());
+    assert_eq!(cpu_frame.result.unwrap()["backend_used"], "cpu_tiny_skia");
+
+    // Requested wgpu backend with optional base64 PNG output.
+    let wgpu_frame = sessions.dispatch(
+        &JsonRpcRequest::new(
+            json!(3),
+            "perceive.frame",
+            json!({
+                "world_id": world_id,
+                "width": 160,
+                "height": 120,
+                "backend": "wgpu",
+                "postfx_preset": "cinematic_dungeon",
+                "include_png_base64": true
+            }),
+        ),
+        &caps,
+    );
+    assert!(
+        wgpu_frame.error.is_none(),
+        "wgpu frame error: {:?}",
+        wgpu_frame.error
+    );
+    let res = wgpu_frame.result.unwrap();
+    let b64 = res["png_base64"].as_str().expect("png_base64 present");
+    assert!(b64.starts_with("iVBORw0KGgo"), "expected PNG base64");
+    let backend_used = res["backend_used"].as_str().expect("backend_used string");
+    #[cfg(feature = "wgpu-backend")]
+    assert!(
+        backend_used.starts_with("wgpu:") || backend_used == "cpu_tiny_skia",
+        "unexpected backend_used: {backend_used}"
+    );
+    #[cfg(not(feature = "wgpu-backend"))]
+    assert_eq!(
+        backend_used,
+        "cpu_tiny_skia (wgpu-backend feature disabled)"
+    );
+}

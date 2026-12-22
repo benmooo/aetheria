@@ -34,6 +34,7 @@ Welcome to the architectural and technical specification for **Aetheria** — an
 | [ADR-0005](adr/0005-perception-pyramid-and-drawlist-ir.md) | Three-Tier Perception Pyramid & Shared `DrawList` IR | Accepted | Y-down coords, Tier-0 digest, `tiny-skia` font bundling, golden diffs, `wgpu` |
 | [ADR-0006](adr/0006-verification-harness-and-synthetic-qa.md) | Verification Harness, Reachability Solvers & Synthetic QA | Accepted | Invariants, key-lock BFS/A*, `rayon` bots, `ddmin` minimizer, clustering |
 | [ADR-0007](adr/0007-ecs-memory-model-and-schema-evolution.md) | ECS Memory Model, `EntityId` Recycling & Schema Evolution | Accepted | Sparse-Set, min-index recycling, `ComponentTypeId`, `Commands`, `schema_hash` |
+| [ADR-0008](adr/0008-wgpu-render-graph-and-2d-lighting.md) | Modern `wgpu` Tier-2 Render Graph, Analytical 2D SDF Lighting & PostFX | Accepted | 6-pass DAG, Uber-SDF, 5×7 font atlas, 2D soft shadows, Dual-Kawase bloom, AgX, Lavapipe CI |
 
 ---
 

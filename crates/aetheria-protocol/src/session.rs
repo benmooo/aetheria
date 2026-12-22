@@ -941,10 +941,43 @@ impl SessionManager {
             vsync: false,
             software_fallback: true,
         };
-        let mut backend = SoftwareDrawListBackend::new(cfg);
-        let out = backend
-            .render_draw_list(&draw_list)
-            .map_err(|e| ProtocolError::new(ErrorCode::ErrInternal, e.to_string()))?;
+        let requested_wgpu = p
+            .backend
+            .as_deref()
+            .is_some_and(|b| b.eq_ignore_ascii_case("wgpu"));
+
+        let (out, backend_used) = if requested_wgpu {
+            #[cfg(feature = "wgpu-backend")]
+            {
+                let preset_name = p.postfx_preset.as_deref().unwrap_or("studio_default");
+                let postfx = aetheria_render::PostFxConfig::from_preset_name(preset_name)
+                    .unwrap_or_default();
+                let mut backend = aetheria_render::Tier2Backend::new_with_fallback(cfg, postfx);
+                let label = backend.backend_label().to_string();
+                let rendered = backend
+                    .render_draw_list(&draw_list)
+                    .map_err(|e| ProtocolError::new(ErrorCode::ErrInternal, e.to_string()))?;
+                (rendered, label)
+            }
+            #[cfg(not(feature = "wgpu-backend"))]
+            {
+                let mut backend = SoftwareDrawListBackend::new(cfg);
+                let rendered = backend
+                    .render_draw_list(&draw_list)
+                    .map_err(|e| ProtocolError::new(ErrorCode::ErrInternal, e.to_string()))?;
+                (
+                    rendered,
+                    "cpu_tiny_skia (wgpu-backend feature disabled)".to_string(),
+                )
+            }
+        } else {
+            let mut backend = SoftwareDrawListBackend::new(cfg);
+            let rendered = backend
+                .render_draw_list(&draw_list)
+                .map_err(|e| ProtocolError::new(ErrorCode::ErrInternal, e.to_string()))?;
+            (rendered, "cpu_tiny_skia".to_string())
+        };
+
         let png = out.png_bytes.unwrap_or_default();
         let digest = StateHash::from_bytes(*blake3::hash(&png).as_bytes()).to_hex();
         let png_base64 = p.include_png_base64.then(|| encode_base64(&png));
@@ -954,6 +987,7 @@ impl SessionManager {
             png_bytes: png.len(),
             png_blake3: digest,
             draw_command_count: draw_list.commands.len(),
+            backend_used,
             png_base64,
         })
     }
@@ -1027,6 +1061,8 @@ impl SessionManager {
             height: 120,
             layer_mask: None,
             include_png_base64: false,
+            backend: None,
+            postfx_preset: None,
         })?;
         let fb = self.perceive_frame(PerceiveFrameParams {
             world_id: p.world_id_b.clone(),
@@ -1034,6 +1070,8 @@ impl SessionManager {
             height: 120,
             layer_mask: None,
             include_png_base64: false,
+            backend: None,
+            postfx_preset: None,
         })?;
         let deltas = json!({
             "tick_a": sa.sim.tick().as_u64(),

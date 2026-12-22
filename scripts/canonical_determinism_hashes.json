@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "level_id": "floor_01_benchmark",
+  "seed": "0xae74e21a00000001",
+  "ticks": 10000,
+  "checkpoint_stride": 1000,
+  "checkpoints": [
+    { "tick": 0, "hash": "db2e076fd86f4ee5ed8fa54f8d8fd3c77dd425e19e7e8139cb0274d8803c0fa1" },
+    { "tick": 1000, "hash": "c7d1d6c6c89dafcd08d36bf75225bf500cf16263b2952ee33497b3d7db4c8a3f" },
+    { "tick": 2000, "hash": "e55ec13d857fe517f228a993318a0f42706829149b96f585f2ed861b0197de7b" },
+    { "tick": 3000, "hash": "ec90f8c7a3114a1a7eaaa5bd1626d62a9036c9e1b6f2866539310020190b3851" },
+    { "tick": 4000, "hash": "a3f1048a289460a7b4ba6f30906cf78144abdb530232eaf96f712ee801b1724f" },
+    { "tick": 5000, "hash": "63a9061fac45fc7b80d6c31703a7ba4c566d75d00621df84896806fdf41a7e54" },
+    { "tick": 6000, "hash": "8392534c498af622ef7c781e35b7af078009c4a35070adaf63877fcc27ce2a7a" },
+    { "tick": 7000, "hash": "a3089f571c9f3d49e5e8ec9cef56ab7e7b8393f0345809d418a4fe167b622a0c" },
+    { "tick": 8000, "hash": "d7c3aba9cc6bbdadfc60f612ed1fb2600de2ab1e0476ac5b6f6ae5f6c4c4cedf" },
+    { "tick": 9000, "hash": "a9eab5a29fffce900321325ba2517f92b57527dd91d80b871461b9b60968815c" },
+    { "tick": 10000, "hash": "df2e0985b86b6a3b4e1a829d04e71067440359dba5365732daa2f49d376021fd" }
+  ]
+}

@@ -5,6 +5,10 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[features]
+default = []
+wgpu-backend = ["aetheria-protocol/wgpu-backend"]
+
 [[bin]]
 name = "aetheria"
 path = "src/main.rs"

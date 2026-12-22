@@ -17,8 +17,14 @@ wasm-slice:
 wasm-determinism:
     node scripts/verify_wasm_determinism.mjs
 
+determinism-check:
+    cargo run --release --bin aetheria-determinism-check -- --verify scripts/canonical_determinism_hashes.json
+
 wasmtime-test:
     cargo test -p aetheria-script --features wasmtime-host
+
+wgpu-test:
+    cargo test -p aetheria-render --features wgpu-backend
 
 viewer-build:
     cd viewer && bun run typecheck && bun run build

@@ -5,6 +5,10 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[[bin]]
+name = "aetheria-determinism-check"
+path = "src/bin/aetheria-determinism-check.rs"
+
 [dependencies]
 aetheria-math = { workspace = true }
 aetheria-ecs = { workspace = true }

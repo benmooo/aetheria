@@ -68,7 +68,7 @@ Every command below is defined **once** in `aetheria-protocol` using `serde` + `
 | Command | Cap | Mutates | Summary | Key Return Fields |
 | :--- | :--- | :--- | :--- | :--- |
 | `perceive.digest` | `read` | No | Emit Tier-0 semantic JSON digest (`full` or `delta`, ~200–800 tokens). | `SemanticDigest` |
-| `perceive.frame` | `read` | No | Render Tier-1 CPU annotated frame or multi-tick contact sheet (PNG); supports `layer_mask` (defaults to `DEFAULT_DEBUG`) and `include_png_base64`. | `artifact_path`, `legend`, `annotations[]`, `render_ms`, `png_base64?` |
+| `perceive.frame` | `read` | No | Render Tier-1 CPU or Tier-2 `wgpu` annotated frame / contact sheet (PNG); supports `layer_mask` (defaults to `DEFAULT_DEBUG`), `include_png_base64`, `backend` (`"cpu"` \| `"wgpu"`, default `"cpu"`), and `postfx_preset` (`"crisp_debug"` \| `"studio_default"` \| `"cinematic_dungeon"`). | `artifact_path`, `legend`, `annotations[]`, `render_ms`, `backend_used`, `png_base64?` |
 | `perceive.diff` | `read` | No | Compare rendered PNG against golden baseline (`channel_tolerance`). | `diff_pct`, `diff_pixel_count`, `changed_bbox`, `diff_artifact_path` |
 
 ### `slice` — Human Director Deliverables

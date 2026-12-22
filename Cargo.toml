@@ -58,6 +58,10 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # Native-only Tier-2 sandboxed scripting host (ADR-0003); NEVER enabled on wasm32.
 wasmtime = { version = "51", default-features = false, features = ["cranelift", "runtime", "std"] }
 wat = "1"
+# Optional Tier-2 GPU renderer dependencies (ADR-0008, behind `wgpu-backend` feature).
+wgpu = "31"
+bytemuck = { version = "1", features = ["derive"] }
+pollster = "0.4"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

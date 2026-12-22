@@ -90,10 +90,12 @@ Additionally, `aetheria-cli` enables `clippy::print_stdout` checks in daemon/MCP
 | **2. Feature-Unification Guard** | `cargo tree -e features -p aetheria-physics` + grep check | Fails if `rapier2d` pulls `simd-stable`, `simd-nightly`, or `simd8` |
 | **3. `wasm32` Build Check** | `cargo check --target wasm32-unknown-unknown` on sim/ecs/math/spec/script (no `wasmtime-host`)/perception/render | Clean compile |
 | **4. Unit & Round-Trip Tests** | `cargo test --workspace` including `postcard` round-trip on live `Rapier2dBackend` (contacts, islands, joints, CCD) | 100% pass |
-| **5. 3-Platform Determinism Gate** | `aetheria-determinism-check` (10,000 ticks, 11 checkpoint `BLAKE3` hashes) on `aarch64-apple-darwin`, `x86_64-unknown-linux-gnu`, `wasm32-unknown-unknown` | All 3 targets match byte-for-byte |
+| **5. 3-Platform Determinism Gate** | `determinism-native` (`ubuntu-latest` `x86_64-unknown-linux-gnu` + `macos-latest` `aarch64-apple-darwin` running `aetheria-determinism-check --verify scripts/canonical_determinism_hashes.json --out determinism-<os>.json`) + `wasm-determinism` (`scripts/verify_wasm_determinism.mjs --out determinism-wasm32.json`) + `determinism-cross-arch-gate` (`scripts/compare_determinism_artifacts.mjs`) | All 3 targets match byte-for-byte across 11 checkpoints (exit `4` on `ERR_HASH_MISMATCH`) |
 | **6. Spec & Replay Regression** | `aetheria spec validate` + `aetheria replay verify --strict` over all committed `replays/*.replay.json` | Exit code `0` |
-| **7. Visual Golden Diffs** | Tier-1 `tiny-skia` contact-sheet golden diff (`max_diff_pct == 0.0%`); optional Tier-2 Lavapipe/WARP check (`<= 0.5%`) | Exit code `0` |
+| **7. Visual Golden Diffs & Tier-2 GPU CI** | Tier-1 `tiny-skia` contact-sheet golden diff (`max_diff_pct == 0.0%`); `gpu-lavapipe-ci` (`ubuntu-latest`, `mesa-vulkan-drivers vulkan-tools libvulkan-dev`, `WGPU_BACKEND=vulkan`, `cargo test -p aetheria-render --features wgpu-backend`) | Exit code `0` |
 | **8. Throughput Benchmark** | 200-entity blueprint scenario in `--release` | `≥ 10,000 ticks/sec` single-core, snapshot `< 0.5 ms` p95 |
+
+Local shortcuts in `justfile`: `just determinism-check`, `just wasm-slice`, `just wasm-determinism`, `just wasmtime-test`, `just wgpu-test`, `just viewer-build`, and `just feature-guard`.
 
 ---
 

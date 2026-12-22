@@ -342,7 +342,7 @@ When spatial feel, readability, or visual overlap must be inspected (including i
 
 ### Tier 2 — Full `wgpu` Visual Rendering
 
-High-fidelity GPU rendering for human playtesting, shader verification, and video clips (using Lavapipe on Linux CI or WARP on Windows CI when headless GPU checks are requested).
+High-fidelity GPU rendering ([ADR-0008](../adr/0008-wgpu-render-graph-and-2d-lighting.md)) gated behind the `wgpu-backend` feature (`wgpu 31.0.1`, zero `unsafe` via `bytemuck` + `pollster`): a 6-pass Render Graph DAG (`scene_hdr_pass` → `lighting_2d_pass` → `bloom_downsample_pass` → `bloom_upsample_pass` → `post_tonemap_pass` → `overlay_debug_pass`) combining unified instanced Uber-SDF primitives, a GPU `96×48` 5×7 bitmap font atlas, analytical 2D box-SDF soft shadows, Dual-Kawase bloom, AgX/ACES Filmic/Reinhard/Linear tonemapping, and crisp post-tonemap debug overlays. Runs headless on Apple Metal locally, Mesa **Lavapipe** in Linux CI (`gpu-lavapipe-ci`), and WARP on Windows CI, with automatic `SoftwareDrawListBackend` fallback.
 
 ---
 
@@ -457,5 +457,6 @@ Work is tracked in Linear under the parent initiative **Aetheria — AI-Native G
 | **Horizon 1** | **Aetheria Eyes & Verify — Perception & Synthetic QA** | M2.1 Semantic & CPU Visual Perception · M2.2 Invariants & Solvers · M2.3 Bots & Minimizer | Jan – Feb 2027 |
 | **Horizon 1** | **Aetheria Studio — Genre Blueprint & Director Console** | M3.1 2D Action-Roguelike Blueprint · M3.2 `wgpu` & Director Console · M3.3 Loop Benchmark & WASM Slice | Feb – Mar 2027 |
 | **Horizon 2** | **Aetheria Scale — Wasmtime Scripting, Guardrails & Cloud QA** | M4.1 Wasmtime/WIT Hot Reload · M4.2 Content Guardrails · M4.3 Distributed Bot Farm & Contracts | Apr – Jun 2027 |
+| **Horizon 3** | **Aetheria Tier-2 & Cross-Arch CI Gate** | Modern `wgpu 31.0.1` 6-pass graph ([ADR-0008](../adr/0008-wgpu-render-graph-and-2d-lighting.md)) · 3-arch determinism artifact gate (`x86_64`/`ARM64`/`wasm32`) · `gpu-lavapipe-ci` | Verified 2026-12 |
 
 See [`docs/roadmap.md`](../roadmap.md) for live Linear IDs, issue dependencies, and weekly Cycle plans.

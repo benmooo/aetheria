@@ -34,6 +34,26 @@ jobs:
       - name: Check wasm32-unknown-unknown target portability
         run: cargo wasm-check
 
+  determinism-native:
+    name: Determinism Native (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+      - uses: Swatinem/rust-cache@v2
+      - name: Run canonical 10,000-tick benchmark
+        run: cargo run --release --bin aetheria-determinism-check -- --verify scripts/canonical_determinism_hashes.json --out determinism-${{ matrix.os }}.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: determinism-${{ matrix.os }}
+          path: determinism-${{ matrix.os }}.json
+
   wasm-determinism:
     name: WASM Slice & 10k Determinism Gate
     runs-on: ubuntu-latest
@@ -50,7 +70,48 @@ jobs:
       - name: Build release wasm32 slice
         run: cargo build --target wasm32-unknown-unknown --release -p aetheria-wasm
       - name: Verify 10,000-tick WASM determinism parity
-        run: node scripts/verify_wasm_determinism.mjs
+        run: node scripts/verify_wasm_determinism.mjs --out determinism-wasm32.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: determinism-wasm32
+          path: determinism-wasm32.json
+
+  determinism-cross-arch-gate:
+    name: Cross-Arch 3-Platform Determinism Gate
+    needs: [determinism-native, wasm-determinism]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@v4
+        with:
+          path: determinism-artifacts
+      - name: Compare x86_64, ARM64 & wasm32 checkpoint hashes byte-for-byte
+        run: |
+          node scripts/compare_determinism_artifacts.mjs \
+            determinism-artifacts/determinism-ubuntu-latest/determinism-ubuntu-latest.json \
+            determinism-artifacts/determinism-macos-latest/determinism-macos-latest.json \
+            determinism-artifacts/determinism-wasm32/determinism-wasm32.json
+
+  gpu-lavapipe-ci:
+    name: Tier-2 wgpu Headless (Mesa Lavapipe Vulkan)
+    runs-on: ubuntu-latest
+    env:
+      WGPU_BACKEND: vulkan
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Mesa Lavapipe Vulkan software rasterizer
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers vulkan-tools libvulkan-dev
+      - name: Inspect Vulkan ICDs
+        run: vulkaninfo --summary || true
+      - name: Run wgpu Tier-2 headless render suite
+        run: cargo test -p aetheria-render --features wgpu-backend
 
   viewer:
     name: Director Console (viewer/) Build

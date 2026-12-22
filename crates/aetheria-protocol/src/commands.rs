@@ -1175,6 +1175,13 @@ pub struct PerceiveFrameParams {
     /// When `true`, embeds the encoded PNG bytes as standard base64 in `png_base64`.
     #[serde(default)]
     pub include_png_base64: bool,
+    /// Render backend selector: `"cpu"` (default) or `"wgpu"`.
+    #[serde(default)]
+    pub backend: Option<String>,
+    /// Optional `PostFxConfig` preset when using `"wgpu"`:
+    /// `"crisp_debug"`, `"studio_default"`, or `"cinematic_dungeon"`.
+    #[serde(default)]
+    pub postfx_preset: Option<String>,
 }
 
 const fn default_frame_width() -> u32 {
@@ -1198,6 +1205,8 @@ pub struct PerceiveFrameResult {
     pub png_blake3: String,
     /// Number of `DrawList` commands rendered.
     pub draw_command_count: usize,
+    /// Identifier of the backend that produced this frame (e.g., `"cpu_tiny_skia"` or `"wgpu:<adapter>"`).
+    pub backend_used: String,
     /// Standard base64-encoded PNG bytes (present when `include_png_base64 == true`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub png_base64: Option<String>,
