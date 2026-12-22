@@ -34,8 +34,10 @@ pub use playtest::{
     PlaytestViolation, SessionResult, derive_worker_seed, run_playtest,
 };
 pub use reachability::{
-    ClearanceIssue, DEFAULT_MAX_EXPANDED_STATES, MAX_BITMASK_ITEMS, ReachabilityReport,
+    ClearanceIssue, DEFAULT_MAX_EXPANDED_STATES, MAX_BITMASK_ITEMS, MovingPlatformLink,
+    PlatformerEdgeKind, PlatformerReachConfig, PlatformerReachReport, ReachabilityReport,
     SoftlockIssue, solve_level_reachability, solve_level_reachability_with_limit,
+    solve_platformer_reachability,
 };
 pub use sweep::{
     KnobAxis, KnobSetting, SweepConfig, SweepReport, SweepVariant, SweepVariantResult,
