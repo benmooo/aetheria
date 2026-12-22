@@ -14,6 +14,8 @@ import {
   type SweepReport,
   type WorktreeAuditReport,
 } from './engine/daemonClient';
+import { type PresenterBackend, type PresenterPreference } from './engine/presenter';
+import { SaveStore } from './engine/saveStore';
 import {
   Buttons,
   DEFAULT_BENCHMARK_SEED,
@@ -57,12 +59,20 @@ function downloadJson(filename: string, text: string): void {
 }
 
 export function App() {
+  const saveStoreRef = useRef<SaveStore>(new SaveStore());
+  const initialSave = saveStoreRef.current.load();
+
   const [mode, setMode] = useState<ConsoleMode>('wasm');
   const [levelId, setLevelId] = useState<LevelId>('floor_01_hub');
   const [seedInput, setSeedInput] = useState(DEFAULT_BENCHMARK_SEED);
   const [layerMask, setLayerMask] = useState<number>(LayerMask.DEFAULT_DEBUG);
   const [playing, setPlaying] = useState(false);
-  const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useState(initialSave.settings.muted);
+  const [presenterPreference, setPresenterPreference] = useState<PresenterPreference>(
+    initialSave.settings.presenter_preference,
+  );
+  const [activeBackend, setActiveBackend] = useState<PresenterBackend>('cpu');
+  const [activeBackendBadge, setActiveBackendBadge] = useState<string>('Tier-1 CPU');
   const [error, setError] = useState<string | null>(null);
   const [fps, setFps] = useState(0);
 
@@ -116,8 +126,26 @@ export function App() {
   });
 
   useEffect(() => {
+    const s = saveStoreRef.current.load().settings;
+    audioRef.current.setBusGain('master', s.master_gain);
+    audioRef.current.setBusGain('bgm', s.bgm_gain);
+    audioRef.current.setBusGain('sfx', s.sfx_gain);
+    audioRef.current.setBusGain('ui', s.ui_gain);
+  }, []);
+
+  useEffect(() => {
     audioRef.current.setMuted(muted);
+    saveStoreRef.current.updateSettings({ muted });
   }, [muted]);
+
+  useEffect(() => {
+    saveStoreRef.current.updateSettings({ presenter_preference: presenterPreference });
+  }, [presenterPreference]);
+
+  const handleBackendChange = useCallback((backend: PresenterBackend, badge: string) => {
+    setActiveBackend(backend);
+    setActiveBackendBadge(badge);
+  }, []);
 
   // Keyboard bindings for live playtesting.
   useEffect(() => {
@@ -652,6 +680,9 @@ export function App() {
         onStep={(n) => void performStep(n)}
         muted={muted}
         onToggleMute={() => setMuted((m) => !m)}
+        presenterPreference={presenterPreference}
+        onPresenterPreferenceChange={setPresenterPreference}
+        activeBackendBadge={activeBackendBadge}
         onExportReplay={() => void handleExportReplay()}
         tick={tick}
         stateHash={stateHash}
@@ -684,10 +715,24 @@ export function App() {
                 shakeAmplitude={shakeAmp}
                 inputRef={inputRef}
                 showControlsHint
+                presenterPreference={presenterPreference}
+                onBackendChange={handleBackendChange}
                 badges={[
                   {
-                    label: mode === 'wasm' ? 'WASM · tiny-skia' : 'DAEMON HTTP · PNG',
-                    tone: mode === 'wasm' ? 'ok' : daemonHealthy ? 'ok' : 'warn',
+                    label:
+                      mode === 'wasm'
+                        ? `WASM · ${activeBackendBadge}`
+                        : 'DAEMON HTTP · PNG',
+                    tone:
+                      mode === 'wasm'
+                        ? activeBackend === 'webgpu'
+                          ? 'ok'
+                          : activeBackend === 'webgl2'
+                            ? 'warn'
+                            : 'neutral'
+                        : daemonHealthy
+                          ? 'ok'
+                          : 'warn',
                   },
                 ]}
               />

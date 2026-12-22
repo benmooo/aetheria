@@ -17,7 +17,8 @@ use aetheria_blueprint::{
 use aetheria_ecs::World;
 use aetheria_math::{StateHash, StateHasher, Tick, canonicalize_f32};
 use aetheria_perception::{
-    DigestConfig, DigestMode, LayerMask, build_draw_list, build_semantic_digest, render_frame,
+    DigestConfig, DigestMode, DrawCmd, DrawLayer, DrawShape, FONT_ADVANCE, FONT_HEIGHT, LayerMask,
+    RectF32, Rgba8, build_draw_list, build_semantic_digest, render_frame,
 };
 use aetheria_physics::Rapier2dBackend;
 use aetheria_script::ScriptRegistry;
@@ -801,6 +802,727 @@ pub extern "C" fn aetheria_run_benchmark(ticks: u32) -> usize {
     with_state(|s| s.set_result_json(&out))
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct IntRect {
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+}
+
+impl IntRect {
+    const fn right(self) -> i32 {
+        self.x.saturating_add(self.w)
+    }
+
+    const fn bottom(self) -> i32 {
+        self.y.saturating_add(self.h)
+    }
+
+    const fn is_non_empty(self) -> bool {
+        self.w > 0 && self.h > 0
+    }
+
+    const fn is_contained_in(self, outer: Self) -> bool {
+        self.x >= outer.x
+            && self.y >= outer.y
+            && self.right() <= outer.right()
+            && self.bottom() <= outer.bottom()
+    }
+
+    fn intersect(self, other: Self) -> Option<Self> {
+        let x0 = self.x.max(other.x);
+        let y0 = self.y.max(other.y);
+        let x1 = self.right().min(other.right());
+        let y1 = self.bottom().min(other.bottom());
+        if x1 > x0 && y1 > y0 {
+            Some(Self {
+                x: x0,
+                y: y0,
+                w: x1 - x0,
+                h: y1 - y0,
+            })
+        } else {
+            None
+        }
+    }
+
+    fn overlaps(self, other: Self) -> bool {
+        self.intersect(other).is_some()
+    }
+}
+
+fn rect_union_area(rects: &[IntRect]) -> u64 {
+    if rects.is_empty() {
+        return 0;
+    }
+    let mut xs = Vec::with_capacity(rects.len().saturating_mul(2));
+    for r in rects {
+        if r.is_non_empty() {
+            xs.push(r.x);
+            xs.push(r.right());
+        }
+    }
+    xs.sort_unstable();
+    xs.dedup();
+
+    let mut total: u64 = 0;
+    let mut y_intervals: Vec<(i32, i32)> = Vec::new();
+    for pair in xs.windows(2) {
+        let (x0, x1) = (pair[0], pair[1]);
+        if x1 <= x0 {
+            continue;
+        }
+        y_intervals.clear();
+        for r in rects {
+            if r.x <= x0 && r.right() >= x1 && r.h > 0 {
+                y_intervals.push((r.y, r.bottom()));
+            }
+        }
+        if y_intervals.is_empty() {
+            continue;
+        }
+        y_intervals.sort_unstable();
+        let mut covered_y: u64 = 0;
+        let (mut cur_start, mut cur_end) = y_intervals[0];
+        for &(sy, ey) in &y_intervals[1..] {
+            if sy <= cur_end {
+                cur_end = cur_end.max(ey);
+            } else {
+                covered_y = covered_y.saturating_add((cur_end - cur_start) as u64);
+                cur_start = sy;
+                cur_end = ey;
+            }
+        }
+        covered_y = covered_y.saturating_add((cur_end - cur_start) as u64);
+        total = total.saturating_add(((x1 - x0) as u64).saturating_mul(covered_y));
+    }
+    total
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_screen_id() -> String {
+    "hud".to_string()
+}
+
+fn default_center_zone_pct() -> u8 {
+    50
+}
+
+fn default_max_center_occlusion_pct() -> f32 {
+    15.0
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct UiNavInput {
+    up: Option<String>,
+    down: Option<String>,
+    left: Option<String>,
+    right: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct UiWidgetInput {
+    id: String,
+    kind: String,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    #[serde(default = "default_true")]
+    visible: bool,
+    #[serde(default = "default_true")]
+    enabled: bool,
+    text: Option<String>,
+    font_size_px: Option<u32>,
+    nav: Option<UiNavInput>,
+}
+
+#[derive(Debug, Deserialize)]
+struct UiScreenValidateInput {
+    #[serde(default = "default_screen_id")]
+    screen_id: String,
+    viewport_w: u32,
+    viewport_h: u32,
+    #[serde(default)]
+    safe_margin_px: i32,
+    #[serde(default = "default_center_zone_pct")]
+    center_zone_pct: u8,
+    #[serde(default = "default_max_center_occlusion_pct")]
+    max_center_occlusion_pct: f32,
+    #[serde(default)]
+    widgets: Vec<UiWidgetInput>,
+}
+
+/// Validates a declarative UI screen layout JSON payload deterministically (zero sim mutation).
+#[unsafe(no_mangle)]
+pub extern "C" fn aetheria_ui_validate_json(json_ptr: *const u8, json_len: usize) -> usize {
+    let raw = match read_utf8_slice(json_ptr, json_len) {
+        Ok(s) => s,
+        Err(msg) => return with_state(|s| s.set_error(msg)),
+    };
+    let input: UiScreenValidateInput = match serde_json::from_str(&raw) {
+        Ok(v) => v,
+        Err(err) => {
+            return with_state(|s| s.set_error(&format!("invalid UI validation JSON: {err}")));
+        }
+    };
+
+    let viewport = IntRect {
+        x: 0,
+        y: 0,
+        w: input.viewport_w as i32,
+        h: input.viewport_h as i32,
+    };
+    let margin = input.safe_margin_px.max(0);
+    let safe_rect = IntRect {
+        x: margin,
+        y: margin,
+        w: viewport.w.saturating_sub(margin.saturating_mul(2)).max(0),
+        h: viewport.h.saturating_sub(margin.saturating_mul(2)).max(0),
+    };
+
+    let mut seen_ids = std::collections::BTreeSet::new();
+    let mut diagnostics: Vec<Value> = Vec::new();
+    let mut out_of_bounds_widgets: Vec<String> = Vec::new();
+    let mut clipped_text_widgets: Vec<String> = Vec::new();
+    let mut overlapping_button_pairs: Vec<[String; 2]> = Vec::new();
+    let mut has_error = false;
+
+    for w in &input.widgets {
+        if !seen_ids.insert(w.id.as_str()) {
+            has_error = true;
+            diagnostics.push(json!({
+                "severity": "error",
+                "code": "duplicate_widget_id",
+                "widget_id": w.id,
+                "message": format!("duplicate widget id `{}`", w.id),
+            }));
+        }
+    }
+
+    for w in &input.widgets {
+        let rect = IntRect {
+            x: w.x,
+            y: w.y,
+            w: w.w,
+            h: w.h,
+        };
+        if let Some(nav) = &w.nav {
+            for (dir, target) in [
+                ("up", nav.up.as_deref()),
+                ("down", nav.down.as_deref()),
+                ("left", nav.left.as_deref()),
+                ("right", nav.right.as_deref()),
+            ] {
+                if let Some(tid) = target
+                    && !seen_ids.contains(tid)
+                {
+                    has_error = true;
+                    diagnostics.push(json!({
+                        "severity": "error",
+                        "code": "invalid_nav_target",
+                        "widget_id": w.id,
+                        "message": format!("widget `{}` nav.{dir} references missing target `{tid}`", w.id),
+                    }));
+                }
+            }
+        }
+        if !w.visible {
+            continue;
+        }
+        if w.w <= 0 || w.h <= 0 {
+            has_error = true;
+            diagnostics.push(json!({
+                "severity": "error",
+                "code": "invalid_size",
+                "widget_id": w.id,
+                "message": format!("widget `{}` has non-positive size {}x{}", w.id, w.w, w.h),
+            }));
+        }
+        if !rect.is_contained_in(viewport) {
+            has_error = true;
+            out_of_bounds_widgets.push(w.id.clone());
+            diagnostics.push(json!({
+                "severity": "error",
+                "code": "out_of_bounds",
+                "widget_id": w.id,
+                "message": format!("widget `{}` extends outside viewport {}x{}", w.id, viewport.w, viewport.h),
+            }));
+        } else if margin > 0 && !rect.is_contained_in(safe_rect) {
+            diagnostics.push(json!({
+                "severity": "warning",
+                "code": "outside_safe_margin",
+                "widget_id": w.id,
+                "message": format!("widget `{}` violates safe_margin_px={margin}", w.id),
+            }));
+        }
+
+        if let Some(text) = w.text.as_deref()
+            && !text.is_empty()
+        {
+            let font_px = w.font_size_px.unwrap_or(7).max(1);
+            let chars = text.chars().count() as u32;
+            let text_w = (chars.saturating_mul(FONT_ADVANCE).saturating_mul(font_px)) / FONT_HEIGHT;
+            let text_h = font_px;
+            if (text_w as i32) > w.w || (text_h as i32) > w.h {
+                clipped_text_widgets.push(w.id.clone());
+                diagnostics.push(json!({
+                    "severity": "warning",
+                    "code": "clipped_text",
+                    "widget_id": w.id,
+                    "message": format!("widget `{}` text ({text_w}x{text_h}px) clips inside {}x{}px", w.id, w.w, w.h),
+                }));
+            }
+        }
+    }
+
+    let buttons: Vec<(&str, IntRect)> = input
+        .widgets
+        .iter()
+        .filter(|w| w.kind == "button" && w.visible && w.enabled)
+        .map(|w| {
+            (
+                w.id.as_str(),
+                IntRect {
+                    x: w.x,
+                    y: w.y,
+                    w: w.w,
+                    h: w.h,
+                },
+            )
+        })
+        .collect();
+    for i in 0..buttons.len() {
+        for j in (i + 1)..buttons.len() {
+            if buttons[i].1.overlaps(buttons[j].1) {
+                has_error = true;
+                let a = buttons[i].0.to_string();
+                let b = buttons[j].0.to_string();
+                diagnostics.push(json!({
+                    "severity": "error",
+                    "code": "overlapping_buttons",
+                    "widget_id": a,
+                    "message": format!("interactive buttons `{}` and `{}` overlap", buttons[i].0, buttons[j].0),
+                }));
+                overlapping_button_pairs.push([a, b]);
+            }
+        }
+    }
+
+    let pct = u32::from(input.center_zone_pct.clamp(1, 100));
+    let cz_w = (input.viewport_w.saturating_mul(pct) / 100) as i32;
+    let cz_h = (input.viewport_h.saturating_mul(pct) / 100) as i32;
+    let center_safe_zone = IntRect {
+        x: (viewport.w.saturating_sub(cz_w)) / 2,
+        y: (viewport.h.saturating_sub(cz_h)) / 2,
+        w: cz_w,
+        h: cz_h,
+    };
+    let clipped_rects: Vec<IntRect> = input
+        .widgets
+        .iter()
+        .filter(|w| w.visible && w.w > 0 && w.h > 0)
+        .filter_map(|w| {
+            IntRect {
+                x: w.x,
+                y: w.y,
+                w: w.w,
+                h: w.h,
+            }
+            .intersect(center_safe_zone)
+        })
+        .collect();
+    let covered_area = rect_union_area(&clipped_rects);
+    let safe_area = (center_safe_zone.w.max(0) as u64) * (center_safe_zone.h.max(0) as u64);
+    let center_occlusion_pct = if safe_area == 0 {
+        0.0
+    } else {
+        canonicalize_f32(((covered_area as f64 / safe_area as f64) * 100.0) as f32)
+    };
+    if center_occlusion_pct > input.max_center_occlusion_pct {
+        diagnostics.push(json!({
+            "severity": "warning",
+            "code": "center_occlusion_exceeded",
+            "message": format!(
+                "center safe zone occlusion {center_occlusion_pct:.2}% exceeds {:.2}%",
+                input.max_center_occlusion_pct
+            ),
+        }));
+    }
+
+    out_of_bounds_widgets.sort();
+    out_of_bounds_widgets.dedup();
+    clipped_text_widgets.sort();
+    clipped_text_widgets.dedup();
+
+    let report = json!({
+        "ok": !has_error,
+        "screen_id": input.screen_id,
+        "center_occlusion_pct": center_occlusion_pct,
+        "center_safe_zone": {
+            "x": center_safe_zone.x,
+            "y": center_safe_zone.y,
+            "w": center_safe_zone.w,
+            "h": center_safe_zone.h,
+        },
+        "out_of_bounds_widgets": out_of_bounds_widgets,
+        "clipped_text_widgets": clipped_text_widgets,
+        "overlapping_button_pairs": overlapping_button_pairs,
+        "diagnostics": diagnostics,
+    });
+    with_state(|s| s.set_result_json(&report))
+}
+
+fn default_master_gain() -> f32 {
+    1.0
+}
+fn default_bgm_gain() -> f32 {
+    0.7
+}
+fn default_sfx_gain() -> f32 {
+    0.9
+}
+fn default_ui_gain() -> f32 {
+    0.8
+}
+fn default_unit_gain() -> f32 {
+    1.0
+}
+fn default_max_voices() -> u32 {
+    4
+}
+
+#[derive(Debug, Deserialize)]
+struct AudioBusesInput {
+    #[serde(default = "default_master_gain")]
+    master_gain: f32,
+    #[serde(default = "default_bgm_gain")]
+    bgm_gain: f32,
+    #[serde(default = "default_sfx_gain")]
+    sfx_gain: f32,
+    #[serde(default = "default_ui_gain")]
+    ui_gain: f32,
+}
+
+impl Default for AudioBusesInput {
+    fn default() -> Self {
+        Self {
+            master_gain: default_master_gain(),
+            bgm_gain: default_bgm_gain(),
+            sfx_gain: default_sfx_gain(),
+            ui_gain: default_ui_gain(),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct AudioCueInput {
+    asset: String,
+    #[serde(default = "default_unit_gain")]
+    gain: f32,
+    #[serde(default)]
+    pitch_jitter: f32,
+    #[serde(default = "default_max_voices")]
+    max_voices: u32,
+    #[serde(default)]
+    spatial_falloff_radius: f32,
+}
+
+#[derive(Debug, Deserialize)]
+struct AudioBgmInput {
+    asset: String,
+    #[serde(default = "default_bgm_gain")]
+    gain: f32,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct AudioTableInput {
+    #[serde(default)]
+    buses: AudioBusesInput,
+    #[serde(default)]
+    cue: BTreeMap<String, AudioCueInput>,
+    #[serde(default)]
+    bgm: BTreeMap<String, AudioBgmInput>,
+}
+
+fn check_audio_gain(label: &str, gain: f32, diags: &mut Vec<Value>, has_error: &mut bool) {
+    if !gain.is_finite() || !(0.0..=2.0).contains(&gain) {
+        *has_error = true;
+        diags.push(json!({
+            "severity": "error",
+            "code": "invalid_audio_gain",
+            "message": format!("{label} `{gain}` must be finite and in [0.0, 2.0]"),
+        }));
+    } else if gain > 1.0 {
+        diags.push(json!({
+            "severity": "warning",
+            "code": "audio_gain_above_unity",
+            "message": format!("{label} `{gain}` exceeds 1.0 and may clip"),
+        }));
+    }
+}
+
+/// Validates a `tables/audio.toml`-shaped JSON table deterministically (zero sim mutation).
+#[unsafe(no_mangle)]
+pub extern "C" fn aetheria_audio_inspect_json(json_ptr: *const u8, json_len: usize) -> usize {
+    let raw = match read_utf8_slice(json_ptr, json_len) {
+        Ok(s) => s,
+        Err(msg) => return with_state(|s| s.set_error(msg)),
+    };
+    let table: AudioTableInput = match serde_json::from_str(&raw) {
+        Ok(v) => v,
+        Err(err) => {
+            return with_state(|s| s.set_error(&format!("invalid audio table JSON: {err}")));
+        }
+    };
+
+    let mut diags = Vec::new();
+    let mut has_error = false;
+    check_audio_gain(
+        "buses.master_gain",
+        table.buses.master_gain,
+        &mut diags,
+        &mut has_error,
+    );
+    check_audio_gain(
+        "buses.bgm_gain",
+        table.buses.bgm_gain,
+        &mut diags,
+        &mut has_error,
+    );
+    check_audio_gain(
+        "buses.sfx_gain",
+        table.buses.sfx_gain,
+        &mut diags,
+        &mut has_error,
+    );
+    check_audio_gain(
+        "buses.ui_gain",
+        table.buses.ui_gain,
+        &mut diags,
+        &mut has_error,
+    );
+
+    for (id, cue) in &table.cue {
+        if id.trim().is_empty() || cue.asset.trim().is_empty() {
+            has_error = true;
+            diags.push(json!({
+                "severity": "error",
+                "code": "empty_audio_asset_ref",
+                "message": format!("cue `{id}` must have non-empty id and asset"),
+            }));
+        }
+        check_audio_gain(&format!("cue.{id}.gain"), cue.gain, &mut diags, &mut has_error);
+        if !cue.pitch_jitter.is_finite() || cue.pitch_jitter < 0.0 || cue.pitch_jitter >= 1.0 {
+            has_error = true;
+            diags.push(json!({
+                "severity": "error",
+                "code": "invalid_pitch_jitter",
+                "message": format!("cue `{id}` pitch_jitter `{}` must be in [0.0, 1.0)", cue.pitch_jitter),
+            }));
+        } else if cue.pitch_jitter > 0.5 {
+            diags.push(json!({
+                "severity": "warning",
+                "code": "extreme_pitch_jitter",
+                "message": format!("cue `{id}` pitch_jitter `{}` exceeds 0.5", cue.pitch_jitter),
+            }));
+        }
+        if cue.max_voices == 0 {
+            has_error = true;
+            diags.push(json!({
+                "severity": "error",
+                "code": "invalid_max_voices",
+                "message": format!("cue `{id}` max_voices must be >= 1"),
+            }));
+        }
+        if !cue.spatial_falloff_radius.is_finite() || cue.spatial_falloff_radius < 0.0 {
+            has_error = true;
+            diags.push(json!({
+                "severity": "error",
+                "code": "invalid_spatial_falloff",
+                "message": format!("cue `{id}` spatial_falloff_radius must be finite and >= 0"),
+            }));
+        }
+    }
+
+    for (id, track) in &table.bgm {
+        if id.trim().is_empty() || track.asset.trim().is_empty() {
+            has_error = true;
+            diags.push(json!({
+                "severity": "error",
+                "code": "empty_audio_asset_ref",
+                "message": format!("bgm `{id}` must have non-empty id and asset"),
+            }));
+        }
+        check_audio_gain(&format!("bgm.{id}.gain"), track.gain, &mut diags, &mut has_error);
+    }
+
+    let report = json!({
+        "ok": !has_error,
+        "cue_count": table.cue.len(),
+        "bgm_count": table.bgm.len(),
+        "bus_gains": {
+            "master": canonicalize_f32(table.buses.master_gain),
+            "bgm": canonicalize_f32(table.buses.bgm_gain),
+            "sfx": canonicalize_f32(table.buses.sfx_gain),
+            "ui": canonicalize_f32(table.buses.ui_gain),
+        },
+        "diagnostics": diags,
+    });
+    with_state(|s| s.set_result_json(&report))
+}
+
+#[derive(Debug, Deserialize)]
+struct HudPrimitiveInput {
+    kind: String,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    fill_rgba: Option<[u8; 4]>,
+    fg_rgba: Option<[u8; 4]>,
+    ratio: Option<f32>,
+    text: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct HudOverlayInput {
+    viewport_w: f32,
+    viewport_h: f32,
+    #[serde(default)]
+    primitives: Vec<HudPrimitiveInput>,
+}
+
+/// Renders the live world's `DrawList` plus an optional declarative HUD overlay into the RGBA buffer.
+#[unsafe(no_mangle)]
+pub extern "C" fn aetheria_render_hud_frame(
+    handle: u32,
+    width: u32,
+    height: u32,
+    layer_mask: u32,
+    hud_ptr: *const u8,
+    hud_len: usize,
+) -> usize {
+    if width == 0 || height == 0 || width > MAX_RENDER_DIM || height > MAX_RENDER_DIM {
+        return 0;
+    }
+    let overlay: Option<HudOverlayInput> = if hud_len == 0 {
+        None
+    } else {
+        let Ok(raw) = read_utf8_slice(hud_ptr, hud_len) else {
+            return 0;
+        };
+        serde_json::from_str(&raw).ok()
+    };
+
+    with_state(|s| {
+        let Some(ww) = s.worlds.get(&handle) else {
+            return 0;
+        };
+        let level = ww.sim.project().levels.get(&ww.level_id);
+        let mut draw_list = build_draw_list(
+            ww.sim.world(),
+            level,
+            &ww.last_violations,
+            LayerMask(layer_mask),
+            None,
+        );
+
+        if let Some(hud) = overlay
+            && hud.viewport_w > 0.0
+            && hud.viewport_h > 0.0
+        {
+            let bx = draw_list.viewport.x;
+            let by = draw_list.viewport.y;
+            let sx = draw_list.viewport.w / hud.viewport_w;
+            let sy = draw_list.viewport.h / hud.viewport_h;
+            let mut next_seq = draw_list.commands.last().map_or(1, |c| c.seq.saturating_add(1));
+
+            for p in hud.primitives {
+                let rect = RectF32::new(bx + p.x * sx, by + p.y * sy, p.w * sx, p.h * sy);
+                match p.kind.as_str() {
+                    "panel" => {
+                        let [r, g, b, a] = p.fill_rgba.unwrap_or([15, 23, 42, 210]);
+                        draw_list.commands.push(DrawCmd {
+                            layer: DrawLayer::Ids,
+                            z_order: 100,
+                            entity_id: None,
+                            seq: next_seq,
+                            shape: DrawShape::FillRect {
+                                rect,
+                                color: Rgba8::new(r, g, b, a),
+                            },
+                        });
+                        next_seq = next_seq.saturating_add(1);
+                    }
+                    "bar" => {
+                        let [br, bg, bb, ba] = p.fill_rgba.unwrap_or([30, 41, 59, 255]);
+                        draw_list.commands.push(DrawCmd {
+                            layer: DrawLayer::Ids,
+                            z_order: 101,
+                            entity_id: None,
+                            seq: next_seq,
+                            shape: DrawShape::FillRect {
+                                rect,
+                                color: Rgba8::new(br, bg, bb, ba),
+                            },
+                        });
+                        next_seq = next_seq.saturating_add(1);
+                        let ratio = p.ratio.unwrap_or(1.0).clamp(0.0, 1.0);
+                        if ratio > 0.0 {
+                            let [fr, fg, fb, fa] = p.fg_rgba.unwrap_or([239, 68, 68, 255]);
+                            draw_list.commands.push(DrawCmd {
+                                layer: DrawLayer::Ids,
+                                z_order: 102,
+                                entity_id: None,
+                                seq: next_seq,
+                                shape: DrawShape::FillRect {
+                                    rect: RectF32::new(rect.x, rect.y, rect.w * ratio, rect.h),
+                                    color: Rgba8::new(fr, fg, fb, fa),
+                                },
+                            });
+                            next_seq = next_seq.saturating_add(1);
+                        }
+                    }
+                    "label" => {
+                        if let Some(text) = p.text {
+                            let [fr, fg, fb, fa] = p.fg_rgba.unwrap_or([226, 232, 240, 255]);
+                            draw_list.commands.push(DrawCmd {
+                                layer: DrawLayer::Ids,
+                                z_order: 103,
+                                entity_id: None,
+                                seq: next_seq,
+                                shape: DrawShape::Label {
+                                    x: rect.x,
+                                    y: rect.y,
+                                    text,
+                                    color: Rgba8::new(fr, fg, fb, fa),
+                                    bg: None,
+                                },
+                            });
+                            next_seq = next_seq.saturating_add(1);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        match render_frame(&draw_list, width, height) {
+            Ok(fb) => {
+                let len = fb.rgba.len();
+                s.rgba_buf = fb.rgba;
+                len
+            }
+            Err(_) => 0,
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -902,5 +1624,69 @@ mod tests {
         assert!(!ptr.is_null());
         // SAFETY: `ptr` was just returned by `aetheria_alloc(64)`.
         unsafe { aetheria_dealloc(ptr, 64) };
+    }
+
+    #[test]
+    fn ui_validate_audio_inspect_and_hud_frame_work() {
+        let ui_json = r#"{
+            "screen_id": "hud",
+            "viewport_w": 480,
+            "viewport_h": 320,
+            "safe_margin_px": 8,
+            "center_zone_pct": 50,
+            "max_center_occlusion_pct": 15.0,
+            "widgets": [
+                {"id": "hp", "kind": "bar", "x": 12, "y": 12, "w": 120, "h": 16},
+                {"id": "oob", "kind": "label", "x": 450, "y": 12, "w": 80, "h": 12, "text": "LONG_OVERFLOW"},
+                {"id": "btn_a", "kind": "button", "x": 200, "y": 120, "w": 60, "h": 24},
+                {"id": "btn_b", "kind": "button", "x": 220, "y": 130, "w": 60, "h": 24}
+            ]
+        }"#;
+        let ui_res = read_result(aetheria_ui_validate_json(ui_json.as_ptr(), ui_json.len()));
+        assert_eq!(ui_res["ok"], false);
+        assert_eq!(ui_res["out_of_bounds_widgets"], json!(["oob"]));
+        assert_eq!(
+            ui_res["overlapping_button_pairs"],
+            json!([["btn_a", "btn_b"]])
+        );
+        assert!(ui_res["center_occlusion_pct"].as_f64().unwrap() > 0.0);
+
+        let audio_json = r#"{
+            "buses": {"master_gain": 1.0, "bgm_gain": 0.7, "sfx_gain": 0.9, "ui_gain": 0.8},
+            "cue": {
+                "sfx_pulse_fire": {"asset": "pulse", "gain": 0.8, "pitch_jitter": 0.05, "max_voices": 4, "spatial_falloff_radius": 320.0}
+            },
+            "bgm": {
+                "bgm_hub": {"asset": "hub", "gain": 0.5}
+            }
+        }"#;
+        let audio_res = read_result(aetheria_audio_inspect_json(
+            audio_json.as_ptr(),
+            audio_json.len(),
+        ));
+        assert_eq!(audio_res["ok"], true);
+        assert_eq!(audio_res["cue_count"], 1);
+        assert_eq!(audio_res["bgm_count"], 1);
+
+        let h = create_test_world("floor_01_hub", 7, 5);
+        let hud_json = r#"{
+            "viewport_w": 128,
+            "viewport_h": 96,
+            "primitives": [
+                {"kind": "panel", "x": 4, "y": 4, "w": 60, "h": 18, "fill_rgba": [15, 23, 42, 220]},
+                {"kind": "bar", "x": 6, "y": 6, "w": 56, "h": 6, "ratio": 0.75},
+                {"kind": "label", "x": 6, "y": 13, "w": 56, "h": 8, "text": "HP 75%"}
+            ]
+        }"#;
+        let len = aetheria_render_hud_frame(
+            h,
+            128,
+            96,
+            LayerMask::DEFAULT_DEBUG.0,
+            hud_json.as_ptr(),
+            hud_json.len(),
+        );
+        assert_eq!(len, 128 * 96 * 4);
+        aetheria_destroy_world(h);
     }
 }

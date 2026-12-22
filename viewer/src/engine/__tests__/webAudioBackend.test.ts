@@ -1,0 +1,176 @@
+import { describe, expect, test } from 'bun:test';
+import {
+  DEFAULT_AUDIO_TABLE,
+  WebAudioBackend,
+  computeSpatialAudio,
+  samplePitchJitter,
+  type AudioTableSpec,
+} from '../webAudioBackend';
+
+function makeTestTable(): AudioTableSpec {
+  return {
+    buses: { master_gain: 1.0, bgm_gain: 0.7, sfx_gain: 0.8, ui_gain: 0.5 },
+    cue: {
+      fire: {
+        asset: 'pulse',
+        bus: 'sfx',
+        gain: 0.5,
+        pitch_jitter: 0.1,
+        min_interval_ms: 50,
+        max_voices: 2,
+        spatial_falloff_radius: 200,
+      },
+      ui_ok: {
+        asset: 'click',
+        bus: 'ui',
+        gain: 1.0,
+        pitch_jitter: 0,
+        min_interval_ms: 0,
+        max_voices: 4,
+        spatial_falloff_radius: 0,
+      },
+    },
+    bgm: {
+      hub: {
+        asset: 'hub_track',
+        bus: 'bgm',
+        gain: 0.6,
+        looping: true,
+        crossfade_ms: 300,
+      },
+    },
+  };
+}
+
+describe('WebAudioBackend spatial, bus, debounce, and polyphony logic', () => {
+  test('computeSpatialAudio matches quadratic distance attenuation and linear stereo pan', () => {
+    const center = computeSpatialAudio(100, 100, 100, 100, 200);
+    expect(center).toEqual({ distance: 0, attenuation: 1, pan: 0 });
+
+    const rightHalf = computeSpatialAudio(200, 100, 100, 100, 200);
+    expect(rightHalf).not.toBeNull();
+    expect(rightHalf!.distance).toBeCloseTo(100, 5);
+    expect(rightHalf!.attenuation).toBeCloseTo(0.25, 5);
+    expect(rightHalf!.pan).toBeCloseTo(0.5, 5);
+
+    const left = computeSpatialAudio(0, 100, 100, 100, 200);
+    expect(left!.pan).toBeCloseTo(-0.5, 5);
+
+    expect(computeSpatialAudio(300, 100, 100, 100, 200)).toBeNull();
+    expect(computeSpatialAudio(999, 999, 0, 0, 0)).toEqual({
+      distance: 0,
+      attenuation: 1,
+      pan: 0,
+    });
+  });
+
+  test('samplePitchJitter stays bounded around 1.0', () => {
+    expect(samplePitchJitter(0, 0.99)).toBe(1.0);
+    expect(samplePitchJitter(0.1, 0)).toBeCloseTo(0.9, 5);
+    expect(samplePitchJitter(0.1, 0.5)).toBeCloseTo(1.0, 5);
+    expect(samplePitchJitter(0.1, 1)).toBeCloseTo(1.1, 5);
+  });
+
+  test('applies bus gains, debounce, per-cue max_voices, and global polyphony caps', () => {
+    const backend = new WebAudioBackend({
+      table: makeTestTable(),
+      globalMaxVoices: 3,
+      defaultVoiceDurationMs: 200,
+      randomFn: () => 0.75, // +0.5 * 0.1 = +0.05 pitch
+    });
+    backend.updateListener(0, 0);
+
+    // First shot plays with master(1.0) * sfx(0.8) * cue(0.5) * intensity(1.0) * atten(1.0) = 0.4
+    const p1 = backend.planCue({ tick: 1, cue_id: 'fire', x: 0, y: 0, intensity: 1.0 }, 1000);
+    expect(p1.kind).toBe('play');
+    if (p1.kind === 'play') {
+      expect(p1.plan.gain).toBeCloseTo(0.4, 5);
+      expect(p1.plan.pitch).toBeCloseTo(1.05, 5);
+      expect(p1.plan.pan).toBe(0);
+    }
+
+    // Immediate retry within 50ms is debounced.
+    const p2 = backend.planCue({ tick: 2, cue_id: 'fire', x: 0, y: 0, intensity: 1.0 }, 1020);
+    expect(p2).toEqual({ kind: 'drop', cueId: 'fire', reason: 'debounced' });
+
+    // After debounce window, second voice plays.
+    const p3 = backend.planCue({ tick: 3, cue_id: 'fire', x: 50, y: 0, intensity: 1.0 }, 1060);
+    expect(p3.kind).toBe('play');
+
+    // Third overlapping voice hits per-cue max_voices (2).
+    const p4 = backend.planCue({ tick: 4, cue_id: 'fire', x: 0, y: 0, intensity: 1.0 }, 1120);
+    expect(p4).toEqual({ kind: 'drop', cueId: 'fire', reason: 'voice_cap' });
+
+    // One UI cue fits within globalMaxVoices=3, next hits global cap.
+    const p5 = backend.planCue({ tick: 5, cue_id: 'ui_ok', x: 0, y: 0, intensity: 1.0 }, 1120);
+    expect(p5.kind).toBe('play');
+    const p6 = backend.planCue({ tick: 6, cue_id: 'ui_ok', x: 0, y: 0, intensity: 1.0 }, 1125);
+    expect(p6).toEqual({ kind: 'drop', cueId: 'ui_ok', reason: 'global_voice_cap' });
+
+    // After voices expire at 1200/1260ms, cue plays again.
+    const p7 = backend.planCue({ tick: 7, cue_id: 'fire', x: 0, y: 0, intensity: 1.0 }, 1400);
+    expect(p7.kind).toBe('play');
+
+    // Out-of-range spatial cue dropped.
+    const p8 = backend.planCue({ tick: 8, cue_id: 'fire', x: 500, y: 0, intensity: 1.0 }, 1500);
+    expect(p8).toEqual({ kind: 'drop', cueId: 'fire', reason: 'out_of_range' });
+
+    // Mute drops cues cleanly.
+    backend.setMuted(true);
+    const p9 = backend.planCue({ tick: 9, cue_id: 'ui_ok', x: 0, y: 0, intensity: 1.0 }, 1500);
+    expect(p9).toEqual({ kind: 'drop', cueId: 'ui_ok', reason: 'muted' });
+
+    backend.setMuted(false);
+    backend.setBusGain('sfx', 0);
+    const p10 = backend.planCue({ tick: 10, cue_id: 'fire', x: 0, y: 0, intensity: 1.0 }, 1600);
+    expect(p10).toEqual({ kind: 'drop', cueId: 'fire', reason: 'zero_gain' });
+
+    const stats = backend.getStats(1600);
+    expect(stats.played).toBe(4);
+    expect(stats.droppedDebounced).toBe(1);
+    expect(stats.droppedVoiceCap).toBe(1);
+    expect(stats.droppedGlobalCap).toBe(1);
+    expect(stats.droppedOutOfRange).toBe(1);
+    expect(stats.droppedMuted).toBe(1);
+    expect(stats.droppedZeroGain).toBe(1);
+  });
+
+  test('ingest extracts camera_shake and dispatches cues cleanly', () => {
+    const backend = new WebAudioBackend({ table: DEFAULT_AUDIO_TABLE });
+    const shake = backend.ingest(
+      [
+        { tick: 1, cue_id: 'camera_shake', x: 0, y: 0, intensity: 6 },
+        { tick: 1, cue_id: 'sfx_pulse_fire', x: 0, y: 0, intensity: 0.7 },
+        { tick: 1, cue_id: 'unknown_visual_cue', x: 0, y: 0, intensity: 1.0 },
+      ],
+      2000,
+    );
+    expect(shake).toBe(6);
+    expect(backend.getStats(2000).played).toBe(1);
+    expect(backend.getStats(2000).droppedUnknown).toBe(1);
+    expect(backend.setBgm('bgm_hub')).toBe(true);
+    expect(backend.getCurrentBgm()).toBe('bgm_hub');
+    backend.stopAll();
+    expect(backend.getCurrentBgm()).toBeNull();
+  });
+
+  test('loadAsset uses real decodeAudioData hook when AudioContext provides it', async () => {
+    let decodedCalls = 0;
+    const fakeCtx = {
+      state: 'running',
+      currentTime: 0,
+      destination: {},
+      createGain: () => ({ gain: { value: 1 }, connect: () => fakeCtx.destination }),
+      decodeAudioData: async () => {
+        decodedCalls += 1;
+        return { duration: 0.35 } as AudioBuffer;
+      },
+    } as unknown as AudioContext;
+
+    const backend = new WebAudioBackend({ table: makeTestTable(), audioContext: fakeCtx });
+    const ok = await backend.loadAsset('pulse', new ArrayBuffer(16));
+    expect(ok).toBe(true);
+    expect(decodedCalls).toBe(1);
+    expect(backend.hasDecodedAsset('pulse')).toBe(true);
+  });
+});

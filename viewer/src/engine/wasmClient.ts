@@ -1,6 +1,12 @@
 /** Zero-dependency typed TypeScript wrapper around `aetheria_wasm.wasm`. */
 
 import type {
+  AudioInspectReport,
+  HudOverlayPayload,
+  UiScreenValidationInput,
+  UiValidationReport,
+} from './uiOverlay';
+import type {
   BenchmarkResult,
   KnobDescriptor,
   KnobPatchResponse,
@@ -42,6 +48,16 @@ interface AetheriaWasmExports {
   aetheria_verify_reachability(handle: number): number;
   aetheria_export_replay(handle: number): number;
   aetheria_run_benchmark(ticks: number): number;
+  aetheria_ui_validate_json?(jsonPtr: number, jsonLen: number): number;
+  aetheria_audio_inspect_json?(jsonPtr: number, jsonLen: number): number;
+  aetheria_render_hud_frame?(
+    handle: number,
+    width: number,
+    height: number,
+    layerMask: number,
+    hudPtr: number,
+    hudLen: number,
+  ): number;
 }
 
 const encoder = new TextEncoder();
@@ -288,5 +304,50 @@ export class AetheriaWasmClient {
   runBenchmark(ticks = 10_000): BenchmarkResult {
     const len = this.exports.aetheria_run_benchmark(ticks >>> 0);
     return this.readResultJson<BenchmarkResult>(len, 'run_benchmark');
+  }
+
+  validateUiJson(input: UiScreenValidationInput): UiValidationReport {
+    const fn = this.exports.aetheria_ui_validate_json;
+    if (!fn) {
+      throw new Error('WASM binary does not export aetheria_ui_validate_json');
+    }
+    const payload = JSON.stringify(input);
+    const len = this.withUtf8(payload, (ptr, byteLen) => fn(ptr, byteLen));
+    return this.readResultJson<UiValidationReport>(len, 'ui_validate_json');
+  }
+
+  inspectAudioJson(table: unknown): AudioInspectReport {
+    const fn = this.exports.aetheria_audio_inspect_json;
+    if (!fn) {
+      throw new Error('WASM binary does not export aetheria_audio_inspect_json');
+    }
+    const payload = JSON.stringify(table);
+    const len = this.withUtf8(payload, (ptr, byteLen) => fn(ptr, byteLen));
+    return this.readResultJson<AudioInspectReport>(len, 'audio_inspect_json');
+  }
+
+  renderHudFrame(
+    handle: number,
+    width: number,
+    height: number,
+    layerMask: number,
+    overlay?: HudOverlayPayload,
+  ): Uint8Array {
+    const fn = this.exports.aetheria_render_hud_frame;
+    if (!fn) {
+      return this.renderRgba(handle, width, height, layerMask);
+    }
+    const payload = overlay ? JSON.stringify(overlay) : '';
+    const len = payload
+      ? this.withUtf8(payload, (ptr, byteLen) =>
+          fn(handle, width >>> 0, height >>> 0, layerMask >>> 0, ptr, byteLen),
+        )
+      : fn(handle, width >>> 0, height >>> 0, layerMask >>> 0, 0, 0);
+    const expected = width * height * 4;
+    if (len !== expected) {
+      throw new Error(`WASM render_hud_frame returned ${len} bytes (expected ${expected})`);
+    }
+    const ptr = this.exports.aetheria_rgba_ptr();
+    return new Uint8Array(this.exports.memory.buffer, ptr, len).slice();
   }
 }

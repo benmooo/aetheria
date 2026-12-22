@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { PresenterPreference } from '../engine/presenter';
 import type { ConsoleMode, LevelId } from '../engine/types';
 
 export interface TopBarProps {
@@ -14,6 +15,9 @@ export interface TopBarProps {
   onStep: (ticks: number) => void;
   muted: boolean;
   onToggleMute: () => void;
+  presenterPreference: PresenterPreference;
+  onPresenterPreferenceChange: (pref: PresenterPreference) => void;
+  activeBackendBadge: string;
   onExportReplay: () => void;
   tick: number;
   stateHash: string;
@@ -130,6 +134,19 @@ export function TopBar(props: TopBarProps) {
       <button type="button" className="btn" onClick={props.onToggleMute}>
         {props.muted ? 'SFX Off' : 'SFX On'}
       </button>
+
+      <select
+        className="select"
+        aria-label="Presentation backend"
+        value={props.presenterPreference}
+        onChange={(e) => props.onPresenterPreferenceChange(e.target.value as PresenterPreference)}
+        title={`Active presenter: ${props.activeBackendBadge}`}
+      >
+        <option value="auto">GPU: Auto</option>
+        <option value="webgpu">GPU: WebGPU</option>
+        <option value="webgl2">GPU: WebGL2</option>
+        <option value="cpu">GPU: Tier-1 CPU</option>
+      </select>
 
       <button
         type="button"
