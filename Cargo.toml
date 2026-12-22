@@ -14,6 +14,7 @@ members = [
     "crates/aetheria-protocol",
     "crates/aetheria-cli",
     "crates/aetheria-wasm",
+    "crates/aetheria-audio",
 ]
 
 [workspace.package]
@@ -34,6 +35,7 @@ aetheria-perception = { path = "crates/aetheria-perception" }
 aetheria-verify = { path = "crates/aetheria-verify" }
 aetheria-render = { path = "crates/aetheria-render" }
 aetheria-protocol = { path = "crates/aetheria-protocol" }
+aetheria-audio = { path = "crates/aetheria-audio" }
 
 # Canonical Horizon 1 shared dependencies (ADR-0001 / ADR-0002)
 serde = { version = "1", features = ["derive"] }
