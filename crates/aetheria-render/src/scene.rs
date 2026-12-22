@@ -285,6 +285,8 @@ pub struct RenderScene {
     pub background: [f32; 4],
     /// HDR world instances (`Tiles`, `NavGrid`, `Sprites`).
     pub scene_instances: Vec<GpuPrimitiveInstance>,
+    /// Presentation-only particle instances rendered in `particle_pass` (post-tonemap).
+    pub particle_instances: Vec<GpuPrimitiveInstance>,
     /// Post-tonemap crisp semantic overlay instances (`Hitboxes`, `Hurtboxes`, `Velocities`, `Violations`, `Ids`).
     pub overlay_instances: Vec<GpuPrimitiveInstance>,
     /// Dynamic 2D lights extracted from entities and cues.
@@ -363,6 +365,7 @@ impl RenderScene {
             camera,
             background: rgba8_to_f32(list.background),
             scene_instances,
+            particle_instances: Vec::new(),
             overlay_instances,
             lights,
             occluders,

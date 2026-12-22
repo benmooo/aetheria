@@ -27,6 +27,18 @@ pub enum RenderError {
     /// Underlying rasterizer or encoder failed.
     #[error("render backend error: {0}")]
     Backend(String),
+    /// Asset integrity check failed (missing manifest entry, BLAKE3 digest or byte-size mismatch).
+    #[error("asset integrity error: {0}")]
+    AssetIntegrity(String),
+    /// Asset exceeded declared dimension or memory budget.
+    #[error("asset budget exceeded: {0}")]
+    AssetBudgetExceeded(String),
+    /// Asset image decoding or sprite-sheet grid slicing failed.
+    #[error("asset decode error: {0}")]
+    AssetDecode(String),
+    /// Live presentation surface error (reconfiguration, acquisition, or format mismatch).
+    #[error("surface error: {0}")]
+    Surface(String),
 }
 
 /// Configuration for a render target (offscreen or swapchain).

@@ -2,13 +2,20 @@ use aetheria_ecs::EntityId;
 use aetheria_math::Tick;
 use aetheria_perception::{DrawCmd, DrawLayer, DrawList, DrawShape, RectF32, Rgba8};
 use aetheria_render::{
-    Camera2D, CueEvent, GpuBackendKind, GpuCameraUniform, GpuPrimitiveInstance, PostFxConfig,
-    PresentationState, ProjectionMode, RenderBackend, RenderError, RenderGraphBuilder, RenderScene,
+    Camera2D, CueEvent, DEFAULT_MAX_CATCHUP_TICKS, FrameClock, GpuBackendKind, GpuCameraUniform,
+    GpuPrimitiveInstance, ParticleRingBuffer, PostFxConfig, PresentationState, PrimitiveKind,
+    ProjectionMode, RenderBackend, RenderError, RenderGraphBuilder, RenderScene,
     RenderTargetConfig, SoftwareDrawListBackend, SoftwareRasterizerHint, SpriteAtlas,
     TextureFormatHint, TonemapOperator, WgpuConfig, build_canonical_render_graph, crate_name,
-    interpolate_draw_lists,
+    eval_clip_uv_at_tick, eval_sprite_frame_uv, interpolate_draw_lists, load_atlas_from_manifest,
+    load_png_atlas_verified, slice_sprite_sheet_atlas,
 };
 use aetheria_sim::PresentationCue;
+use aetheria_spec::{
+    AnimationClipDef, AssetEntry, AssetManifest, ProjectBudgets, SpriteDef, SpriteSheetSpec,
+};
+use std::collections::BTreeMap;
+use std::io::Cursor;
 
 fn sample_draw_list(player_x: f32, extra_entity: Option<EntityId>) -> DrawList {
     let player = EntityId { index: 1, r#gen: 1 };
@@ -171,11 +178,18 @@ fn render_graph_topo_sort_cycle_detection_dead_culling_and_aliasing() {
             "bloom_downsample_pass",
             "bloom_upsample_pass",
             "post_tonemap_pass",
+            "particle_pass",
             "overlay_debug_pass",
         ]
     );
     assert!(full.culled_passes.is_empty());
     assert!(full.physical_texture_count() > 0);
+
+    let mut no_particles = PostFxConfig::cinematic_dungeon();
+    no_particles.enable_particles = false;
+    let six_pass = build_canonical_render_graph(320, 240, &no_particles).unwrap();
+    assert_eq!(six_pass.pass_names().len(), 6);
+    assert!(!six_pass.pass_names().contains(&"particle_pass"));
 
     let debug = build_canonical_render_graph(320, 240, &PostFxConfig::crisp_debug()).unwrap();
     assert_eq!(
@@ -383,9 +397,9 @@ fn wgpu_backend_executes_6_pass_dag_deterministically_and_resizes() {
     );
     assert_eq!(out_debug.rgba.len(), 320 * 240 * 4);
 
-    // 2. Cinematic dungeon preset (6 active passes, 2D soft shadows + bloom + AgX).
+    // 2. Cinematic dungeon preset (7 active passes, 2D soft shadows + bloom + AgX + particles).
     gpu.set_postfx(PostFxConfig::cinematic_dungeon());
-    assert_eq!(gpu.graph_pass_names().len(), 6);
+    assert_eq!(gpu.graph_pass_names().len(), 7);
     // Deterministic 2-frame comparison with zero grain drift (compare fresh backends).
     let mut det_fx = PostFxConfig::cinematic_dungeon();
     det_fx.film_grain = 0.0;
@@ -400,6 +414,98 @@ fn wgpu_backend_executes_6_pass_dag_deterministically_and_resizes() {
     // Verify lighting + bloom visibly differs from flat crisp_debug output.
     assert_ne!(out_debug.rgba, out_c1.rgba);
 
+    // 2b. Zero regression: SDF-only scene with enable_normal_maps=true and no uploaded normal atlas
+    // matches enable_normal_maps=false bit-for-bit.
+    let mut no_norm_fx = det_fx;
+    no_norm_fx.enable_normal_maps = false;
+    gpu.set_postfx(no_norm_fx);
+    let out_no_norm = gpu.render_draw_list(&list).unwrap();
+    assert_eq!(
+        blake3::hash(&out_c1.rgba),
+        blake3::hash(&out_no_norm.rgba),
+        "SDF-only scenes with neutral fallback must have zero regression"
+    );
+
+    // 2c. Normal-mapped TexturedQuad shading differs visibly between flat and tilted normals.
+    gpu.set_postfx(det_fx);
+    let albedo_atlas = SpriteAtlas {
+        width: 2,
+        height: 2,
+        rgba: [220u8, 220, 220, 255].repeat(4),
+        regions: BTreeMap::new(),
+    };
+    let flat_normal_atlas = SpriteAtlas {
+        width: 2,
+        height: 2,
+        rgba: [128u8, 128, 255, 255].repeat(4),
+        regions: BTreeMap::new(),
+    };
+    let tilted_normal_atlas = SpriteAtlas {
+        width: 2,
+        height: 2,
+        rgba: [240u8, 40, 140, 255].repeat(4),
+        regions: BTreeMap::new(),
+    };
+    let mut quad_scene = RenderScene::from_draw_list(&list, None, true);
+    quad_scene.scene_instances.push(GpuPrimitiveInstance {
+        center_half: [64.0, 48.0, 24.0, 24.0],
+        geom: [64.0, 48.0, 0.0, 0.0],
+        color: [1.0, 1.0, 1.0, 1.0],
+        emissive: [0.0; 4],
+        uv_rect: [0.0, 0.0, 1.0, 1.0],
+        params: [0.0, 0.0, 0.0, 1.0],
+        meta: [PrimitiveKind::TexturedQuad as u32, 0, 0, 0],
+    });
+    gpu.upload_sprite_atlas(&albedo_atlas);
+    gpu.upload_normal_atlas(&flat_normal_atlas);
+    let out_flat_n = gpu.render_scene(&quad_scene).unwrap();
+    gpu.upload_normal_atlas(&tilted_normal_atlas);
+    let out_tilted_n = gpu.render_scene(&quad_scene).unwrap();
+    assert_ne!(
+        out_flat_n.rgba, out_tilted_n.rgba,
+        "tilted normal map must alter diffuse/specular lighting"
+    );
+    gpu.clear_normal_atlas();
+    gpu.reset_sprite_atlas();
+
+    // 2d. Particle pass renders visible particles when enabled, omitted when disabled.
+    let mut ring = ParticleRingBuffer::new(32, 99);
+    ring.emit_burst("spark_hit", 64.0, 48.0, 16, [1.0, 0.9, 0.2, 1.0]);
+    let mut p_scene = RenderScene::from_draw_list(&list, None, true);
+    p_scene.particle_instances = ring.to_instances(2);
+    let out_with_particles = gpu.render_scene(&p_scene).unwrap();
+    let mut no_p_fx = det_fx;
+    no_p_fx.enable_particles = false;
+    gpu.set_postfx(no_p_fx);
+    let out_without_particles = gpu.render_scene(&p_scene).unwrap();
+    assert_ne!(
+        out_with_particles.rgba, out_without_particles.rgba,
+        "particle_pass must visibly composite particles when enabled"
+    );
+
+    // 2e. MSDF glyph median-of-3 reconstruction compiles and renders cleanly.
+    gpu.set_postfx(det_fx);
+    let msdf_atlas = SpriteAtlas {
+        width: 4,
+        height: 4,
+        rgba: [230u8, 230, 230, 255].repeat(16),
+        regions: BTreeMap::new(),
+    };
+    gpu.upload_msdf_atlas(&msdf_atlas);
+    let mut msdf_scene = RenderScene::from_draw_list(&list, None, true);
+    msdf_scene
+        .overlay_instances
+        .push(GpuPrimitiveInstance::msdf_glyph(
+            [64.0, 48.0],
+            [10.0, 10.0],
+            [0.0, 0.0, 1.0, 1.0],
+            [1.0, 0.2, 0.8, 1.0],
+            4.0,
+            7,
+        ));
+    let out_msdf = gpu.render_scene(&msdf_scene).unwrap();
+    assert_ne!(out_c1.rgba, out_msdf.rgba, "MSDF glyph must render visibly");
+
     // 3. Verify resize 320x240 -> 512x288.
     gpu.resize(512, 288).unwrap();
     let out_resized = gpu.render_draw_list(&list).unwrap();
@@ -412,4 +518,213 @@ fn wgpu_backend_executes_6_pass_dag_deterministically_and_resizes() {
     assert!(label.starts_with("wgpu:") || label == "cpu_tiny_skia");
     let out_t2 = tier2.render_draw_list(&list).unwrap();
     assert!(out_t2.png_bytes.is_some());
+}
+
+fn encode_test_png(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    {
+        let mut enc = png::Encoder::new(Cursor::new(&mut out), width, height);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        let mut writer = enc.write_header().unwrap();
+        writer.write_image_data(rgba).unwrap();
+    }
+    out
+}
+
+#[test]
+fn png_atlas_loader_verifies_blake3_and_budgets_and_evals_sprite_uvs() {
+    let pixels = [255u8, 0, 128, 255].repeat(32 * 16);
+    let png_bytes = encode_test_png(32, 16, &pixels);
+    let digest = blake3::hash(&png_bytes).to_hex().to_string();
+
+    let entry = AssetEntry {
+        id: "hero_sheet".to_string(),
+        path: "assets/hero.png".to_string(),
+        kind: "spritesheet".to_string(),
+        blake3: digest,
+        width_px: 32,
+        height_px: 16,
+        frame_count: 8,
+        bytes: png_bytes.len() as u64,
+    };
+    let manifest = AssetManifest {
+        palette: None,
+        asset: vec![entry.clone()],
+    };
+    let budgets = ProjectBudgets {
+        max_texture_px: 64,
+        max_asset_memory_bytes: 16_384,
+        ..ProjectBudgets::default()
+    };
+
+    // Valid load succeeds.
+    let mut atlas =
+        load_atlas_from_manifest(&manifest, "hero_sheet", &png_bytes, &budgets).unwrap();
+    assert_eq!((atlas.width, atlas.height), (32, 16));
+    assert_eq!(atlas.rgba, pixels);
+
+    // Wrong BLAKE3 fails with AssetIntegrity.
+    let mut bad_hash = entry.clone();
+    bad_hash.blake3 = "0".repeat(64);
+    assert!(matches!(
+        load_png_atlas_verified(&bad_hash, &png_bytes, &budgets),
+        Err(RenderError::AssetIntegrity(_))
+    ));
+
+    // Wrong byte size fails with AssetIntegrity.
+    let mut bad_len = entry.clone();
+    bad_len.bytes += 1;
+    assert!(matches!(
+        load_png_atlas_verified(&bad_len, &png_bytes, &budgets),
+        Err(RenderError::AssetIntegrity(_))
+    ));
+
+    // Exceeding max_texture_px fails with AssetBudgetExceeded.
+    let tiny_dim = ProjectBudgets {
+        max_texture_px: 16,
+        ..budgets.clone()
+    };
+    assert!(matches!(
+        load_png_atlas_verified(&entry, &png_bytes, &tiny_dim),
+        Err(RenderError::AssetBudgetExceeded(_))
+    ));
+
+    // Exceeding max_asset_memory_bytes fails with AssetBudgetExceeded.
+    let tiny_mem = ProjectBudgets {
+        max_asset_memory_bytes: 1024,
+        ..budgets
+    };
+    assert!(matches!(
+        load_png_atlas_verified(&entry, &png_bytes, &tiny_mem),
+        Err(RenderError::AssetBudgetExceeded(_))
+    ));
+
+    // Sprite sheet slicing and deterministic tick -> UV evaluation.
+    let mut clips = BTreeMap::new();
+    clips.insert(
+        "walk".to_string(),
+        AnimationClipDef {
+            frames: vec![0, 1, 2, 5],
+            fps: 10.0,
+            looping: true,
+        },
+    );
+    clips.insert(
+        "die".to_string(),
+        AnimationClipDef {
+            frames: vec![6, 7],
+            fps: 10.0,
+            looping: false,
+        },
+    );
+    let spec = SpriteSheetSpec {
+        sprite: SpriteDef {
+            id: "hero".to_string(),
+            texture: "hero_sheet".to_string(),
+            normal_map: None,
+            emissive_map: None,
+            cell_w: 8,
+            cell_h: 8,
+            pivot_x: 4.0,
+            pivot_y: 8.0,
+        },
+        clips,
+    };
+
+    let cell_count = slice_sprite_sheet_atlas(&mut atlas, &spec).unwrap();
+    assert_eq!(cell_count, 8);
+    assert!(atlas.regions.contains_key("hero:5"));
+
+    let f5 = eval_sprite_frame_uv(32, 16, &spec.sprite, 5).unwrap();
+    assert_eq!((f5.col, f5.row), (1, 1));
+    assert_eq!(f5.uv_rect, [0.25, 0.5, 0.5, 1.0]);
+
+    // At 60 Hz, 10 fps = 6 ticks per frame.
+    let w0 = eval_clip_uv_at_tick(&spec, "walk", 32, 16, 100, 100, 60).unwrap();
+    assert_eq!(w0.frame_index, 0);
+    let w3 = eval_clip_uv_at_tick(&spec, "walk", 32, 16, 100, 118, 60).unwrap();
+    assert_eq!(w3.frame_index, 5);
+    assert_eq!(w3.uv_rect, [0.25, 0.5, 0.5, 1.0]);
+    let w_wrap = eval_clip_uv_at_tick(&spec, "walk", 32, 16, 100, 124, 60).unwrap();
+    assert_eq!(w_wrap.frame_index, 0);
+
+    // Non-looping clip clamps on final frame.
+    let d_end = eval_clip_uv_at_tick(&spec, "die", 32, 16, 100, 500, 60).unwrap();
+    assert_eq!(d_end.frame_index, 7);
+    assert_eq!(d_end.uv_rect, [0.75, 0.5, 1.0, 1.0]);
+}
+
+#[test]
+fn msdf_glyph_primitive_preserves_glyph_mask_and_alignment() {
+    assert_eq!(PrimitiveKind::GlyphMask as u32, 6);
+    assert_eq!(PrimitiveKind::MsdfGlyph as u32, 7);
+    let inst = GpuPrimitiveInstance::msdf_glyph(
+        [10.0, 20.0],
+        [4.0, 6.0],
+        [0.0, 0.0, 0.5, 0.5],
+        [1.0, 1.0, 1.0, 1.0],
+        4.0,
+        3,
+    );
+    assert_eq!(inst.meta[0], PrimitiveKind::MsdfGlyph as u32);
+    assert_eq!(inst.params[3], 4.0);
+    assert_eq!(size_of::<GpuPrimitiveInstance>(), 112);
+}
+
+#[test]
+fn particle_ring_buffer_is_bounded_deterministic_and_decoupled() {
+    let mut a = ParticleRingBuffer::new(16, 42);
+    let mut b = ParticleRingBuffer::new(16, 42);
+    let cues = vec![
+        PresentationCue::new(Tick::new(1), "sfx_boom", None, 10.0, 10.0, 1.0),
+        PresentationCue::new(Tick::new(1), "camera_shake", None, 0.0, 0.0, 4.0),
+        PresentationCue::new(Tick::new(1), "spark_hit", None, 20.0, 30.0, 2.0),
+    ];
+    a.ingest_presentation_cues(&cues);
+    b.ingest_presentation_cues(&cues);
+    assert_eq!(a.alive_count(), 8); // only spark_hit spawns (2.0 * 4 = 8)
+    assert_eq!(a.to_instances(1), b.to_instances(1));
+
+    // Overwrite ring buffer capacity deterministically.
+    a.emit_burst("explosion", 5.0, 5.0, 50, [1.0, 0.5, 0.2, 1.0]);
+    assert_eq!(a.alive_count(), 16);
+    assert_eq!(a.capacity(), 16);
+
+    a.advance(0.1);
+    assert!(a.alive_count() <= 16);
+    for _ in 0..10 {
+        a.advance(0.15);
+    }
+    assert_eq!(a.alive_count(), 0);
+}
+
+#[test]
+fn frame_clock_fixed_timestep_accumulator_and_catchup_cap() {
+    let mut clock = FrameClock::new(60);
+    assert_eq!(clock.max_catchup_ticks, DEFAULT_MAX_CATCHUP_TICKS);
+    assert_eq!(clock.max_catchup_ticks, 4);
+
+    // Zero delta -> 0 ticks, 0.0 alpha.
+    assert_eq!(clock.advance(0), (0, 0.0));
+
+    // Half tick -> 0 ticks, ~0.5 alpha.
+    let half = clock.tick_dt_ns / 2;
+    let (t, a) = clock.advance(half);
+    assert_eq!(t, 0);
+    assert!((a - 0.5).abs() < 0.01);
+
+    // Another half tick -> 1 tick stepped, residual near 0.
+    let (t2, a2) = clock.advance(clock.tick_dt_ns - half);
+    assert_eq!(t2, 1);
+    assert!(a2.abs() < 0.001);
+
+    // Massive spike -> clamped to max_catchup_ticks (4), accumulator < 1 tick.
+    let (t3, a3) = clock.advance(clock.tick_dt_ns * 20);
+    assert_eq!(t3, 4);
+    assert!((0.0..1.0).contains(&a3));
+    assert!(clock.accumulator_ns < clock.tick_dt_ns);
+
+    clock.reset();
+    assert_eq!(clock.accumulator_ns, 0);
 }

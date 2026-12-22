@@ -1,12 +1,13 @@
-//! Real `wgpu 31.0.1` Tier-2 headless & offscreen rendering engine (`AKA-182`).
+//! Real `wgpu 31.0.1` Tier-2 headless, offscreen & live-surface rendering engine (ADR-0008 / ADR-0009).
 //!
-//! Executes the canonical 6-pass DAG using zero `unsafe` code (`bytemuck` + `pollster`):
-//! 1. `scene_hdr_pass` (MRT: `HdrScene` + `EmissiveMask`, instanced Uber-SDF)
-//! 2. `lighting_2d_pass` (analytical 2D box-SDF soft-shadow raymarching)
+//! Executes the canonical 7-pass DAG using zero `unsafe` code (`bytemuck` + `pollster`):
+//! 1. `scene_hdr_pass` (MRT: `HdrScene` + `EmissiveMask` + optional `Normal2D`, instanced Uber-SDF)
+//! 2. `lighting_2d_pass` (analytical 2D box-SDF soft-shadow raymarching + optional normal-mapped diffuse/specular)
 //! 3. `bloom_downsample_pass` (Dual-Kawase prefilter downsample `1/2`, `1/4`, `1/8`)
 //! 4. `bloom_upsample_pass` (Dual-Kawase tent upsample)
 //! 5. `post_tonemap_pass` (AgX / ACES Filmic / Reinhard / Linear + vignette + CA + grain)
-//! 6. `overlay_debug_pass` (crisp post-tonemap hitboxes, vectors, violations & 5×7 glyph atlas)
+//! 6. `particle_pass` (presentation-only particle ring buffer instances)
+//! 7. `overlay_debug_pass` (crisp post-tonemap hitboxes, vectors, violations, 5×7 & MSDF glyph atlases)
 
 use std::io::Cursor;
 use std::sync::mpsc;
@@ -21,6 +22,7 @@ use crate::batch::GpuPrimitiveInstance;
 use crate::camera::GpuCameraUniform;
 use crate::graph::{CompiledGraph, build_canonical_render_graph};
 use crate::postfx::PostFxConfig;
+use crate::presenter::{PresentStats, SurfacePresenter};
 use crate::scene::{GpuLight2D, GpuOccluder2D, LightingConfig, RenderScene, SpriteAtlas};
 use crate::types::{RenderError, RenderOutput, RenderStats, RenderTargetConfig};
 
@@ -28,6 +30,16 @@ const SDF_SHADER_WGSL: &str = include_str!("../shaders/sdf_primitives.wgsl");
 const LIGHTING_SHADER_WGSL: &str = include_str!("../shaders/lighting_2d.wgsl");
 const BLOOM_SHADER_WGSL: &str = include_str!("../shaders/kawase_bloom.wgsl");
 const POST_SHADER_WGSL: &str = include_str!("../shaders/post_agx.wgsl");
+const SURFACE_BLIT_SHADER_WGSL: &str = include_str!("../shaders/surface_blit.wgsl");
+
+/// Neutral tangent-space flat normal `(0.5, 0.5, 1.0, 1.0)` encoded in `Rgba8Unorm`.
+const NEUTRAL_NORMAL_RGBA8: [u8; 4] = [128, 128, 255, 255];
+const NEUTRAL_NORMAL_CLEAR: wgpu::Color = wgpu::Color {
+    r: 128.0 / 255.0,
+    g: 128.0 / 255.0,
+    b: 1.0,
+    a: 1.0,
+};
 
 /// Metadata describing the selected `wgpu` adapter.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -70,6 +82,7 @@ struct TargetSet {
     height: u32,
     hdr_scene: wgpu::TextureView,
     emissive: wgpu::TextureView,
+    normal_2d: wgpu::TextureView,
     hdr_lit: wgpu::TextureView,
     bloom_half_a: wgpu::TextureView,
     bloom_quarter: wgpu::TextureView,
@@ -139,6 +152,14 @@ impl TargetSet {
             wgpu::TextureFormat::Rgba16Float,
             wgpu::TextureUsages::empty(),
         );
+        let (_, normal_2d) = make_tex(
+            device,
+            "Normal2D",
+            w,
+            h,
+            wgpu::TextureFormat::Rgba8Unorm,
+            wgpu::TextureUsages::empty(),
+        );
         let (_, hdr_lit) = make_tex(
             device,
             "HdrLit",
@@ -201,6 +222,7 @@ impl TargetSet {
             height: h,
             hdr_scene,
             emissive,
+            normal_2d,
             hdr_lit,
             bloom_half_a,
             bloom_quarter,
@@ -216,7 +238,7 @@ impl TargetSet {
     }
 }
 
-/// Real Tier-2 `wgpu` rendering backend implementing the 6-pass HDR DAG.
+/// Real Tier-2 `wgpu` rendering backend implementing the canonical 7-pass HDR DAG.
 pub struct WgpuRenderBackend {
     config: RenderTargetConfig,
     postfx: PostFxConfig,
@@ -227,11 +249,16 @@ pub struct WgpuRenderBackend {
     sampler_linear: wgpu::Sampler,
     sampler_nearest: wgpu::Sampler,
     font_atlas_view: wgpu::TextureView,
+    scene_atlas_view: Option<wgpu::TextureView>,
+    flat_normal_view: wgpu::TextureView,
+    custom_normal_atlas_view: Option<wgpu::TextureView>,
+    msdf_atlas_view: wgpu::TextureView,
     sdf_bgl: wgpu::BindGroupLayout,
     lighting_bgl: wgpu::BindGroupLayout,
     bloom_bgl: wgpu::BindGroupLayout,
     post_bgl: wgpu::BindGroupLayout,
     scene_pipeline: wgpu::RenderPipeline,
+    scene_normal_pipeline: wgpu::RenderPipeline,
     overlay_pipeline: wgpu::RenderPipeline,
     lighting_pipeline: wgpu::RenderPipeline,
     bloom_down_pipeline: wgpu::RenderPipeline,
@@ -262,6 +289,13 @@ impl WgpuRenderBackend {
         }))
         .map_err(|_| RenderError::NoAdapter)?;
 
+        Self::init_from_adapter(adapter, config)
+    }
+
+    fn init_from_adapter(
+        adapter: wgpu::Adapter,
+        config: RenderTargetConfig,
+    ) -> Result<Self, RenderError> {
         let info = adapter.get_info();
         let adapter_info = GpuAdapterInfo {
             name: info.name,
@@ -299,27 +333,11 @@ impl WgpuRenderBackend {
         });
 
         let font_atlas = SpriteAtlas::build_font_atlas();
-        let font_tex = device.create_texture_with_data(
-            &queue,
-            &wgpu::TextureDescriptor {
-                label: Some("FontAtlas5x7"),
-                size: wgpu::Extent3d {
-                    width: font_atlas.width,
-                    height: font_atlas.height,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-                texture_binding_view_dimension: None,
-            },
-            wgpu::util::TextureDataOrder::LayerMajor,
-            &font_atlas.rgba,
-        );
-        let font_atlas_view = font_tex.create_view(&wgpu::TextureViewDescriptor::default());
+        let font_atlas_view = upload_rgba_texture(&device, &queue, "FontAtlas5x7", &font_atlas);
+        let flat_normal_view =
+            upload_1x1_texture(&device, &queue, "FlatNormalFallback", NEUTRAL_NORMAL_RGBA8);
+        let msdf_atlas_view =
+            upload_1x1_texture(&device, &queue, "MsdfFallback", [255, 255, 255, 255]);
 
         let sdf_mod = create_validated_shader(&device, "sdf_primitives.wgsl", SDF_SHADER_WGSL);
         let lighting_mod =
@@ -333,6 +351,9 @@ impl WgpuRenderBackend {
                 uniform_entry(0, wgpu::ShaderStages::VERTEX),
                 tex_entry(1, wgpu::ShaderStages::FRAGMENT),
                 samp_entry(2, wgpu::ShaderStages::FRAGMENT),
+                tex_entry(3, wgpu::ShaderStages::FRAGMENT),
+                tex_entry(4, wgpu::ShaderStages::FRAGMENT),
+                samp_entry(5, wgpu::ShaderStages::FRAGMENT),
             ],
         });
         let lighting_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -345,6 +366,7 @@ impl WgpuRenderBackend {
                 samp_entry(4, wgpu::ShaderStages::FRAGMENT),
                 storage_entry(5, wgpu::ShaderStages::FRAGMENT),
                 storage_entry(6, wgpu::ShaderStages::FRAGMENT),
+                tex_entry(7, wgpu::ShaderStages::FRAGMENT),
             ],
         });
         let bloom_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -417,6 +439,45 @@ impl WgpuRenderBackend {
             multiview_mask: None,
             cache: None,
         });
+
+        let scene_normal_pipeline =
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("scene_hdr_normal_pipeline"),
+                layout: Some(&sdf_layout),
+                vertex: wgpu::VertexState {
+                    module: &sdf_mod,
+                    entry_point: Some("vs_main"),
+                    buffers: &[Some(instance_layout.clone())],
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &sdf_mod,
+                    entry_point: Some("fs_scene_mrt_normal"),
+                    targets: &[
+                        Some(wgpu::ColorTargetState {
+                            format: wgpu::TextureFormat::Rgba16Float,
+                            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                            write_mask: wgpu::ColorWrites::ALL,
+                        }),
+                        Some(wgpu::ColorTargetState {
+                            format: wgpu::TextureFormat::Rgba16Float,
+                            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                            write_mask: wgpu::ColorWrites::ALL,
+                        }),
+                        Some(wgpu::ColorTargetState {
+                            format: wgpu::TextureFormat::Rgba8Unorm,
+                            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                            write_mask: wgpu::ColorWrites::ALL,
+                        }),
+                    ],
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                }),
+                multiview_mask: None,
+                cache: None,
+            });
 
         let overlay_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("overlay_pipeline"),
@@ -498,11 +559,16 @@ impl WgpuRenderBackend {
             sampler_linear,
             sampler_nearest,
             font_atlas_view,
+            scene_atlas_view: None,
+            flat_normal_view,
+            custom_normal_atlas_view: None,
+            msdf_atlas_view,
             sdf_bgl,
             lighting_bgl,
             bloom_bgl,
             post_bgl,
             scene_pipeline,
+            scene_normal_pipeline,
             overlay_pipeline,
             lighting_pipeline,
             bloom_down_pipeline,
@@ -513,6 +579,43 @@ impl WgpuRenderBackend {
             graph,
             stats: RenderStats::default(),
         })
+    }
+
+    /// Uploads a custom sprite albedo atlas for `TexturedQuad` draws in `scene_hdr_pass`
+    /// without disturbing the 5×7 font atlas used by `overlay_debug_pass`.
+    pub fn upload_sprite_atlas(&mut self, atlas: &SpriteAtlas) {
+        self.scene_atlas_view = Some(upload_rgba_texture(
+            &self.device,
+            &self.queue,
+            "SceneSpriteAtlas",
+            atlas,
+        ));
+    }
+
+    /// Clears the custom scene sprite atlas so `scene_hdr_pass` binds the embedded 5×7 font atlas.
+    pub fn reset_sprite_atlas(&mut self) {
+        self.scene_atlas_view = None;
+    }
+
+    /// Uploads a tangent-space normal map atlas paired with the scene sprite atlas.
+    pub fn upload_normal_atlas(&mut self, atlas: &SpriteAtlas) {
+        self.custom_normal_atlas_view = Some(upload_rgba_texture(
+            &self.device,
+            &self.queue,
+            "SceneNormalAtlas",
+            atlas,
+        ));
+    }
+
+    /// Clears the custom normal atlas, reverting to the 1×1 neutral flat normal `(0.5, 0.5, 1.0, 1.0)`.
+    pub fn clear_normal_atlas(&mut self) {
+        self.custom_normal_atlas_view = None;
+    }
+
+    /// Uploads an MSDF glyph atlas sampled with bilinear filtering for `PrimitiveKind::MsdfGlyph`.
+    pub fn upload_msdf_atlas(&mut self, atlas: &SpriteAtlas) {
+        self.msdf_atlas_view =
+            upload_rgba_texture(&self.device, &self.queue, "MsdfFontAtlas", atlas);
     }
 
     /// Updates active post-processing config and recompiles the render graph DAG.
@@ -553,8 +656,9 @@ impl WgpuRenderBackend {
         self.graph.pass_names()
     }
 
-    /// Executes the full 6-pass DAG on a prepared [`RenderScene`] and reads back RGBA8 + PNG.
-    pub fn render_scene(&mut self, scene: &RenderScene) -> Result<RenderOutput, RenderError> {
+    /// Encodes all active render-graph passes for `scene` into `self.targets.ldr_view`
+    /// without performing CPU readback (reused by both headless readback and live surface blit).
+    fn encode_scene_passes(&mut self, scene: &RenderScene) -> (wgpu::CommandEncoder, u64) {
         let w = self.targets.width;
         let h = self.targets.height;
 
@@ -562,8 +666,48 @@ impl WgpuRenderBackend {
         self.queue
             .write_buffer(&self.cam_buf, 0, bytes_of(&cam_uniform));
 
-        let sdf_bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("sdf_bg"),
+        let scene_tex_view = self
+            .scene_atlas_view
+            .as_ref()
+            .unwrap_or(&self.font_atlas_view);
+        let scene_normal_src = self
+            .custom_normal_atlas_view
+            .as_ref()
+            .unwrap_or(&self.flat_normal_view);
+
+        let scene_sdf_bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("scene_sdf_bg"),
+            layout: &self.sdf_bgl,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.cam_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(scene_tex_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler_nearest),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(scene_normal_src),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(&self.msdf_atlas_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler_linear),
+                },
+            ],
+        });
+
+        let overlay_sdf_bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("overlay_sdf_bg"),
             layout: &self.sdf_bgl,
             entries: &[
                 wgpu::BindGroupEntry {
@@ -578,6 +722,18 @@ impl WgpuRenderBackend {
                     binding: 2,
                     resource: wgpu::BindingResource::Sampler(&self.sampler_nearest),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&self.flat_normal_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(&self.msdf_atlas_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler_linear),
+                },
             ],
         });
 
@@ -587,6 +743,18 @@ impl WgpuRenderBackend {
                     .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                         label: Some("scene_instances"),
                         contents: cast_slice(&scene.scene_instances),
+                        usage: wgpu::BufferUsages::VERTEX,
+                    }),
+            )
+        } else {
+            None
+        };
+        let particle_buf = if self.postfx.enable_particles && !scene.particle_instances.is_empty() {
+            Some(
+                self.device
+                    .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some("particle_instances"),
+                        contents: cast_slice(&scene.particle_instances),
                         usage: wgpu::BufferUsages::VERTEX,
                     }),
             )
@@ -614,44 +782,66 @@ impl WgpuRenderBackend {
 
         let mut draw_calls = 0u64;
 
-        // Pass 1: scene_hdr_pass (MRT: HdrScene + EmissiveMask).
+        // Pass 1: scene_hdr_pass (MRT: HdrScene + EmissiveMask + optional Normal2D).
         {
             let bg = scene.background;
+            let hdr_att = Some(wgpu::RenderPassColorAttachment {
+                view: &self.targets.hdr_scene,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color {
+                        r: bg[0] as f64,
+                        g: bg[1] as f64,
+                        b: bg[2] as f64,
+                        a: 1.0,
+                    }),
+                    store: wgpu::StoreOp::Store,
+                },
+            });
+            let emissive_att = Some(wgpu::RenderPassColorAttachment {
+                view: &self.targets.emissive,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            });
+            let normal_att = Some(wgpu::RenderPassColorAttachment {
+                view: &self.targets.normal_2d,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(NEUTRAL_NORMAL_CLEAR),
+                    store: wgpu::StoreOp::Store,
+                },
+            });
+            let attachments_2 = [hdr_att.clone(), emissive_att.clone()];
+            let attachments_3 = [hdr_att, emissive_att, normal_att];
+            let color_attachments: &[Option<wgpu::RenderPassColorAttachment<'_>>] =
+                if self.postfx.enable_normal_maps {
+                    &attachments_3
+                } else {
+                    &attachments_2
+                };
+
             let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("scene_hdr_pass"),
-                color_attachments: &[
-                    Some(wgpu::RenderPassColorAttachment {
-                        view: &self.targets.hdr_scene,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color {
-                                r: bg[0] as f64,
-                                g: bg[1] as f64,
-                                b: bg[2] as f64,
-                                a: 1.0,
-                            }),
-                            store: wgpu::StoreOp::Store,
-                        },
-                    }),
-                    Some(wgpu::RenderPassColorAttachment {
-                        view: &self.targets.emissive,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                            store: wgpu::StoreOp::Store,
-                        },
-                    }),
-                ],
+                color_attachments,
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
             if let Some(ref buf) = scene_buf {
-                rpass.set_pipeline(&self.scene_pipeline);
-                rpass.set_bind_group(0, &sdf_bg, &[]);
+                let pipe = if self.postfx.enable_normal_maps {
+                    &self.scene_normal_pipeline
+                } else {
+                    &self.scene_pipeline
+                };
+                rpass.set_pipeline(pipe);
+                rpass.set_bind_group(0, &scene_sdf_bg, &[]);
                 rpass.set_vertex_buffer(0, buf.slice(..));
                 rpass.draw(0..6, 0..scene.scene_instances.len() as u32);
                 draw_calls += 1;
@@ -671,6 +861,15 @@ impl WgpuRenderBackend {
             } else {
                 scene.occluders.iter().map(|o| o.to_gpu()).collect()
             };
+            let normal_shading_enabled = u32::from(
+                self.postfx.enable_normal_maps && self.custom_normal_atlas_view.is_some(),
+            );
+            let normal_binding_view =
+                if self.postfx.enable_normal_maps && self.custom_normal_atlas_view.is_some() {
+                    &self.targets.normal_2d
+                } else {
+                    &self.flat_normal_view
+                };
             let l_uni = LightingUniform {
                 ambient: [
                     lcfg.ambient_color[0],
@@ -682,7 +881,7 @@ impl WgpuRenderBackend {
                     scene.lights.len() as u32,
                     scene.occluders.len() as u32,
                     lcfg.shadow_steps,
-                    0,
+                    normal_shading_enabled,
                 ],
                 params: [lcfg.shadow_softness, lcfg.gi_bounce, 0.0, 0.0],
             };
@@ -738,6 +937,10 @@ impl WgpuRenderBackend {
                     wgpu::BindGroupEntry {
                         binding: 6,
                         resource: occ_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 7,
+                        resource: wgpu::BindingResource::TextureView(normal_binding_view),
                     },
                 ],
             });
@@ -896,7 +1099,32 @@ impl WgpuRenderBackend {
         );
         draw_calls += 1;
 
-        // Pass 6: overlay_debug_pass (crisp post-tonemap semantic overlays + 5x7 glyphs).
+        // Pass 6: particle_pass (presentation-only ring buffer particles, culled when disabled).
+        if let Some(ref buf) = particle_buf {
+            let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("particle_pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &self.targets.ldr_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            rpass.set_pipeline(&self.overlay_pipeline);
+            rpass.set_bind_group(0, &overlay_sdf_bg, &[]);
+            rpass.set_vertex_buffer(0, buf.slice(..));
+            rpass.draw(0..6, 0..scene.particle_instances.len() as u32);
+            draw_calls += 1;
+        }
+
+        // Pass 7: overlay_debug_pass (crisp post-tonemap semantic overlays + 5x7 & MSDF glyphs).
         if let Some(ref buf) = overlay_buf {
             let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("overlay_debug_pass"),
@@ -915,11 +1143,20 @@ impl WgpuRenderBackend {
                 multiview_mask: None,
             });
             rpass.set_pipeline(&self.overlay_pipeline);
-            rpass.set_bind_group(0, &sdf_bg, &[]);
+            rpass.set_bind_group(0, &overlay_sdf_bg, &[]);
             rpass.set_vertex_buffer(0, buf.slice(..));
             rpass.draw(0..6, 0..scene.overlay_instances.len() as u32);
             draw_calls += 1;
         }
+
+        (encoder, draw_calls)
+    }
+
+    /// Executes the full DAG on a prepared [`RenderScene`] and reads back RGBA8 + PNG.
+    pub fn render_scene(&mut self, scene: &RenderScene) -> Result<RenderOutput, RenderError> {
+        let w = self.targets.width;
+        let h = self.targets.height;
+        let (mut encoder, draw_calls) = self.encode_scene_passes(scene);
 
         // Readback staging buffer aligned to COPY_BYTES_PER_ROW_ALIGNMENT (256 bytes).
         let unpadded_bpr = w * 4;
@@ -980,7 +1217,9 @@ impl WgpuRenderBackend {
         staging_buf.unmap();
 
         let png_bytes = encode_rgba_png(&rgba, w, h)?;
-        let primitives = (scene.scene_instances.len() + scene.overlay_instances.len()) as u64;
+        let primitives = (scene.scene_instances.len()
+            + scene.particle_instances.len()
+            + scene.overlay_instances.len()) as u64;
         let frame_stats = RenderStats {
             draw_calls,
             primitives,
@@ -1131,6 +1370,307 @@ impl RenderBackend for Tier2Backend {
             Self::Software(sw) => sw.render_draw_list(list),
         }
     }
+}
+
+/// Live `wgpu::Surface` presenter driving the canonical 7-pass DAG onto a window or
+/// browser `<canvas>` without CPU readback (ADR-0009 §2.1).
+///
+/// Zero `winit` dependency: callers construct the `wgpu::Instance` and `wgpu::Surface`
+/// externally and hand them in.
+pub struct WgpuSurfacePresenter<'window> {
+    surface: wgpu::Surface<'window>,
+    surface_config: wgpu::SurfaceConfiguration,
+    renderer: WgpuRenderBackend,
+    blit_bgl: wgpu::BindGroupLayout,
+    blit_pipeline: wgpu::RenderPipeline,
+    label: String,
+}
+
+impl<'window> WgpuSurfacePresenter<'window> {
+    /// Initializes a live presenter bound to `surface`, negotiating a supported swapchain
+    /// format and present mode.
+    pub fn new(
+        instance: &wgpu::Instance,
+        surface: wgpu::Surface<'window>,
+        config: RenderTargetConfig,
+        postfx: PostFxConfig,
+    ) -> Result<Self, RenderError> {
+        if config.width == 0 || config.height == 0 {
+            return Err(RenderError::InvalidDimensions {
+                width: config.width,
+                height: config.height,
+            });
+        }
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            compatible_surface: Some(&surface),
+            force_fallback_adapter: false,
+            apply_limit_buckets: false,
+        }))
+        .map_err(|_| RenderError::NoAdapter)?;
+
+        let caps = surface.get_capabilities(&adapter);
+        let format = caps
+            .formats
+            .iter()
+            .copied()
+            .find(|f| !f.has_srgb_suffix())
+            .or_else(|| caps.formats.first().copied())
+            .ok_or_else(|| {
+                RenderError::Surface("surface reported no supported texture formats".to_string())
+            })?;
+        let desired_present = if config.vsync {
+            wgpu::PresentMode::AutoVsync
+        } else {
+            wgpu::PresentMode::AutoNoVsync
+        };
+        let present_mode = if caps.present_modes.contains(&desired_present) {
+            desired_present
+        } else {
+            caps.present_modes
+                .first()
+                .copied()
+                .unwrap_or(wgpu::PresentMode::Fifo)
+        };
+        let alpha_mode = caps
+            .alpha_modes
+            .first()
+            .copied()
+            .unwrap_or(wgpu::CompositeAlphaMode::Opaque);
+
+        let mut renderer = WgpuRenderBackend::init_from_adapter(adapter, config)?;
+        renderer.set_postfx(postfx);
+
+        let surface_config = wgpu::SurfaceConfiguration {
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            format,
+            color_space: wgpu::SurfaceColorSpace::Auto,
+            width: config.width,
+            height: config.height,
+            present_mode,
+            desired_maximum_frame_latency: 2,
+            alpha_mode,
+            view_formats: vec![],
+        };
+        surface.configure(&renderer.device, &surface_config);
+
+        let blit_mod = create_validated_shader(
+            &renderer.device,
+            "surface_blit.wgsl",
+            SURFACE_BLIT_SHADER_WGSL,
+        );
+        let blit_bgl = renderer
+            .device
+            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("surface_blit_bgl"),
+                entries: &[
+                    tex_entry(0, wgpu::ShaderStages::FRAGMENT),
+                    samp_entry(1, wgpu::ShaderStages::FRAGMENT),
+                ],
+            });
+        let blit_pipeline = make_fullscreen_pipeline(
+            &renderer.device,
+            "surface_blit_pipeline",
+            &blit_bgl,
+            &blit_mod,
+            "fs_main",
+            format,
+        );
+
+        let label = format!("wgpu:{}", renderer.adapter_info().name);
+        Ok(Self {
+            surface,
+            surface_config,
+            renderer,
+            blit_bgl,
+            blit_pipeline,
+            label,
+        })
+    }
+
+    /// Borrows the underlying [`WgpuRenderBackend`] (e.g., to upload sprite/normal/MSDF atlases).
+    #[must_use]
+    pub const fn renderer_mut(&mut self) -> &mut WgpuRenderBackend {
+        &mut self.renderer
+    }
+}
+
+impl SurfacePresenter for WgpuSurfacePresenter<'_> {
+    fn size(&self) -> (u32, u32) {
+        (self.surface_config.width, self.surface_config.height)
+    }
+
+    fn backend_label(&self) -> &str {
+        &self.label
+    }
+
+    fn resize(&mut self, width: u32, height: u32) -> Result<(), RenderError> {
+        if width == 0 || height == 0 {
+            return Err(RenderError::InvalidDimensions { width, height });
+        }
+        self.surface_config.width = width;
+        self.surface_config.height = height;
+        self.surface
+            .configure(&self.renderer.device, &self.surface_config);
+        self.renderer.resize(width, height)
+    }
+
+    fn set_postfx(&mut self, postfx: PostFxConfig) {
+        self.renderer.set_postfx(postfx);
+    }
+
+    fn present_scene(&mut self, scene: &RenderScene) -> Result<PresentStats, RenderError> {
+        let (frame, suboptimal) = match self.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(tex) => (tex, false),
+            wgpu::CurrentSurfaceTexture::Suboptimal(tex) => (tex, true),
+            wgpu::CurrentSurfaceTexture::Outdated => {
+                self.surface
+                    .configure(&self.renderer.device, &self.surface_config);
+                match self.surface.get_current_texture() {
+                    wgpu::CurrentSurfaceTexture::Success(tex) => (tex, false),
+                    wgpu::CurrentSurfaceTexture::Suboptimal(tex) => (tex, true),
+                    other => {
+                        return Err(RenderError::Surface(format!(
+                            "surface re-acquire failed after Outdated: {other:?}"
+                        )));
+                    }
+                }
+            }
+            wgpu::CurrentSurfaceTexture::Lost => {
+                return Err(RenderError::Surface(
+                    "surface lost; caller must recreate surface".to_string(),
+                ));
+            }
+            wgpu::CurrentSurfaceTexture::Timeout => {
+                return Err(RenderError::Surface(
+                    "surface acquire timed out".to_string(),
+                ));
+            }
+            wgpu::CurrentSurfaceTexture::Occluded => {
+                return Err(RenderError::Surface("surface is occluded".to_string()));
+            }
+            wgpu::CurrentSurfaceTexture::Validation => {
+                return Err(RenderError::Surface(
+                    "surface acquire raised a validation error".to_string(),
+                ));
+            }
+        };
+
+        let (mut encoder, mut draw_calls) = self.renderer.encode_scene_passes(scene);
+        let surface_view = frame
+            .texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let blit_bg = self
+            .renderer
+            .device
+            .create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("surface_blit_bg"),
+                layout: &self.blit_bgl,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(
+                            &self.renderer.targets.ldr_view,
+                        ),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&self.renderer.sampler_nearest),
+                    },
+                ],
+            });
+        run_fullscreen_pass(
+            &mut encoder,
+            "surface_blit_pass",
+            &surface_view,
+            &self.blit_pipeline,
+            &blit_bg,
+        );
+        draw_calls += 1;
+
+        self.renderer.queue.submit(Some(encoder.finish()));
+        self.renderer.queue.present(frame);
+        if suboptimal {
+            self.surface
+                .configure(&self.renderer.device, &self.surface_config);
+        }
+
+        let primitives = (scene.scene_instances.len()
+            + scene.particle_instances.len()
+            + scene.overlay_instances.len()) as u64;
+        let frame_index = self.renderer.stats.frame_index;
+        self.renderer.stats = RenderStats {
+            draw_calls,
+            primitives,
+            frame_index: frame_index.wrapping_add(1),
+        };
+
+        Ok(PresentStats {
+            width: self.surface_config.width,
+            height: self.surface_config.height,
+            frame_index,
+            primitives,
+            draw_calls,
+        })
+    }
+}
+
+fn upload_rgba_texture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    label: &str,
+    atlas: &SpriteAtlas,
+) -> wgpu::TextureView {
+    let tex = device.create_texture_with_data(
+        queue,
+        &wgpu::TextureDescriptor {
+            label: Some(label),
+            size: wgpu::Extent3d {
+                width: atlas.width.max(1),
+                height: atlas.height.max(1),
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        },
+        wgpu::util::TextureDataOrder::LayerMajor,
+        &atlas.rgba,
+    );
+    tex.create_view(&wgpu::TextureViewDescriptor::default())
+}
+
+fn upload_1x1_texture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    label: &str,
+    rgba: [u8; 4],
+) -> wgpu::TextureView {
+    let tex = device.create_texture_with_data(
+        queue,
+        &wgpu::TextureDescriptor {
+            label: Some(label),
+            size: wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        },
+        wgpu::util::TextureDataOrder::LayerMajor,
+        &rgba,
+    );
+    tex.create_view(&wgpu::TextureViewDescriptor::default())
 }
 
 fn create_validated_shader(device: &wgpu::Device, label: &str, src: &str) -> wgpu::ShaderModule {

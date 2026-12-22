@@ -299,9 +299,12 @@ impl RenderGraphBuilder {
     }
 }
 
-/// Builds and compiles the canonical 6-pass Tier-2 render graph for `postfx`.
+/// Builds and compiles the canonical Tier-2 render graph for `postfx` (ADR-0008 / ADR-0009).
 ///
-/// Disabled lighting or bloom passes are automatically omitted via dead-pass culling.
+/// - Full pipeline (`enable_lighting + bloom + enable_particles`): **7 passes** with optional
+///   `Normal2D` (`Rgba8Unorm`) MRT G-buffer attachment on `scene_hdr_pass` when `enable_normal_maps`.
+/// - `PostFxConfig::crisp_debug()` culls lighting, bloom, normal maps, and particles down to
+///   **3 passes**: `scene_hdr_pass` -> `post_tonemap_pass` -> `overlay_debug_pass`.
 pub fn build_canonical_render_graph(
     width: u32,
     height: u32,
@@ -313,16 +316,23 @@ pub fn build_canonical_render_graph(
 
     let hdr_scene = g.create_texture("HdrScene", w, h, TextureFormatHint::Rgba16Float);
     let emissive = g.create_texture("EmissiveMask", w, h, TextureFormatHint::Rgba16Float);
-    g.add_pass("scene_hdr_pass", vec![], vec![hdr_scene, emissive], false);
+    let mut scene_writes = vec![hdr_scene, emissive];
+    let normal_2d = if postfx.enable_normal_maps {
+        let n = g.create_texture("Normal2D", w, h, TextureFormatHint::Rgba8Unorm);
+        scene_writes.push(n);
+        Some(n)
+    } else {
+        None
+    };
+    g.add_pass("scene_hdr_pass", vec![], scene_writes, false);
 
     let lit_input = if postfx.enable_lighting {
         let hdr_lit = g.create_texture("HdrLit", w, h, TextureFormatHint::Rgba16Float);
-        g.add_pass(
-            "lighting_2d_pass",
-            vec![hdr_scene, emissive],
-            vec![hdr_lit],
-            false,
-        );
+        let mut light_reads = vec![hdr_scene, emissive];
+        if let Some(n) = normal_2d {
+            light_reads.push(n);
+        }
+        g.add_pass("lighting_2d_pass", light_reads, vec![hdr_lit], false);
         hdr_lit
     } else {
         hdr_scene
@@ -372,8 +382,21 @@ pub fn build_canonical_render_graph(
     let ldr = g.create_texture("LdrDisplay", w, h, TextureFormatHint::Rgba8Unorm);
     g.add_pass("post_tonemap_pass", tonemap_reads, vec![ldr], false);
 
+    let overlay_input = if postfx.enable_particles {
+        let ldr_particles = g.create_texture("LdrParticles", w, h, TextureFormatHint::Rgba8Unorm);
+        g.add_pass("particle_pass", vec![ldr], vec![ldr_particles], false);
+        ldr_particles
+    } else {
+        ldr
+    };
+
     let final_out = g.create_texture("FinalOverlay", w, h, TextureFormatHint::Rgba8Unorm);
-    g.add_pass("overlay_debug_pass", vec![ldr], vec![final_out], true);
+    g.add_pass(
+        "overlay_debug_pass",
+        vec![overlay_input],
+        vec![final_out],
+        true,
+    );
     g.set_output(final_out);
     g.compile()
 }

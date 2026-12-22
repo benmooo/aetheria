@@ -14,6 +14,8 @@ aetheria-ecs = { workspace = true }
 aetheria-math = { workspace = true }
 aetheria-perception = { workspace = true }
 aetheria-sim = { workspace = true }
+aetheria-spec = { workspace = true }
+blake3 = { workspace = true }
 bytemuck = { workspace = true, optional = true }
 png = { workspace = true }
 pollster = { workspace = true, optional = true }

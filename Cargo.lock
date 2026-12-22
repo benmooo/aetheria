@@ -149,6 +149,7 @@ dependencies = [
  "aetheria-math",
  "aetheria-perception",
  "aetheria-sim",
+ "aetheria-spec",
  "blake3",
  "bytemuck",
  "png",

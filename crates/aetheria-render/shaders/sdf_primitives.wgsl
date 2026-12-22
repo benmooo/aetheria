@@ -1,5 +1,6 @@
-// Unified instanced Uber-SDF shader (MRT: HDR color + EmissiveMask).
-// Supports 7 analytical primitives with `fwidth` anti-aliasing and 5x7 glyph atlas sampling.
+// Unified instanced Uber-SDF shader (MRT: HDR color + EmissiveMask + optional Normal2D).
+// Supports 8 analytical/atlas primitives with uniform-control-flow `fwidth` AA,
+// 5x7 bitmap glyph atlas sampling, and median-of-3 MSDF reconstruction.
 
 struct CameraUniform {
     bounds: vec4<f32>,          // (min_x, min_y, max_x, max_y)
@@ -10,6 +11,9 @@ struct CameraUniform {
 @group(0) @binding(0) var<uniform> u_cam: CameraUniform;
 @group(0) @binding(1) var u_atlas_tex: texture_2d<f32>;
 @group(0) @binding(2) var u_atlas_samp: sampler;
+@group(0) @binding(3) var u_normal_tex: texture_2d<f32>;
+@group(0) @binding(4) var u_msdf_tex: texture_2d<f32>;
+@group(0) @binding(5) var u_msdf_samp: sampler;
 
 struct InstanceIn {
     @location(0) center_half: vec4<f32>,
@@ -37,6 +41,12 @@ struct VertexOut {
 struct FragMrtOut {
     @location(0) color: vec4<f32>,
     @location(1) emissive: vec4<f32>,
+};
+
+struct FragMrtNormalOut {
+    @location(0) color: vec4<f32>,
+    @location(1) emissive: vec4<f32>,
+    @location(2) normal: vec4<f32>,
 };
 
 @vertex
@@ -89,14 +99,21 @@ fn sd_segment(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
     return length(pa - ba * h);
 }
 
+fn median3(r: f32, g: f32, b: f32) -> f32 {
+    return max(min(r, g), min(max(r, g), b));
+}
+
 fn eval_coverage(v_in: VertexOut) -> f32 {
     let stroke_w = max(v_in.params.x, 0.5);
     let radius = v_in.params.y;
     let is_stroked = v_in.params.z > 0.5;
     let texel = textureSampleLevel(u_atlas_tex, u_atlas_samp, v_in.uv, 0.0);
+    let msdf_texel = textureSampleLevel(u_msdf_tex, u_msdf_samp, v_in.uv, 0.0);
+    // Compute derivatives unconditionally in uniform control flow for Naga/WGSL validity.
     let aa_x = abs(dpdx(v_in.world_pos.x)) + abs(dpdy(v_in.world_pos.x));
     let aa_y = abs(dpdx(v_in.world_pos.y)) + abs(dpdy(v_in.world_pos.y));
     let aa = max(max(aa_x, aa_y) * 0.75, 0.35);
+    let uv_deriv = max(fwidth(v_in.uv), vec2<f32>(1e-5, 1e-5));
 
     if (v_in.kind == 0u || v_in.kind == 1u) {
         let r = select(0.0, radius, v_in.kind == 1u);
@@ -144,6 +161,18 @@ fn eval_coverage(v_in: VertexOut) -> f32 {
         return texel.a;
     }
 
+    if (v_in.kind == 7u) {
+        // Multi-channel SDF median-of-3 reconstruction with screenPxRange anti-aliasing.
+        let sd = median3(msdf_texel.r, msdf_texel.g, msdf_texel.b);
+        let px_range = max(v_in.params.w, 1.0);
+        let tex_size = max(vec2<f32>(textureDimensions(u_msdf_tex, 0)), vec2<f32>(1.0, 1.0));
+        let unit_range = vec2<f32>(px_range, px_range) / tex_size;
+        let screen_tex_size = vec2<f32>(1.0, 1.0) / uv_deriv;
+        let screen_px_range = max(0.5 * dot(unit_range, screen_tex_size), 1.0);
+        let screen_px_dist = screen_px_range * (sd - 0.5);
+        return clamp(screen_px_dist + 0.5, 0.0, 1.0);
+    }
+
     return 0.0;
 }
 
@@ -162,6 +191,28 @@ fn fs_scene_mrt(v_in: VertexOut) -> FragMrtOut {
     var out: FragMrtOut;
     out.color = vec4<f32>(rgb, alpha);
     out.emissive = vec4<f32>(v_in.emissive.rgb * v_in.emissive.a * alpha, alpha);
+    return out;
+}
+
+@fragment
+fn fs_scene_mrt_normal(v_in: VertexOut) -> FragMrtNormalOut {
+    let cov = eval_coverage(v_in);
+    let alpha = cov * v_in.color.a;
+    if (alpha <= 0.002) {
+        discard;
+    }
+    let texel = textureSampleLevel(u_atlas_tex, u_atlas_samp, v_in.uv, 0.0);
+    let norm_texel = textureSampleLevel(u_normal_tex, u_atlas_samp, v_in.uv, 0.0);
+    var rgb = v_in.color.rgb;
+    var normal_enc = vec3<f32>(0.5019608, 0.5019608, 1.0);
+    if (v_in.kind == 5u) {
+        rgb = texel.rgb * v_in.color.rgb;
+        normal_enc = norm_texel.rgb;
+    }
+    var out: FragMrtNormalOut;
+    out.color = vec4<f32>(rgb, alpha);
+    out.emissive = vec4<f32>(v_in.emissive.rgb * v_in.emissive.a * alpha, alpha);
+    out.normal = vec4<f32>(normal_enc, alpha);
     return out;
 }
 

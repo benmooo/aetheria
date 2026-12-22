@@ -1,23 +1,32 @@
-//! Tier-2 `wgpu` 2D rendering engine (6-pass Render Graph DAG, instanced Uber-SDF,
-//! analytical 2D SDF soft shadows, Dual-Kawase bloom, AgX tonemapping, GPU 5×7
-//! bitmap font atlas), snapshot interpolation, downstream `PresentationCue`
-//! consumer, and zero-GPU `SoftwareDrawListBackend`.
+//! Tier-2 `wgpu` 2D rendering engine (7-pass Render Graph DAG with optional `Normal2D`
+//! MRT G-buffer, instanced Uber-SDF + MSDF glyphs, analytical 2D SDF soft shadows,
+//! Dual-Kawase bloom, AgX tonemapping, GPU 5×7 bitmap font atlas, external PNG atlas
+//! loader, presentation-only particle ring buffer, and `SurfacePresenter`/`FrameClock`),
+//! snapshot interpolation, downstream `PresentationCue` consumer, and zero-GPU
+//! `SoftwareDrawListBackend`.
 //!
 //! Strictly read-only over immutable [`aetheria_perception::DrawList`] IR — zero
-//! simulation write-back paths exist in this crate (ADR-0005 §6, ADR-0008).
+//! simulation write-back paths exist in this crate (ADR-0005 §6, ADR-0008, ADR-0009).
 
+mod atlas;
 mod backend;
 mod batch;
 mod camera;
 mod graph;
 mod interpolate;
+mod particles;
 mod postfx;
 mod presentation;
+mod presenter;
 mod scene;
 mod types;
 #[cfg(feature = "wgpu-backend")]
 mod wgpu_backend;
 
+pub use atlas::{
+    LoadedTexture, SpriteFrameEval, decode_png_to_rgba, eval_clip_uv_at_tick, eval_sprite_frame_uv,
+    load_atlas_from_manifest, load_png_atlas_verified, slice_sprite_sheet_atlas,
+};
 pub use backend::{RenderBackend, SoftwareDrawListBackend};
 pub use batch::{GpuPrimitiveInstance, PrimitiveKind, rgba8_to_f32};
 pub use camera::{Camera2D, GpuCameraUniform, ProjectionMode};
@@ -26,8 +35,12 @@ pub use graph::{
     TransientTextureSpec, build_canonical_render_graph,
 };
 pub use interpolate::interpolate_draw_lists;
+pub use particles::{DEFAULT_PARTICLE_CAPACITY, Particle, ParticleRingBuffer};
 pub use postfx::{BloomConfig, PostFxConfig, TonemapOperator};
 pub use presentation::{ActiveParticle, CueEvent, PresentationState};
+pub use presenter::{
+    DEFAULT_MAX_CATCHUP_TICKS, DEFAULT_TICK_HZ, FrameClock, PresentStats, SurfacePresenter,
+};
 pub use scene::{
     AtlasRegion, FONT_ATLAS_HEIGHT, FONT_ATLAS_WIDTH, GpuLight2D, GpuOccluder2D, LightingConfig,
     RenderScene, SceneLight2D, ShadowOccluder2D, SpriteAtlas,
@@ -37,7 +50,7 @@ pub use types::{
     SoftwareRasterizerHint, WgpuConfig,
 };
 #[cfg(feature = "wgpu-backend")]
-pub use wgpu_backend::{GpuAdapterInfo, Tier2Backend, WgpuRenderBackend};
+pub use wgpu_backend::{GpuAdapterInfo, Tier2Backend, WgpuRenderBackend, WgpuSurfacePresenter};
 
 /// Returns this crate's canonical workspace name.
 pub const fn crate_name() -> &'static str {

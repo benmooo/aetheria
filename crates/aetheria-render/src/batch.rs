@@ -20,6 +20,8 @@ pub enum PrimitiveKind {
     TexturedQuad = 5,
     /// Crisp 5×7 bitmap font glyph mask sampling the deterministic font atlas.
     GlyphMask = 6,
+    /// Multi-channel signed distance field (MSDF) glyph reconstructed via median-of-3.
+    MsdfGlyph = 7,
 }
 
 /// 16-byte aligned GPU instance record for instanced Uber-SDF rendering (**112 bytes**).
@@ -46,6 +48,29 @@ pub struct GpuPrimitiveInstance {
 impl GpuPrimitiveInstance {
     /// Exact byte size guaranteed to be a multiple of 16 bytes.
     pub const BYTE_SIZE: usize = 112;
+
+    /// Builds an MSDF vector glyph instance sampling the bound MSDF atlas with `px_range`.
+    #[must_use]
+    pub fn msdf_glyph(
+        center: [f32; 2],
+        half_size: [f32; 2],
+        uv_rect: [f32; 4],
+        color: [f32; 4],
+        px_range: f32,
+        layer_id: u32,
+    ) -> Self {
+        let hw = half_size[0].max(0.25);
+        let hh = half_size[1].max(0.25);
+        Self {
+            center_half: [center[0], center[1], hw, hh],
+            geom: [center[0] - hw, center[1] - hh, 0.0, 0.0],
+            color,
+            emissive: [0.0; 4],
+            uv_rect,
+            params: [0.0, 0.0, 0.0, px_range.max(1.0)],
+            meta: [PrimitiveKind::MsdfGlyph as u32, layer_id, 0, 0],
+        }
+    }
 }
 
 /// Converts straight-alpha [`Rgba8`] to linear-ish `[f32; 4]` in `[0.0, 1.0]`.

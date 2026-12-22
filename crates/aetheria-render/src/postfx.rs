@@ -89,6 +89,12 @@ pub struct PostFxConfig {
     pub film_grain: f32,
     /// Enables analytical 2D SDF soft-shadow lighting pass.
     pub enable_lighting: bool,
+    /// Enables optional `Normal2D` (`Rgba8Unorm`) MRT G-buffer attachment and normal-mapped shading.
+    #[serde(default)]
+    pub enable_normal_maps: bool,
+    /// Enables presentation-only `particle_pass` between tonemapping and debug overlays.
+    #[serde(default)]
+    pub enable_particles: bool,
 }
 
 impl Default for PostFxConfig {
@@ -116,6 +122,8 @@ impl PostFxConfig {
             scanline_intensity: 0.0,
             film_grain: 0.0,
             enable_lighting: false,
+            enable_normal_maps: false,
+            enable_particles: false,
         }
     }
 
@@ -137,6 +145,8 @@ impl PostFxConfig {
             scanline_intensity: 0.0,
             film_grain: 0.012,
             enable_lighting: true,
+            enable_normal_maps: true,
+            enable_particles: true,
         }
     }
 
@@ -158,6 +168,8 @@ impl PostFxConfig {
             scanline_intensity: 0.04,
             film_grain: 0.02,
             enable_lighting: true,
+            enable_normal_maps: true,
+            enable_particles: true,
         }
     }
 
