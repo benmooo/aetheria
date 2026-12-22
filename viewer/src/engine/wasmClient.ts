@@ -1,6 +1,11 @@
 /** Zero-dependency typed TypeScript wrapper around `aetheria_wasm.wasm`. */
 
 import type {
+  ScriptCapabilitiesReport,
+  ScriptIntentValidateInput,
+  ScriptIntentValidateReport,
+} from './scriptBridge';
+import type {
   AudioInspectReport,
   HudOverlayPayload,
   UiScreenValidationInput,
@@ -58,6 +63,8 @@ interface AetheriaWasmExports {
     hudPtr: number,
     hudLen: number,
   ): number;
+  aetheria_script_capabilities_json?(): number;
+  aetheria_script_validate_intent_json?(jsonPtr: number, jsonLen: number): number;
 }
 
 const encoder = new TextEncoder();
@@ -349,5 +356,24 @@ export class AetheriaWasmClient {
     }
     const ptr = this.exports.aetheria_rgba_ptr();
     return new Uint8Array(this.exports.memory.buffer, ptr, len).slice();
+  }
+
+  getScriptCapabilities(): ScriptCapabilitiesReport {
+    const fn = this.exports.aetheria_script_capabilities_json;
+    if (!fn) {
+      throw new Error('WASM binary does not export aetheria_script_capabilities_json');
+    }
+    const len = fn();
+    return this.readResultJson<ScriptCapabilitiesReport>(len, 'script_capabilities_json');
+  }
+
+  validateScriptIntentJson(input: ScriptIntentValidateInput): ScriptIntentValidateReport {
+    const fn = this.exports.aetheria_script_validate_intent_json;
+    if (!fn) {
+      throw new Error('WASM binary does not export aetheria_script_validate_intent_json');
+    }
+    const payload = JSON.stringify(input);
+    const len = this.withUtf8(payload, (ptr, byteLen) => fn(ptr, byteLen));
+    return this.readResultJson<ScriptIntentValidateReport>(len, 'script_validate_intent_json');
   }
 }
