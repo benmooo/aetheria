@@ -1,0 +1,110 @@
+[palette]
+max_colors = 16
+allowed_hex = [
+    "#0B132B",
+    "#1C2541",
+    "#3A506B",
+    "#5BC0BE",
+    "#6FFFE9",
+    "#0F172A",
+    "#1E293B",
+    "#475569",
+    "#94A3B8",
+    "#E2E8F0",
+    "#F8FAFC",
+    "#38BDF8",
+    "#0EA5E9",
+    "#FACC15",
+    "#F97316",
+    "#EF4444",
+]
+
+[[asset]]
+id = "sprite_runner"
+path = "assets/sprites/runner.png"
+kind = "spritesheet"
+blake3 = "1000000000000000000000000000000000000000000000000000000000000001"
+width_px = 128
+height_px = 32
+frame_count = 16
+bytes = 0
+
+[[asset]]
+id = "audio_jump"
+path = "assets/audio/jump.wav"
+kind = "audio"
+blake3 = "0000000000000000000000000000000000000000000000000000000000000001"
+width_px = 0
+height_px = 0
+frame_count = 1
+bytes = 0
+
+[[asset]]
+id = "audio_land"
+path = "assets/audio/land.wav"
+kind = "audio"
+blake3 = "0000000000000000000000000000000000000000000000000000000000000002"
+width_px = 0
+height_px = 0
+frame_count = 1
+bytes = 0
+
+[[asset]]
+id = "audio_wall_jump"
+path = "assets/audio/wall_jump.wav"
+kind = "audio"
+blake3 = "0000000000000000000000000000000000000000000000000000000000000003"
+width_px = 0
+height_px = 0
+frame_count = 1
+bytes = 0
+
+[[asset]]
+id = "audio_dash"
+path = "assets/audio/dash.wav"
+kind = "audio"
+blake3 = "0000000000000000000000000000000000000000000000000000000000000004"
+width_px = 0
+height_px = 0
+frame_count = 1
+bytes = 0
+
+[[asset]]
+id = "audio_shard_pickup"
+path = "assets/audio/shard_pickup.wav"
+kind = "audio"
+blake3 = "0000000000000000000000000000000000000000000000000000000000000005"
+width_px = 0
+height_px = 0
+frame_count = 1
+bytes = 0
+
+[[asset]]
+id = "audio_checkpoint"
+path = "assets/audio/checkpoint.wav"
+kind = "audio"
+blake3 = "0000000000000000000000000000000000000000000000000000000000000006"
+width_px = 0
+height_px = 0
+frame_count = 1
+bytes = 0
+
+[[asset]]
+id = "audio_goal"
+path = "assets/audio/goal.wav"
+kind = "audio"
+blake3 = "0000000000000000000000000000000000000000000000000000000000000007"
+width_px = 0
+height_px = 0
+frame_count = 1
+bytes = 0
+
+[[asset]]
+id = "audio_bgm_skybound"
+path = "assets/audio/skybound_theme.wav"
+kind = "audio"
+blake3 = "0000000000000000000000000000000000000000000000000000000000000008"
+width_px = 0
+height_px = 0
+frame_count = 1
+bytes = 0

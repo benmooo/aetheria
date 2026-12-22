@@ -1,0 +1,32 @@
+[sprite]
+id = "runner"
+texture = "sprite_runner"
+cell_w = 16
+cell_h = 16
+pivot_x = 8.0
+pivot_y = 16.0
+
+[clips.idle]
+frames = [0, 1]
+fps = 4.0
+looping = true
+
+[clips.run]
+frames = [2, 3, 4, 5]
+fps = 12.0
+looping = true
+
+[clips.jump]
+frames = [6, 7]
+fps = 8.0
+looping = false
+
+[clips.fall]
+frames = [8, 9]
+fps = 8.0
+looping = true
+
+[clips.wall_slide]
+frames = [10, 11]
+fps = 6.0
+looping = true

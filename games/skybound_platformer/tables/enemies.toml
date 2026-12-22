@@ -1,0 +1,19 @@
+[enemy.sky_drone]
+prefab = "sky_drone"
+hp_bp = 1800
+move_speed = 56.0
+aggro_radius = 160.0
+telegraph_ticks = 16
+attack_cooldown_ticks = 60
+damage_bp = 1000
+loot_table = "drone_drop"
+
+[enemy.spike_sentry]
+prefab = "spike_sentry"
+hp_bp = 2400
+move_speed = 0.0
+aggro_radius = 112.0
+telegraph_ticks = 20
+attack_cooldown_ticks = 72
+damage_bp = 1500
+loot_table = "secret_cache"

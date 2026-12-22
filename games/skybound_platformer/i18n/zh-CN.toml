@@ -1,0 +1,15 @@
+[hud]
+hp = "生命"
+shards = "碎片"
+stage = "云端跃迁"
+pause_hint = "ESC 暂停"
+
+[menu]
+resume = "继续"
+restart = "重开"
+quit = "退出"
+
+[controls]
+jump = "跳跃"
+dash = "冲刺"
+interact = "交互"

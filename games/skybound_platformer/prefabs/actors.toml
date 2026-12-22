@@ -1,0 +1,158 @@
+[prefab.actor_base]
+components."core.tags" = ["actor"]
+
+[prefab.actor_base.components."combat.health"]
+hp_bp = 10000
+max_hp_bp = 10000
+invuln_ticks = 0
+
+[prefab.player]
+extends = "actor_base"
+
+[prefab.player.components."core.tags"]
+value = ["actor", "player", "runner"]
+
+[prefab.player.components."core.collider2d"]
+shape = "cuboid"
+radius = 0.0
+half_width = 5.0
+half_height = 7.0
+layer = "player"
+mask = ["world", "platform", "enemy", "pickup", "checkpoint", "hazard", "goal", "door"]
+is_sensor = false
+
+[prefab.player.components."combat.stamina"]
+stamina_bp = 10000
+max_stamina_bp = 10000
+regen_per_tick_bp = 160
+
+[prefab.player.components."combat.weapon_loadout"]
+weapon_id = "wind_pulse"
+burst_remaining = 0
+
+[prefab.shard_pickup]
+components."core.tags" = ["pickup", "shard"]
+
+[prefab.shard_pickup.components."core.collider2d"]
+shape = "circle"
+radius = 5.0
+half_width = 0.0
+half_height = 0.0
+layer = "pickup"
+mask = ["player"]
+is_sensor = true
+
+[prefab.key_azure]
+components."core.tags" = ["pickup", "key"]
+
+[prefab.key_azure.components."core.collider2d"]
+shape = "circle"
+radius = 5.0
+half_width = 0.0
+half_height = 0.0
+layer = "pickup"
+mask = ["player"]
+is_sensor = true
+
+[prefab.key_azure.components."world.key_item"]
+key_id = "key_azure"
+
+[prefab.moving_platform]
+components."core.tags" = ["platform", "moving"]
+
+[prefab.moving_platform.components."core.collider2d"]
+shape = "cuboid"
+radius = 0.0
+half_width = 16.0
+half_height = 4.0
+layer = "platform"
+mask = ["player", "enemy"]
+is_sensor = false
+
+[prefab.checkpoint_flag]
+components."core.tags" = ["checkpoint", "trigger"]
+
+[prefab.checkpoint_flag.components."core.collider2d"]
+shape = "cuboid"
+radius = 0.0
+half_width = 6.0
+half_height = 10.0
+layer = "checkpoint"
+mask = ["player"]
+is_sensor = true
+
+[prefab.spike_hazard]
+components."core.tags" = ["hazard", "spike"]
+
+[prefab.spike_hazard.components."core.collider2d"]
+shape = "cuboid"
+radius = 0.0
+half_width = 6.0
+half_height = 4.0
+layer = "hazard"
+mask = ["player"]
+is_sensor = true
+
+[prefab.goal_gate]
+components."core.tags" = ["goal", "door", "exit"]
+
+[prefab.goal_gate.components."core.collider2d"]
+shape = "cuboid"
+radius = 0.0
+half_width = 8.0
+half_height = 12.0
+layer = "goal"
+mask = ["player"]
+is_sensor = true
+
+[prefab.sky_drone]
+extends = "actor_base"
+
+[prefab.sky_drone.components."core.tags"]
+value = ["actor", "enemy", "drone"]
+
+[prefab.sky_drone.components."combat.health"]
+hp_bp = 1800
+max_hp_bp = 1800
+invuln_ticks = 0
+
+[prefab.sky_drone.components."core.collider2d"]
+shape = "circle"
+radius = 6.0
+half_width = 0.0
+half_height = 0.0
+layer = "enemy"
+mask = ["world", "platform", "player", "projectile_player"]
+is_sensor = false
+
+[prefab.spike_sentry]
+extends = "actor_base"
+
+[prefab.spike_sentry.components."core.tags"]
+value = ["actor", "enemy", "sentry"]
+
+[prefab.spike_sentry.components."combat.health"]
+hp_bp = 2400
+max_hp_bp = 2400
+invuln_ticks = 0
+
+[prefab.spike_sentry.components."core.collider2d"]
+shape = "cuboid"
+radius = 0.0
+half_width = 6.0
+half_height = 6.0
+layer = "enemy"
+mask = ["world", "player", "projectile_player"]
+is_sensor = false
+
+[prefab.wind_gust]
+components."core.tags" = ["projectile", "projectile_player"]
+
+[prefab.wind_gust.components."core.collider2d"]
+shape = "circle"
+radius = 4.0
+half_width = 0.0
+half_height = 0.0
+layer = "projectile_player"
+mask = ["world", "enemy"]
+is_sensor = true
