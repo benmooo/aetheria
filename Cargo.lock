@@ -77,6 +77,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "aetheria-gameplay"
+version = "0.1.0"
+dependencies = [
+ "aetheria-ecs",
+ "aetheria-math",
+ "aetheria-physics",
+ "aetheria-script",
+ "aetheria-sim",
+ "aetheria-spec",
+ "libm",
+ "postcard",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "aetheria-math"
 version = "0.1.0"
 dependencies = [

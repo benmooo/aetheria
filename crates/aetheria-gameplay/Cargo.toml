@@ -1,0 +1,25 @@
+[package]
+name = "aetheria-gameplay"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+aetheria-ecs.workspace = true
+aetheria-math.workspace = true
+aetheria-physics.workspace = true
+aetheria-sim.workspace = true
+aetheria-spec.workspace = true
+libm.workspace = true
+postcard.workspace = true
+schemars.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+aetheria-script.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
