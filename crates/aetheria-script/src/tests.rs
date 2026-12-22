@@ -81,6 +81,7 @@ fn meta_with_caps(
         module_id: id.to_string(),
         blake3_hash: StateHash::from_bytes([hash_byte; 32]),
         fuel_per_tick: fuel,
+        script_priority: 0,
         capabilities: caps.iter().copied().collect(),
     }
 }
@@ -88,9 +89,14 @@ fn meta_with_caps(
 fn all_caps() -> Vec<ScriptCapability> {
     vec![
         ScriptCapability::ReadWorld,
+        ScriptCapability::MutateWorld,
         ScriptCapability::ApplyImpulse,
         ScriptCapability::SpawnPrefab,
+        ScriptCapability::Despawn,
+        ScriptCapability::LevelFlow,
         ScriptCapability::EmitEvent,
+        ScriptCapability::EmitCue,
+        ScriptCapability::EmitUiSignal,
         ScriptCapability::Rng,
     ]
 }
@@ -711,4 +717,443 @@ fn postcard_round_trips_all_ir_and_intent_types() {
         postcard::from_bytes::<ScriptIntent>(&enc_intent).unwrap(),
         intent
     );
+}
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct TestStatsComponent {
+    hp_bp: i64,
+    speed: f32,
+}
+
+impl aetheria_ecs::Component for TestStatsComponent {
+    const NAME: &'static str = "combat.stats";
+}
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ReadOnlyTagComponent {
+    kind: String,
+}
+
+impl aetheria_ecs::Component for ReadOnlyTagComponent {
+    const NAME: &'static str = "core.readonly_tag";
+}
+
+fn sample_v02_world() -> OwnedScriptWorld {
+    let mut schemas = aetheria_ecs::SchemaRegistry::new();
+    schemas.register::<TestStatsComponent>();
+    schemas.register::<ReadOnlyTagComponent>();
+
+    let mut world = OwnedScriptWorld {
+        rng_seed: 0x1234_ABCD_EF01_2345,
+        ..OwnedScriptWorld::default()
+    };
+    world.register_component_meta(schemas.get_by_name("combat.stats").unwrap(), false);
+    world.register_component_meta(schemas.get_by_name("core.readonly_tag").unwrap(), true);
+
+    world
+        .positions
+        .insert(EntityId::new(1, 1), Vec2::new(10.0, 20.0));
+    world
+        .positions
+        .insert(EntityId::new(5, 1), Vec2::new(15.0, 25.0));
+    world
+        .positions
+        .insert(EntityId::new(9, 1), Vec2::new(100.0, 100.0));
+    world.hp_bp.insert(EntityId::new(1, 1), 8_000);
+    world
+        .tags
+        .entry(EntityId::new(1, 1))
+        .or_default()
+        .insert("enemy".to_string());
+    world
+        .tags
+        .entry(EntityId::new(5, 1))
+        .or_default()
+        .insert("enemy".to_string());
+    world
+        .tags
+        .entry(EntityId::new(9, 1))
+        .or_default()
+        .insert("boss".to_string());
+    world.inputs.insert(
+        0,
+        ScriptInputState {
+            player_id: 0,
+            move_x: 1,
+            move_y: -1,
+            aim_x: 120,
+            aim_y: -45,
+            action_bits: 0b101,
+        },
+    );
+    world.set_component_json(
+        EntityId::new(1, 1),
+        "combat.stats",
+        r#"{"hp_bp":8000,"speed":4.0}"#,
+    );
+    world.set_component_json(
+        EntityId::new(1, 1),
+        "core.readonly_tag",
+        r#"{"kind":"elite"}"#,
+    );
+    world
+}
+
+#[test]
+fn wit_v02_capability_parse_and_aliases() {
+    let expected = [
+        ("read_world", ScriptCapability::ReadWorld),
+        ("mutate_world", ScriptCapability::MutateWorld),
+        ("apply_impulse", ScriptCapability::ApplyImpulse),
+        ("spawn_prefab", ScriptCapability::SpawnPrefab),
+        ("spawn", ScriptCapability::SpawnPrefab),
+        ("despawn", ScriptCapability::Despawn),
+        ("level_flow", ScriptCapability::LevelFlow),
+        ("emit_event", ScriptCapability::EmitEvent),
+        ("emit_cue", ScriptCapability::EmitCue),
+        ("cues", ScriptCapability::EmitCue),
+        ("emit_ui_signal", ScriptCapability::EmitUiSignal),
+        ("ui_signals", ScriptCapability::EmitUiSignal),
+        ("rng", ScriptCapability::Rng),
+    ];
+    for (name, cap) in expected {
+        assert_eq!(ScriptCapability::parse(name), Some(cap), "name={name}");
+    }
+    assert_eq!(ScriptCapability::SpawnPrefab.as_str(), "spawn_prefab");
+    assert_eq!(ScriptCapability::EmitCue.as_str(), "emit_cue");
+    assert_eq!(ScriptCapability::EmitUiSignal.as_str(), "emit_ui_signal");
+    assert_eq!(ScriptCapability::MutateWorld.as_str(), "mutate_world");
+    assert_eq!(ScriptCapability::Despawn.as_str(), "despawn");
+    assert_eq!(ScriptCapability::LevelFlow.as_str(), "level_flow");
+}
+
+#[test]
+fn wit_v02_contract_file_declares_required_symbols() {
+    let wit = include_str!("../wit/aetheria-sim-v02.wit");
+    for required in [
+        "package aetheria:sim@0.2.0;",
+        "get-input",
+        "get-component-json",
+        "query-radius",
+        "query-aabb",
+        "query-tag",
+        "spawn-prefab",
+        "despawn",
+        "patch-component-json",
+        "apply-impulse",
+        "request-level-transition",
+        "emit-event",
+        "emit-cue",
+        "emit-ui-signal",
+        "rng-next-u32",
+        "on-load",
+        "on-tick",
+    ] {
+        assert!(
+            wit.contains(required),
+            "missing `{required}` in aetheria-sim-v02.wit"
+        );
+    }
+    let wit_v01 = include_str!("../wit/aetheria-sim.wit");
+    assert!(wit_v01.contains("package aetheria:sim@0.1.0;"));
+}
+
+#[test]
+fn host_api_v02_queries_and_guardrails() {
+    let meta = meta_with_caps("v02_guard", 9, 10_000, &all_caps());
+    let limits = ScriptLimits::default();
+    let mut world = sample_v02_world();
+    let mut guard = HostGuard::new(&meta, &limits, &mut world, Tick::new(2));
+
+    let inp = guard.get_input(0).unwrap().unwrap();
+    assert_eq!(inp.move_x, 1);
+    assert_eq!(inp.action_bits, 0b101);
+    assert!(guard.get_input(7).unwrap().is_none());
+
+    assert_eq!(
+        guard
+            .get_component_json(EntityId::new(1, 1), "combat.stats")
+            .unwrap()
+            .as_deref(),
+        Some(r#"{"hp_bp":8000,"speed":4.0}"#)
+    );
+
+    let aabb_hits = guard
+        .query_aabb(ScriptAabb::new(0.0, 0.0, 20.0, 30.0), "enemy", 999)
+        .unwrap();
+    assert_eq!(aabb_hits, vec![EntityId::new(1, 1), EntityId::new(5, 1)]);
+
+    let tag_hits = guard.query_tag("enemy", 1).unwrap();
+    assert_eq!(tag_hits, vec![EntityId::new(1, 1)]);
+
+    // Inverted AABB rejected.
+    assert_eq!(
+        guard
+            .query_aabb(ScriptAabb::new(10.0, 0.0, 5.0, 10.0), "", 10)
+            .unwrap_err()
+            .code(),
+        "ERR_INVALID_SCRIPT"
+    );
+
+    // Non-finite AABB rejected with `script_invalid_float`.
+    assert_eq!(
+        guard
+            .query_aabb(ScriptAabb::new(f32::NAN, 0.0, 5.0, 10.0), "", 10)
+            .unwrap_err()
+            .code(),
+        "script_invalid_float"
+    );
+
+    // Valid schema-checked patch with unsorted keys and `-0.0`.
+    guard
+        .patch_component_json(
+            EntityId::new(1, 1),
+            "combat.stats",
+            r#"{"speed":-0.0,"hp_bp":7500}"#,
+        )
+        .unwrap();
+    // Unknown field rejected.
+    assert_eq!(
+        guard
+            .patch_component_json(EntityId::new(1, 1), "combat.stats", r#"{"bogus":1}"#)
+            .unwrap_err()
+            .code(),
+        "ERR_INVALID_SCRIPT"
+    );
+    // Unregistered component rejected.
+    assert_eq!(
+        guard
+            .patch_component_json(EntityId::new(1, 1), "unknown.comp", r#"{}"#)
+            .unwrap_err()
+            .code(),
+        "ERR_INVALID_SCRIPT"
+    );
+    // Read-only component rejected.
+    assert_eq!(
+        guard
+            .patch_component_json(
+                EntityId::new(1, 1),
+                "core.readonly_tag",
+                r#"{"kind":"boss"}"#
+            )
+            .unwrap_err()
+            .code(),
+        "ERR_INVALID_SCRIPT"
+    );
+    // Oversized JSON payload (> 4 KiB) rejected.
+    let big = format!(r#"{{"kind":"{}"}}"#, "x".repeat(4_200));
+    assert_eq!(
+        guard
+            .patch_component_json(EntityId::new(1, 1), "combat.stats", &big)
+            .unwrap_err()
+            .code(),
+        "ERR_PAYLOAD_TOO_LARGE"
+    );
+    assert_eq!(
+        guard.emit_ui_signal("hud", &big).unwrap_err().code(),
+        "ERR_PAYLOAD_TOO_LARGE"
+    );
+
+    // Cue float check & canonicalization.
+    guard
+        .emit_cue("sfx_hit", Vec2::new(-0.0, 4.0), -0.0)
+        .unwrap();
+    assert_eq!(
+        guard
+            .emit_cue("sfx_bad", Vec2::ZERO, f32::INFINITY)
+            .unwrap_err()
+            .code(),
+        "script_invalid_float"
+    );
+
+    // UI signal key sorting and `-0.0` normalization.
+    guard
+        .emit_ui_signal("banner", r#"{"z":1,"a":-0.0}"#)
+        .unwrap();
+    guard.despawn(EntityId::new(5, 1)).unwrap();
+    guard
+        .request_level_transition("stage_02", "spawn_a")
+        .unwrap();
+    assert_eq!(
+        guard
+            .request_level_transition("", "spawn_a")
+            .unwrap_err()
+            .code(),
+        "ERR_INVALID_SCRIPT"
+    );
+
+    let out = guard.finish(Ok(()));
+    assert_eq!(out.intents.len(), 5);
+    assert_eq!(
+        out.intents[0],
+        ScriptIntent::PatchComponentJson {
+            entity: EntityId::new(1, 1),
+            component: "combat.stats".to_string(),
+            patch_json: r#"{"hp_bp":7500,"speed":0.0}"#.to_string(),
+        }
+    );
+    assert_eq!(
+        out.intents[1],
+        ScriptIntent::EmitCueAt {
+            cue_id: "sfx_hit".to_string(),
+            pos: Vec2::new(0.0, 4.0),
+            intensity: 0.0,
+        }
+    );
+    assert_eq!(
+        out.intents[2],
+        ScriptIntent::EmitUiSignal {
+            key: "banner".to_string(),
+            value_json: r#"{"a":0.0,"z":1}"#.to_string(),
+        }
+    );
+    assert_eq!(
+        out.intents[3],
+        ScriptIntent::Despawn {
+            entity: EntityId::new(5, 1),
+        }
+    );
+    assert_eq!(
+        out.intents[4],
+        ScriptIntent::RequestLevelTransition {
+            level_id: "stage_02".to_string(),
+            entry_spawn: "spawn_a".to_string(),
+        }
+    );
+}
+
+#[test]
+fn canonical_intent_ordering_priority_invocation_entity() {
+    let mut intents = vec![
+        QueuedScriptIntent {
+            script_priority: 10,
+            invocation_order: 0,
+            entity_id: EntityId::new(1, 1),
+            intent: ScriptIntent::Despawn {
+                entity: EntityId::new(1, 1),
+            },
+        },
+        QueuedScriptIntent {
+            script_priority: 0,
+            invocation_order: 1,
+            entity_id: EntityId::new(2, 1),
+            intent: ScriptIntent::Despawn {
+                entity: EntityId::new(2, 1),
+            },
+        },
+        QueuedScriptIntent {
+            script_priority: 0,
+            invocation_order: 0,
+            entity_id: EntityId::new(9, 1),
+            intent: ScriptIntent::Despawn {
+                entity: EntityId::new(9, 1),
+            },
+        },
+        QueuedScriptIntent {
+            script_priority: 0,
+            invocation_order: 0,
+            entity_id: EntityId::new(3, 1),
+            intent: ScriptIntent::Despawn {
+                entity: EntityId::new(3, 1),
+            },
+        },
+    ];
+    sort_canonical_intents(&mut intents);
+    let keys: Vec<(i32, u32, EntityId)> =
+        intents.iter().map(QueuedScriptIntent::sort_key).collect();
+    assert_eq!(
+        keys,
+        vec![
+            (0, 0, EntityId::new(3, 1)),
+            (0, 0, EntityId::new(9, 1)),
+            (0, 1, EntityId::new(2, 1)),
+            (10, 0, EntityId::new(1, 1)),
+        ]
+    );
+}
+
+struct DemoStaticPlugin;
+
+impl StaticGuestPlugin for DemoStaticPlugin {
+    fn id(&self) -> &'static str {
+        "demo_static"
+    }
+
+    fn on_load(&mut self, host: &mut dyn ScriptHostApi, level_id: &str) -> Result<(), ScriptError> {
+        host.emit_event("loaded", &format!(r#"{{"level":"{level_id}"}}"#))
+    }
+
+    fn on_tick(
+        &mut self,
+        host: &mut dyn ScriptHostApi,
+        tick: u64,
+        _dt_ticks: u32,
+    ) -> Result<(), ScriptError> {
+        let roll = host.rng_next_u32(1)?;
+        host.apply_impulse(EntityId::new(1, 1), -0.0, (roll % 10) as f32)?;
+        if tick == 5 {
+            host.despawn(EntityId::new(5, 1))?;
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn static_plugin_host_runs_on_load_on_tick_and_registry_priority() {
+    let caps: BTreeSet<ScriptCapability> = all_caps().into_iter().collect();
+    let limits = ScriptLimits::default();
+    let mut world = sample_v02_world();
+
+    let mut host = StaticPluginHost::new(
+        Box::new(DemoStaticPlugin),
+        caps.clone(),
+        50_000,
+        limits.clone(),
+    );
+    let load_out = host.execute_load("stage_01", &mut world);
+    assert!(load_out.violations.is_empty());
+    assert_eq!(
+        load_out.intents,
+        vec![ScriptIntent::EmitEvent {
+            kind: "loaded".to_string(),
+            payload_json: r#"{"level":"stage_01"}"#.to_string(),
+        }]
+    );
+
+    let tick_out = host.execute_tick(Tick::new(5), 1, &mut world);
+    assert!(tick_out.violations.is_empty());
+    assert_eq!(tick_out.intents.len(), 2);
+
+    // Registry orders by (script_priority, module_id) and collects sorted intents.
+    let mut registry = ScriptRegistry::new();
+    let low_prio_meta = ScriptModuleMeta {
+        module_id: "alpha_low".to_string(),
+        blake3_hash: StateHash::from_bytes([1; 32]),
+        fuel_per_tick: 500,
+        script_priority: 5,
+        capabilities: caps.clone(),
+    };
+    let high_prio_meta = ScriptModuleMeta {
+        module_id: "zeta_high".to_string(),
+        blake3_hash: StateHash::from_bytes([2; 32]),
+        fuel_per_tick: 500,
+        script_priority: -1,
+        capabilities: caps,
+    };
+    registry.register(Box::new(ClosureHost {
+        meta: low_prio_meta,
+        f: |_t, _dt, g: &mut HostGuard<'_>| g.emit_event("low", "{}"),
+    }));
+    registry.register(Box::new(ClosureHost {
+        meta: high_prio_meta,
+        f: |_t, _dt, g: &mut HostGuard<'_>| g.emit_event("high", "{}"),
+    }));
+    let outputs = registry.run_all_ticks(Tick::new(1), 1, &mut world, &limits);
+    assert_eq!(outputs[0].module_id, "zeta_high");
+    assert_eq!(outputs[1].module_id, "alpha_low");
+    let merged = ScriptRegistry::collect_sorted_intents(&outputs);
+    assert_eq!(merged[0].script_priority, -1);
+    assert_eq!(merged[1].script_priority, 5);
 }

@@ -1,9 +1,13 @@
-//! Two-tier scripting runtime: portable Tier-1 Behavior IR and native-only
+//! Two-tier scripting runtime: portable Tier-1 Behavior IR, unified
+//! `aetheria:sim@0.2.0` [`ScriptHostApi`] validation & canonical intent queuing,
+//! zero-overhead [`StaticGuestPlugin`] / [`StaticPluginHost`], and native-only
 //! Tier-2 `wasmtime`/WIT host boundary gated behind the `wasmtime-host` Cargo feature.
 
 pub mod behavior_ir;
 pub mod guard;
+pub mod host_api;
 pub mod registry;
+pub mod static_plugin;
 pub mod types;
 pub mod wasmtime_config;
 #[cfg(feature = "wasmtime-host")]
@@ -14,12 +18,16 @@ pub use behavior_ir::{
     CompiledBehaviorProgram, Predicate, Trigger,
 };
 pub use guard::HostGuard;
+pub use host_api::{ScriptApiSession, ScriptHostCore};
 pub use registry::ScriptRegistry;
+pub use static_plugin::StaticPluginHost;
 pub use types::{
-    DEFAULT_FUEL_PER_TICK, DEFAULT_MAX_EVENT_BYTES, DEFAULT_MAX_EVENTS_PER_TICK,
-    DEFAULT_MAX_LINEAR_MEMORY_BYTES, DEFAULT_MAX_QUERY_RESULTS, OwnedScriptWorld, ScriptCapability,
-    ScriptError, ScriptHost, ScriptIntent, ScriptLimits, ScriptModuleMeta, ScriptTickOutput,
-    ScriptViolation, ScriptWorldView,
+    DEFAULT_FUEL_PER_TICK, DEFAULT_MAX_CUES_PER_TICK, DEFAULT_MAX_EVENT_BYTES,
+    DEFAULT_MAX_EVENTS_PER_TICK, DEFAULT_MAX_LINEAR_MEMORY_BYTES, DEFAULT_MAX_PATCHES_PER_TICK,
+    DEFAULT_MAX_QUERY_RESULTS, DEFAULT_MAX_UI_SIGNALS_PER_TICK, OwnedScriptWorld,
+    QueuedScriptIntent, ScriptAabb, ScriptCapability, ScriptComponentSchema, ScriptError,
+    ScriptHost, ScriptHostApi, ScriptInputState, ScriptIntent, ScriptLimits, ScriptModuleMeta,
+    ScriptTickOutput, ScriptViolation, ScriptWorldView, StaticGuestPlugin, sort_canonical_intents,
 };
 pub use wasmtime_config::WasmtimeHostConfig;
 #[cfg(feature = "wasmtime-host")]

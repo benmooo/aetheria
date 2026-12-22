@@ -1,14 +1,16 @@
-//! `ScriptRegistry` with atomic tick-boundary hot reload and replay hash export.
+//! `ScriptRegistry` with atomic tick-boundary hot reload, canonical priority execution,
+//! and replay hash export.
 
 use crate::guard::HostGuard;
 use crate::types::{
-    ScriptError, ScriptHost, ScriptLimits, ScriptModuleMeta, ScriptTickOutput, ScriptWorldView,
+    QueuedScriptIntent, ScriptError, ScriptHost, ScriptLimits, ScriptModuleMeta, ScriptTickOutput,
+    ScriptWorldView, sort_canonical_intents,
 };
 use aetheria_math::{StateHash, Tick};
 use std::collections::BTreeMap;
 
 /// Manages active and staged Tier-2 script modules with deterministic execution order
-/// and atomic tick-boundary hot-reload rollback (ADR-0003 §3).
+/// and atomic tick-boundary hot-reload rollback (ADR-0003 §3, ADR-0010 §3).
 #[derive(Default)]
 pub struct ScriptRegistry {
     active: BTreeMap<String, Box<dyn ScriptHost>>,
@@ -94,7 +96,37 @@ impl ScriptRegistry {
         Ok(())
     }
 
-    /// Runs every active module once in canonical ascending `module_id` order.
+    fn sorted_active_keys(&self) -> Vec<String> {
+        let mut keys: Vec<(i32, String)> = self
+            .active
+            .iter()
+            .map(|(id, host)| (host.meta().script_priority, id.clone()))
+            .collect();
+        keys.sort();
+        keys.into_iter().map(|(_, id)| id).collect()
+    }
+
+    /// Runs `on_load` for every active module in canonical `(script_priority, module_id)` order.
+    pub fn run_all_loads(
+        &mut self,
+        level_id: &str,
+        world: &mut dyn ScriptWorldView,
+        limits: &ScriptLimits,
+    ) -> Vec<ScriptTickOutput> {
+        let keys = self.sorted_active_keys();
+        let mut outputs = Vec::with_capacity(keys.len());
+        for key in keys {
+            if let Some(host) = self.active.get_mut(&key) {
+                let meta = host.meta().clone();
+                let mut guard = HostGuard::new(&meta, limits, world, Tick::ZERO);
+                let res = host.on_load(level_id, &mut guard);
+                outputs.push(guard.finish(res));
+            }
+        }
+        outputs
+    }
+
+    /// Runs every active module once in canonical `(script_priority, module_id)` order.
     ///
     /// Failures are isolated per module atomically (failing module emits zero intents
     /// and a canonical [`crate::ScriptViolation`]).
@@ -105,14 +137,29 @@ impl ScriptRegistry {
         world: &mut dyn ScriptWorldView,
         limits: &ScriptLimits,
     ) -> Vec<ScriptTickOutput> {
-        let mut outputs = Vec::with_capacity(self.active.len());
-        for host in self.active.values_mut() {
-            let meta = host.meta().clone();
-            let mut guard = HostGuard::new(&meta, limits, world, tick);
-            let res = host.on_tick(tick, dt_ticks, &mut guard);
-            outputs.push(guard.finish(res));
+        let keys = self.sorted_active_keys();
+        let mut outputs = Vec::with_capacity(keys.len());
+        for key in keys {
+            if let Some(host) = self.active.get_mut(&key) {
+                let meta = host.meta().clone();
+                let mut guard = HostGuard::new(&meta, limits, world, tick);
+                let res = host.on_tick(tick, dt_ticks, &mut guard);
+                outputs.push(guard.finish(res));
+            }
         }
         outputs
+    }
+
+    /// Collects and sorts all queued intents across module outputs in canonical ADR-0010 §3 order:
+    /// `(script_priority, invocation_order, EntityId)`.
+    #[must_use]
+    pub fn collect_sorted_intents(outputs: &[ScriptTickOutput]) -> Vec<QueuedScriptIntent> {
+        let mut merged: Vec<QueuedScriptIntent> = outputs
+            .iter()
+            .flat_map(|o| o.queued_intents.iter().cloned())
+            .collect();
+        sort_canonical_intents(&mut merged);
+        merged
     }
 
     /// Exports `{ module_id: blake3_hash }` sorted ascending for `.replay.json` logs.

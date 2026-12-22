@@ -1,22 +1,24 @@
-//! Native-only deterministic `wasmtime` Tier-2 script host (`ADR-0003`).
+//! Native-only deterministic `wasmtime` Tier-2 script host (`ADR-0003`, `ADR-0010`).
 //!
 //! Instantiates modules cleanly per tick (zero hidden mutable guest globals across
 //! ticks or rewinds), applies all ADR-0003 §1 deterministic `Config` settings and
-//! `StoreLimits`, and enforces every [`HostGuard`] invariant with **zero `unsafe` code**
-//! using an owned `'static` [`OwnedScriptWorld`] snapshot inside `wasmtime::Store`.
+//! `StoreLimits`, and routes **every** `@0.1.0` and `@0.2.0` host import directly
+//! through the unified [`ScriptHostCore`] / [`ScriptHostApi`] validation layer with
+//! **zero `unsafe` code**.
 
 use std::collections::BTreeSet;
 
 use aetheria_ecs::EntityId;
-use aetheria_math::{StateHash, Tick, Vec2, canonicalize_f32};
+use aetheria_math::{StateHash, Tick, Vec2};
 use wasmtime::{
     Caller, Config, Engine, Linker, Memory, Module, Store, StoreLimits, StoreLimitsBuilder, Trap,
 };
 
 use crate::guard::HostGuard;
+use crate::host_api::ScriptHostCore;
 use crate::types::{
-    OwnedScriptWorld, ScriptCapability, ScriptError, ScriptHost, ScriptIntent, ScriptLimits,
-    ScriptModuleMeta, ScriptTickOutput, ScriptViolation, ScriptWorldView,
+    OwnedScriptWorld, ScriptAabb, ScriptCapability, ScriptError, ScriptHost, ScriptHostApi,
+    ScriptLimits, ScriptModuleMeta, ScriptTickOutput, ScriptWorldView,
 };
 use crate::wasmtime_config::WasmtimeHostConfig;
 
@@ -64,15 +66,8 @@ pub fn default_store_limits(limits: &ScriptLimits) -> StoreLimits {
 }
 
 struct OwnedHostState {
-    meta: ScriptModuleMeta,
-    script_limits: ScriptLimits,
+    core: ScriptHostCore,
     world: OwnedScriptWorld,
-    tick: Tick,
-    fuel_budget: u64,
-    host_fuel_used: u64,
-    events_emitted: u32,
-    pending_intents: Vec<ScriptIntent>,
-    violations: Vec<ScriptViolation>,
     store_limits: StoreLimits,
     first_error: Option<ScriptError>,
 }
@@ -86,64 +81,16 @@ impl OwnedHostState {
         wasmtime::Error::msg(msg)
     }
 
-    fn require_capability(&mut self, capability: ScriptCapability) -> Result<(), wasmtime::Error> {
-        if self.meta.has_capability(capability) {
-            return Ok(());
+    fn map_script_err<T>(&mut self, res: Result<T, ScriptError>) -> Result<T, wasmtime::Error> {
+        match res {
+            Ok(val) => Ok(val),
+            Err(err) => Err(self.fail(err)),
         }
-        let err = ScriptError::CapabilityDenied {
-            module_id: self.meta.module_id.clone(),
-            capability,
-        };
-        Err(self.fail(err))
-    }
-
-    fn validate_f32(&mut self, value: f32, field: &str) -> Result<f32, wasmtime::Error> {
-        if !value.is_finite() {
-            let err = ScriptError::InvalidFloat {
-                field: field.to_string(),
-                value_bits: value.to_bits(),
-            };
-            self.violations.push(ScriptViolation {
-                rule_id: "script_invalid_float".to_string(),
-                module_id: self.meta.module_id.clone(),
-                tick: self.tick,
-                fuel_consumed: self.host_fuel_used,
-                detail: err.to_string(),
-            });
-            return Err(self.fail(err));
-        }
-        Ok(canonicalize_f32(value))
-    }
-
-    fn validate_vec2(&mut self, v: Vec2, field: &str) -> Result<Vec2, wasmtime::Error> {
-        let x = self.validate_f32(v.x, &format!("{field}.x"))?;
-        let y = self.validate_f32(v.y, &format!("{field}.y"))?;
-        Ok(Vec2::new(x, y))
-    }
-
-    fn charge_host_fuel(&mut self, amount: u64) -> Result<(), wasmtime::Error> {
-        let next = self.host_fuel_used.saturating_add(amount);
-        if next > self.fuel_budget {
-            self.host_fuel_used = next;
-            let err = ScriptError::FuelExhausted {
-                module_id: self.meta.module_id.clone(),
-                tick: self.tick,
-                fuel_budget: self.fuel_budget,
-                fuel_consumed: next,
-            };
-            self.violations.push(ScriptViolation {
-                rule_id: "script_fuel_exhausted".to_string(),
-                module_id: self.meta.module_id.clone(),
-                tick: self.tick,
-                fuel_consumed: next,
-                detail: err.to_string(),
-            });
-            return Err(self.fail(err));
-        }
-        self.host_fuel_used = next;
-        Ok(())
     }
 }
+
+type InitStoreError = Box<(ScriptError, ScriptTickOutput)>;
+type InitStoreResult = Result<(Store<OwnedHostState>, wasmtime::Instance), InitStoreError>;
 
 /// Sandboxed, stateless-per-tick Tier-2 WebAssembly host implementing [`ScriptHost`].
 pub struct WasmtimeScriptHost {
@@ -163,6 +110,25 @@ impl WasmtimeScriptHost {
         fuel_per_tick: u64,
         config: WasmtimeHostConfig,
     ) -> Result<Self, ScriptError> {
+        Self::from_wasm_bytes_with_priority(
+            module_id,
+            wasm_bytes,
+            capabilities,
+            fuel_per_tick,
+            0,
+            config,
+        )
+    }
+
+    /// Compiles `wasm_bytes` with an explicit canonical `script_priority`.
+    pub fn from_wasm_bytes_with_priority(
+        module_id: impl Into<String>,
+        wasm_bytes: &[u8],
+        capabilities: BTreeSet<ScriptCapability>,
+        fuel_per_tick: u64,
+        script_priority: i32,
+        config: WasmtimeHostConfig,
+    ) -> Result<Self, ScriptError> {
         let engine = build_deterministic_engine(&config)?;
         let module = Module::from_binary(&engine, wasm_bytes)
             .map_err(|e| ScriptError::ValidationFailed(format!("invalid wasm module: {e}")))?;
@@ -175,6 +141,7 @@ impl WasmtimeScriptHost {
             } else {
                 fuel_per_tick
             },
+            script_priority,
             capabilities,
         };
         Ok(Self {
@@ -206,6 +173,37 @@ impl WasmtimeScriptHost {
         &self.config
     }
 
+    /// Executes optional `on_load` directly against an owned [`OwnedScriptWorld`] snapshot.
+    pub fn execute_load_owned(
+        &mut self,
+        level_id: &str,
+        world: OwnedScriptWorld,
+    ) -> ScriptTickOutput {
+        let (res, out) = self.run_load_inner(level_id, world, self.meta.fuel_per_tick);
+        if res.is_ok() {
+            out
+        } else {
+            ScriptTickOutput {
+                intents: Vec::new(),
+                queued_intents: Vec::new(),
+                ..out
+            }
+        }
+    }
+
+    /// Convenience helper executing optional `on_load` through a fresh [`HostGuard`].
+    pub fn execute_load(
+        &mut self,
+        level_id: &str,
+        world: &mut dyn ScriptWorldView,
+    ) -> ScriptTickOutput {
+        let meta = self.meta.clone();
+        let limits = self.config.limits.clone();
+        let mut guard = HostGuard::new(&meta, &limits, world, Tick::ZERO);
+        let res = self.on_load(level_id, &mut guard);
+        guard.finish(res)
+    }
+
     /// Executes one tick directly against an owned [`OwnedScriptWorld`] snapshot.
     pub fn execute_tick_owned(
         &mut self,
@@ -213,43 +211,14 @@ impl WasmtimeScriptHost {
         dt_ticks: u32,
         world: OwnedScriptWorld,
     ) -> ScriptTickOutput {
-        let fuel_budget = if self.meta.fuel_per_tick == 0 {
-            self.config.limits.default_fuel_per_tick
+        let (res, out) = self.run_tick_inner(tick, dt_ticks, world, self.meta.fuel_per_tick);
+        if res.is_ok() {
+            out
         } else {
-            self.meta.fuel_per_tick
-        };
-        let (res, intents, violations, fuel_consumed) =
-            self.run_inner(tick, dt_ticks, world, fuel_budget);
-
-        match res {
-            Ok(()) => ScriptTickOutput {
-                module_id: self.meta.module_id.clone(),
-                intents,
-                violations,
-                fuel_consumed,
-            },
-            Err(err) => {
-                let mut final_violations = violations;
-                let rule_id = match err {
-                    ScriptError::FuelExhausted { .. } => "script_fuel_exhausted",
-                    ScriptError::InvalidFloat { .. } => "script_invalid_float",
-                    _ => "script_trapped",
-                };
-                if !final_violations.iter().any(|v| v.rule_id == rule_id) {
-                    final_violations.push(ScriptViolation {
-                        rule_id: rule_id.to_string(),
-                        module_id: self.meta.module_id.clone(),
-                        tick,
-                        fuel_consumed,
-                        detail: err.to_string(),
-                    });
-                }
-                ScriptTickOutput {
-                    module_id: self.meta.module_id.clone(),
-                    intents: Vec::new(),
-                    violations: final_violations,
-                    fuel_consumed,
-                }
+            ScriptTickOutput {
+                intents: Vec::new(),
+                queued_intents: Vec::new(),
+                ..out
             }
         }
     }
@@ -268,59 +237,198 @@ impl WasmtimeScriptHost {
         guard.finish(res)
     }
 
-    fn run_inner(
-        &self,
-        tick: Tick,
-        dt_ticks: u32,
-        world: OwnedScriptWorld,
-        fuel_budget: u64,
-    ) -> (
-        Result<(), ScriptError>,
-        Vec<ScriptIntent>,
-        Vec<ScriptViolation>,
-        u64,
-    ) {
+    fn init_store(&self, tick: Tick, world: OwnedScriptWorld, fuel_budget: u64) -> InitStoreResult {
+        let mut meta = self.meta.clone();
+        let effective_budget = if fuel_budget == 0 {
+            self.config.limits.default_fuel_per_tick
+        } else {
+            fuel_budget
+        };
+        meta.fuel_per_tick = effective_budget;
+
         let state = OwnedHostState {
-            meta: self.meta.clone(),
-            script_limits: self.config.limits.clone(),
+            core: ScriptHostCore::new(meta.clone(), self.config.limits.clone(), tick),
             world,
-            tick,
-            fuel_budget,
-            host_fuel_used: 0,
-            events_emitted: 0,
-            pending_intents: Vec::new(),
-            violations: Vec::new(),
             store_limits: default_store_limits(&self.config.limits),
             first_error: None,
         };
 
         let mut store = Store::new(&self.engine, state);
         store.limiter(|s| &mut s.store_limits);
-        if let Err(e) = store.set_fuel(fuel_budget) {
+        if let Err(e) = store.set_fuel(effective_budget) {
             let err = ScriptError::Trapped {
-                module_id: self.meta.module_id.clone(),
+                module_id: meta.module_id,
                 tick,
                 reason: format!("set_fuel failed: {e}"),
             };
-            return (Err(err), Vec::new(), Vec::new(), 0);
+            let out = store.into_data().core.finish(Err(err.clone()));
+            return Err(Box::new((err, out)));
         }
 
         let mut linker = Linker::new(&self.engine);
         if let Err(err) = register_host_imports(&mut linker) {
-            return (Err(err), Vec::new(), Vec::new(), 0);
+            let out = store.into_data().core.finish(Err(err.clone()));
+            return Err(Box::new((err, out)));
         }
 
-        let instance = match linker.instantiate(&mut store, &self.module) {
-            Ok(inst) => inst,
+        match linker.instantiate(&mut store, &self.module) {
+            Ok(inst) => Ok((store, inst)),
             Err(err) => {
-                let classified = classify_wasm_error(&mut store, fuel_budget, err);
-                let data = store.into_data();
-                return (
-                    Err(classified),
-                    Vec::new(),
-                    data.violations,
-                    data.host_fuel_used,
-                );
+                let classified = classify_wasm_error(&mut store, effective_budget, err);
+                let out = store.into_data().core.finish(Err(classified.clone()));
+                Err(Box::new((classified, out)))
+            }
+        }
+    }
+
+    fn run_load_inner(
+        &self,
+        level_id: &str,
+        world: OwnedScriptWorld,
+        fuel_budget: u64,
+    ) -> (Result<(), ScriptError>, ScriptTickOutput) {
+        let effective_budget = if fuel_budget == 0 {
+            self.config.limits.default_fuel_per_tick
+        } else {
+            fuel_budget
+        };
+        let (mut store, instance) = match self.init_store(Tick::ZERO, world, effective_budget) {
+            Ok(pair) => pair,
+            Err(boxed) => {
+                let (err, out) = *boxed;
+                return (Err(err), out);
+            }
+        };
+
+        // `@0.1.0` modules do not export `on_load`; treat absence as a clean no-op.
+        let Some(export) = instance.get_export(&mut store, "on_load") else {
+            let out = store.into_data().core.finish(Ok(()));
+            return (Ok(()), out);
+        };
+        let Some(func) = export.into_func() else {
+            let err = ScriptError::Trapped {
+                module_id: self.meta.module_id.clone(),
+                tick: Tick::ZERO,
+                reason: "export `on_load` is not a function".to_string(),
+            };
+            let out = store.into_data().core.finish(Err(err.clone()));
+            return (Err(err), out);
+        };
+
+        let call_outcome = if let Ok(on_load_str) = func.typed::<(i32, i32), i32>(&store) {
+            let bytes = level_id.as_bytes();
+            let ptr_res: Result<i32, ScriptError> = if let Ok(alloc) =
+                instance.get_typed_func::<i32, i32>(&mut store, "alloc")
+            {
+                let len_i32 = i32::try_from(bytes.len()).unwrap_or(i32::MAX);
+                match alloc.call(&mut store, len_i32) {
+                    Ok(ptr) if ptr >= 0 => {
+                        let mem = match instance.get_memory(&mut store, "memory") {
+                            Some(m) => Ok(m),
+                            None => Err(ScriptError::Trapped {
+                                module_id: self.meta.module_id.clone(),
+                                tick: Tick::ZERO,
+                                reason: "guest module does not export linear `memory`".to_string(),
+                            }),
+                        };
+                        match mem {
+                            Ok(m) => {
+                                let start = ptr as usize;
+                                let end = start.checked_add(bytes.len());
+                                let data = m.data_mut(&mut store);
+                                match end.and_then(|e| data.get_mut(start..e)) {
+                                    Some(dest) => {
+                                        dest.copy_from_slice(bytes);
+                                        Ok(ptr)
+                                    }
+                                    None => Err(ScriptError::Trapped {
+                                        module_id: self.meta.module_id.clone(),
+                                        tick: Tick::ZERO,
+                                        reason: "guest `alloc` returned out-of-bounds pointer"
+                                            .to_string(),
+                                    }),
+                                }
+                            }
+                            Err(e) => Err(e),
+                        }
+                    }
+                    Ok(ptr) => Err(ScriptError::Trapped {
+                        module_id: self.meta.module_id.clone(),
+                        tick: Tick::ZERO,
+                        reason: format!("guest `alloc` failed with {ptr}"),
+                    }),
+                    Err(e) => Err(classify_wasm_error(&mut store, effective_budget, e)),
+                }
+            } else if bytes.is_empty() {
+                Ok(0)
+            } else {
+                Err(ScriptError::Trapped {
+                    module_id: self.meta.module_id.clone(),
+                    tick: Tick::ZERO,
+                    reason:
+                        "guest `on_load(i32, i32) -> i32` requires exported `alloc(i32) -> i32`"
+                            .to_string(),
+                })
+            };
+
+            match ptr_res {
+                Ok(ptr) => {
+                    let len_i32 = i32::try_from(bytes.len()).unwrap_or(i32::MAX);
+                    match on_load_str.call(&mut store, (ptr, len_i32)) {
+                        Ok(0) => Ok(()),
+                        Ok(status) => Err(ScriptError::Trapped {
+                            module_id: self.meta.module_id.clone(),
+                            tick: Tick::ZERO,
+                            reason: format!("guest `on_load` returned non-zero status {status}"),
+                        }),
+                        Err(e) => Err(classify_wasm_error(&mut store, effective_budget, e)),
+                    }
+                }
+                Err(err) => Err(err),
+            }
+        } else if let Ok(on_load_unit) = func.typed::<(), i32>(&store) {
+            match on_load_unit.call(&mut store, ()) {
+                Ok(0) => Ok(()),
+                Ok(status) => Err(ScriptError::Trapped {
+                    module_id: self.meta.module_id.clone(),
+                    tick: Tick::ZERO,
+                    reason: format!("guest `on_load` returned non-zero status {status}"),
+                }),
+                Err(e) => Err(classify_wasm_error(&mut store, effective_budget, e)),
+            }
+        } else {
+            Err(ScriptError::Trapped {
+                module_id: self.meta.module_id.clone(),
+                tick: Tick::ZERO,
+                reason: "export `on_load` must be `(i32, i32) -> i32` or `() -> i32`".to_string(),
+            })
+        };
+
+        let remaining = store.get_fuel().unwrap_or(0);
+        let wasm_fuel_used = effective_budget.saturating_sub(remaining);
+        let mut data = store.into_data();
+        data.core.sync_fuel_consumed(wasm_fuel_used);
+        let out = data.core.finish(call_outcome.clone());
+        (call_outcome, out)
+    }
+
+    fn run_tick_inner(
+        &self,
+        tick: Tick,
+        dt_ticks: u32,
+        world: OwnedScriptWorld,
+        fuel_budget: u64,
+    ) -> (Result<(), ScriptError>, ScriptTickOutput) {
+        let effective_budget = if fuel_budget == 0 {
+            self.config.limits.default_fuel_per_tick
+        } else {
+            fuel_budget
+        };
+        let (mut store, instance) = match self.init_store(tick, world, effective_budget) {
+            Ok(pair) => pair,
+            Err(boxed) => {
+                let (err, out) = *boxed;
+                return (Err(err), out);
             }
         };
 
@@ -332,15 +440,15 @@ impl WasmtimeScriptHost {
                     tick,
                     reason: format!("missing or ill-typed export `on_tick(u64, u32) -> i32`: {e}"),
                 };
-                let data = store.into_data();
-                return (Err(err), Vec::new(), data.violations, data.host_fuel_used);
+                let out = store.into_data().core.finish(Err(err.clone()));
+                return (Err(err), out);
             }
         };
 
         let call_res = on_tick_fn.call(&mut store, (tick.as_u64(), dt_ticks));
 
         let remaining = store.get_fuel().unwrap_or(0);
-        let wasm_fuel_used = fuel_budget.saturating_sub(remaining);
+        let wasm_fuel_used = effective_budget.saturating_sub(remaining);
 
         let outcome = match call_res {
             Ok(0) => Ok(()),
@@ -349,21 +457,27 @@ impl WasmtimeScriptHost {
                 tick,
                 reason: format!("guest `on_tick` returned non-zero status {status}"),
             }),
-            Err(err) => Err(classify_wasm_error(&mut store, fuel_budget, err)),
+            Err(err) => Err(classify_wasm_error(&mut store, effective_budget, err)),
         };
 
-        let data = store.into_data();
-        let total_fuel = data.host_fuel_used.max(wasm_fuel_used);
-        match outcome {
-            Ok(()) => (Ok(()), data.pending_intents, data.violations, total_fuel),
-            Err(err) => (Err(err), Vec::new(), data.violations, total_fuel),
-        }
+        let mut data = store.into_data();
+        data.core.sync_fuel_consumed(wasm_fuel_used);
+        let out = data.core.finish(outcome.clone());
+        (outcome, out)
     }
 }
 
 impl ScriptHost for WasmtimeScriptHost {
     fn meta(&self) -> &ScriptModuleMeta {
         &self.meta
+    }
+
+    fn on_load(&mut self, level_id: &str, guard: &mut HostGuard<'_>) -> Result<(), ScriptError> {
+        let world_snapshot = guard.snapshot_world();
+        let fuel_budget = guard.fuel_budget();
+        let (res, out) = self.run_load_inner(level_id, world_snapshot, fuel_budget);
+        guard.merge_vm_outcome(out.queued_intents, out.violations, out.fuel_consumed);
+        res
     }
 
     fn on_tick(
@@ -374,9 +488,8 @@ impl ScriptHost for WasmtimeScriptHost {
     ) -> Result<(), ScriptError> {
         let world_snapshot = guard.snapshot_world();
         let fuel_budget = guard.fuel_budget();
-        let (res, intents, violations, fuel_consumed) =
-            self.run_inner(tick, dt_ticks, world_snapshot, fuel_budget);
-        guard.merge_vm_outcome(intents, violations, fuel_consumed);
+        let (res, out) = self.run_tick_inner(tick, dt_ticks, world_snapshot, fuel_budget);
+        guard.merge_vm_outcome(out.queued_intents, out.violations, out.fuel_consumed);
         res
     }
 }
@@ -389,8 +502,8 @@ fn classify_wasm_error(
     if let Some(first) = store.data_mut().first_error.take() {
         return first;
     }
-    let module_id = store.data().meta.module_id.clone();
-    let tick = store.data().tick;
+    let module_id = store.data().core.meta().module_id.clone();
+    let tick = store.data().core.tick();
     if err.downcast_ref::<Trap>() == Some(&Trap::OutOfFuel) {
         let consumed = fuel_budget.saturating_sub(store.get_fuel().unwrap_or(0));
         return ScriptError::FuelExhausted {
@@ -411,8 +524,8 @@ fn get_guest_memory(caller: &mut Caller<'_, OwnedHostState>) -> Result<Memory, w
     match caller.get_export("memory") {
         Some(wasmtime::Extern::Memory(mem)) => Ok(mem),
         _ => {
-            let module_id = caller.data().meta.module_id.clone();
-            let tick = caller.data().tick;
+            let module_id = caller.data().core.meta().module_id.clone();
+            let tick = caller.data().core.tick();
             Err(caller.data_mut().fail(ScriptError::Trapped {
                 module_id,
                 tick,
@@ -431,8 +544,8 @@ fn read_guest_str(
     let start = ptr as usize;
     let count = len as usize;
     let end = start.checked_add(count).ok_or_else(|| {
-        let module_id = caller.data().meta.module_id.clone();
-        let tick = caller.data().tick;
+        let module_id = caller.data().core.meta().module_id.clone();
+        let tick = caller.data().core.tick();
         caller.data_mut().fail(ScriptError::Trapped {
             module_id,
             tick,
@@ -442,8 +555,8 @@ fn read_guest_str(
     let data = mem.data(&*caller);
     let mem_len = data.len();
     let Some(slice) = data.get(start..end) else {
-        let module_id = caller.data().meta.module_id.clone();
-        let tick = caller.data().tick;
+        let module_id = caller.data().core.meta().module_id.clone();
+        let tick = caller.data().core.tick();
         return Err(caller.data_mut().fail(ScriptError::Trapped {
             module_id,
             tick,
@@ -452,8 +565,8 @@ fn read_guest_str(
     };
     let copied = slice.to_vec();
     String::from_utf8(copied).map_err(|_| {
-        let module_id = caller.data().meta.module_id.clone();
-        let tick = caller.data().tick;
+        let module_id = caller.data().core.meta().module_id.clone();
+        let tick = caller.data().core.tick();
         caller.data_mut().fail(ScriptError::Trapped {
             module_id,
             tick,
@@ -470,8 +583,8 @@ fn write_guest_bytes(
     let mem = get_guest_memory(caller)?;
     let start = ptr as usize;
     let end = start.checked_add(bytes.len()).ok_or_else(|| {
-        let module_id = caller.data().meta.module_id.clone();
-        let tick = caller.data().tick;
+        let module_id = caller.data().core.meta().module_id.clone();
+        let tick = caller.data().core.tick();
         caller.data_mut().fail(ScriptError::Trapped {
             module_id,
             tick,
@@ -480,8 +593,8 @@ fn write_guest_bytes(
     })?;
     let data = mem.data_mut(&mut *caller);
     let Some(dest) = data.get_mut(start..end) else {
-        let module_id = caller.data().meta.module_id.clone();
-        let tick = caller.data().tick;
+        let module_id = caller.data().core.meta().module_id.clone();
+        let tick = caller.data().core.tick();
         return Err(caller.data_mut().fail(ScriptError::Trapped {
             module_id,
             tick,
@@ -492,8 +605,28 @@ fn write_guest_bytes(
     Ok(())
 }
 
+fn write_entity_ids(
+    caller: &mut Caller<'_, OwnedHostState>,
+    out_ptr: u32,
+    ids: &[EntityId],
+) -> Result<i32, wasmtime::Error> {
+    if !ids.is_empty() {
+        let mut buf = Vec::with_capacity(ids.len() * 8);
+        for id in ids {
+            buf.extend_from_slice(&id.index.to_le_bytes());
+            buf.extend_from_slice(&id.r#gen.to_le_bytes());
+        }
+        write_guest_bytes(caller, out_ptr, &buf)?;
+    }
+    Ok(i32::try_from(ids.len()).unwrap_or(i32::MAX))
+}
+
 fn register_host_imports(linker: &mut Linker<OwnedHostState>) -> Result<(), ScriptError> {
     let map_err = |e: wasmtime::Error| ScriptError::ValidationFailed(format!("linker error: {e}"));
+
+    // =========================================================================
+    // aetheria:sim@0.1.0 imports (preserved for full backward compatibility)
+    // =========================================================================
 
     // get_pos(index: u32, gen: u32, out_ptr: u32) -> i32
     linker
@@ -506,10 +639,11 @@ fn register_host_imports(linker: &mut Linker<OwnedHostState>) -> Result<(), Scri
              out_ptr: u32|
              -> Result<i32, wasmtime::Error> {
                 let s = caller.data_mut();
-                s.require_capability(ScriptCapability::ReadWorld)?;
-                s.charge_host_fuel(1)?;
-                let maybe_pos = s.world.get_pos(EntityId::new(index, generation));
-                if let Some(pos) = maybe_pos {
+                let res = s
+                    .core
+                    .session(&mut s.world)
+                    .get_pos(EntityId::new(index, generation));
+                if let Some(pos) = s.map_script_err(res)? {
                     let mut buf = [0u8; 8];
                     buf[0..4].copy_from_slice(&pos.x.to_le_bytes());
                     buf[4..8].copy_from_slice(&pos.y.to_le_bytes());
@@ -532,11 +666,11 @@ fn register_host_imports(linker: &mut Linker<OwnedHostState>) -> Result<(), Scri
              generation: u32|
              -> Result<i64, wasmtime::Error> {
                 let s = caller.data_mut();
-                s.require_capability(ScriptCapability::ReadWorld)?;
-                s.charge_host_fuel(1)?;
-                Ok(s.world
-                    .get_hp_bp(EntityId::new(index, generation))
-                    .unwrap_or(i64::MIN))
+                let res = s
+                    .core
+                    .session(&mut s.world)
+                    .get_hp_bp(EntityId::new(index, generation));
+                Ok(s.map_script_err(res)?.unwrap_or(i64::MIN))
             },
         )
         .map_err(map_err)?;
@@ -558,30 +692,15 @@ fn register_host_imports(linker: &mut Linker<OwnedHostState>) -> Result<(), Scri
                 let tag = read_guest_str(&mut caller, tag_ptr, tag_len)?;
                 let ids = {
                     let s = caller.data_mut();
-                    s.require_capability(ScriptCapability::ReadWorld)?;
-                    s.charge_host_fuel(4)?;
-                    let center = s.validate_vec2(Vec2::new(cx, cy), "query_radius.center")?;
-                    let norm_radius = s.validate_f32(radius, "query_radius.radius")?;
-                    if norm_radius < 0.0 {
-                        return Err(s.fail(ScriptError::ValidationFailed(
-                            "query_radius radius must be non-negative".to_string(),
-                        )));
-                    }
-                    let clamped = max_results.min(s.script_limits.max_query_results);
-                    let mut found = s.world.query_radius(center, norm_radius, &tag, clamped);
-                    found.sort_unstable();
-                    found.truncate(clamped as usize);
-                    found
+                    let res = s.core.session(&mut s.world).query_radius(
+                        Vec2::new(cx, cy),
+                        radius,
+                        &tag,
+                        max_results,
+                    );
+                    s.map_script_err(res)?
                 };
-                let mut buf = Vec::with_capacity(ids.len() * 8);
-                for id in &ids {
-                    buf.extend_from_slice(&id.index.to_le_bytes());
-                    buf.extend_from_slice(&id.r#gen.to_le_bytes());
-                }
-                if !buf.is_empty() {
-                    write_guest_bytes(&mut caller, out_ptr, &buf)?;
-                }
-                Ok(i32::try_from(ids.len()).unwrap_or(i32::MAX))
+                write_entity_ids(&mut caller, out_ptr, &ids)
             },
         )
         .map_err(map_err)?;
@@ -598,15 +717,12 @@ fn register_host_imports(linker: &mut Linker<OwnedHostState>) -> Result<(), Scri
              dy: f32|
              -> Result<i32, wasmtime::Error> {
                 let s = caller.data_mut();
-                s.require_capability(ScriptCapability::ApplyImpulse)?;
-                s.charge_host_fuel(2)?;
-                let norm_dx = s.validate_f32(dx, "apply_impulse.dx")?;
-                let norm_dy = s.validate_f32(dy, "apply_impulse.dy")?;
-                s.pending_intents.push(ScriptIntent::ApplyImpulse {
-                    entity: EntityId::new(index, generation),
-                    dx: norm_dx,
-                    dy: norm_dy,
-                });
+                let res = s.core.session(&mut s.world).apply_impulse(
+                    EntityId::new(index, generation),
+                    dx,
+                    dy,
+                );
+                s.map_script_err(res)?;
                 Ok(0)
             },
         )
@@ -625,11 +741,11 @@ fn register_host_imports(linker: &mut Linker<OwnedHostState>) -> Result<(), Scri
              -> Result<i32, wasmtime::Error> {
                 let prefab = read_guest_str(&mut caller, prefab_ptr, prefab_len)?;
                 let s = caller.data_mut();
-                s.require_capability(ScriptCapability::SpawnPrefab)?;
-                s.charge_host_fuel(4)?;
-                let pos = s.validate_vec2(Vec2::new(x, y), "spawn_prefab.pos")?;
-                s.pending_intents
-                    .push(ScriptIntent::SpawnPrefab { prefab, pos });
+                let res = s
+                    .core
+                    .session(&mut s.world)
+                    .spawn_prefab(&prefab, Vec2::new(x, y));
+                s.map_script_err(res)?;
                 Ok(0)
             },
         )
@@ -649,26 +765,8 @@ fn register_host_imports(linker: &mut Linker<OwnedHostState>) -> Result<(), Scri
                 let kind = read_guest_str(&mut caller, kind_ptr, kind_len)?;
                 let payload = read_guest_str(&mut caller, payload_ptr, payload_len)?;
                 let s = caller.data_mut();
-                s.require_capability(ScriptCapability::EmitEvent)?;
-                s.charge_host_fuel(2)?;
-                if payload.len() > s.script_limits.max_event_bytes {
-                    let err = ScriptError::PayloadTooLarge {
-                        actual_bytes: payload.len(),
-                        max_bytes: s.script_limits.max_event_bytes,
-                    };
-                    return Err(s.fail(err));
-                }
-                if s.events_emitted >= s.script_limits.max_events_per_tick {
-                    let err = ScriptError::EventCapExceeded {
-                        max_events: s.script_limits.max_events_per_tick,
-                    };
-                    return Err(s.fail(err));
-                }
-                s.events_emitted = s.events_emitted.saturating_add(1);
-                s.pending_intents.push(ScriptIntent::EmitEvent {
-                    kind,
-                    payload_json: payload,
-                });
+                let res = s.core.session(&mut s.world).emit_event(&kind, &payload);
+                s.map_script_err(res)?;
                 Ok(0)
             },
         )
@@ -681,9 +779,256 @@ fn register_host_imports(linker: &mut Linker<OwnedHostState>) -> Result<(), Scri
             "rng_next_u32",
             |mut caller: Caller<'_, OwnedHostState>, stream: u32| -> Result<u32, wasmtime::Error> {
                 let s = caller.data_mut();
-                s.require_capability(ScriptCapability::Rng)?;
-                s.charge_host_fuel(1)?;
-                Ok(s.world.rng_next_u32(stream))
+                let res = s.core.session(&mut s.world).rng_next_u32(stream);
+                s.map_script_err(res)
+            },
+        )
+        .map_err(map_err)?;
+
+    // =========================================================================
+    // aetheria:sim@0.2.0 imports (ADR-0010 §3)
+    // =========================================================================
+
+    // get_input(player_id: u32, out_ptr: u32) -> i32
+    linker
+        .func_wrap(
+            HOST_MODULE_NAME,
+            "get_input",
+            |mut caller: Caller<'_, OwnedHostState>,
+             player_id: u32,
+             out_ptr: u32|
+             -> Result<i32, wasmtime::Error> {
+                let pid = u8::try_from(player_id).map_err(|_| {
+                    caller
+                        .data_mut()
+                        .fail(ScriptError::ValidationFailed(format!(
+                            "get_input player_id {player_id} exceeds u8::MAX"
+                        )))
+                })?;
+                let s = caller.data_mut();
+                let res = s.core.session(&mut s.world).get_input(pid);
+                if let Some(input) = s.map_script_err(res)? {
+                    let mut buf = [0u8; 12];
+                    buf[0] = input.player_id;
+                    buf[1] = input.move_x as u8;
+                    buf[2] = input.move_y as u8;
+                    buf[3] = 0;
+                    buf[4..6].copy_from_slice(&input.aim_x.to_le_bytes());
+                    buf[6..8].copy_from_slice(&input.aim_y.to_le_bytes());
+                    buf[8..12].copy_from_slice(&input.action_bits.to_le_bytes());
+                    write_guest_bytes(&mut caller, out_ptr, &buf)?;
+                    Ok(1)
+                } else {
+                    Ok(0)
+                }
+            },
+        )
+        .map_err(map_err)?;
+
+    // get_component_json(index, gen, comp_ptr, comp_len, out_ptr, out_cap) -> i32
+    // Returns `-1` when absent, `-2` when `out_cap` is too small, or bytes written.
+    linker
+        .func_wrap(
+            HOST_MODULE_NAME,
+            "get_component_json",
+            |mut caller: Caller<'_, OwnedHostState>,
+             index: u32,
+             generation: u32,
+             comp_ptr: u32,
+             comp_len: u32,
+             out_ptr: u32,
+             out_cap: u32|
+             -> Result<i32, wasmtime::Error> {
+                let component = read_guest_str(&mut caller, comp_ptr, comp_len)?;
+                let maybe_json = {
+                    let s = caller.data_mut();
+                    let res = s
+                        .core
+                        .session(&mut s.world)
+                        .get_component_json(EntityId::new(index, generation), &component);
+                    s.map_script_err(res)?
+                };
+                let Some(json) = maybe_json else {
+                    return Ok(-1);
+                };
+                let bytes = json.as_bytes();
+                if bytes.len() > out_cap as usize {
+                    return Ok(-2);
+                }
+                write_guest_bytes(&mut caller, out_ptr, bytes)?;
+                Ok(i32::try_from(bytes.len()).unwrap_or(i32::MAX))
+            },
+        )
+        .map_err(map_err)?;
+
+    // query_aabb(min_x, min_y, max_x, max_y, tag_ptr, tag_len, max_results, out_ptr) -> i32
+    #[allow(clippy::too_many_arguments)]
+    linker
+        .func_wrap(
+            HOST_MODULE_NAME,
+            "query_aabb",
+            |mut caller: Caller<'_, OwnedHostState>,
+             min_x: f32,
+             min_y: f32,
+             max_x: f32,
+             max_y: f32,
+             tag_ptr: u32,
+             tag_len: u32,
+             max_results: u32,
+             out_ptr: u32|
+             -> Result<i32, wasmtime::Error> {
+                let tag = read_guest_str(&mut caller, tag_ptr, tag_len)?;
+                let ids = {
+                    let s = caller.data_mut();
+                    let res = s.core.session(&mut s.world).query_aabb(
+                        ScriptAabb::new(min_x, min_y, max_x, max_y),
+                        &tag,
+                        max_results,
+                    );
+                    s.map_script_err(res)?
+                };
+                write_entity_ids(&mut caller, out_ptr, &ids)
+            },
+        )
+        .map_err(map_err)?;
+
+    // query_tag(tag_ptr, tag_len, max_results, out_ptr) -> i32
+    linker
+        .func_wrap(
+            HOST_MODULE_NAME,
+            "query_tag",
+            |mut caller: Caller<'_, OwnedHostState>,
+             tag_ptr: u32,
+             tag_len: u32,
+             max_results: u32,
+             out_ptr: u32|
+             -> Result<i32, wasmtime::Error> {
+                let tag = read_guest_str(&mut caller, tag_ptr, tag_len)?;
+                let ids = {
+                    let s = caller.data_mut();
+                    let res = s.core.session(&mut s.world).query_tag(&tag, max_results);
+                    s.map_script_err(res)?
+                };
+                write_entity_ids(&mut caller, out_ptr, &ids)
+            },
+        )
+        .map_err(map_err)?;
+
+    // despawn(index: u32, gen: u32) -> i32
+    linker
+        .func_wrap(
+            HOST_MODULE_NAME,
+            "despawn",
+            |mut caller: Caller<'_, OwnedHostState>,
+             index: u32,
+             generation: u32|
+             -> Result<i32, wasmtime::Error> {
+                let s = caller.data_mut();
+                let res = s
+                    .core
+                    .session(&mut s.world)
+                    .despawn(EntityId::new(index, generation));
+                s.map_script_err(res)?;
+                Ok(0)
+            },
+        )
+        .map_err(map_err)?;
+
+    // patch_component_json(index, gen, comp_ptr, comp_len, patch_ptr, patch_len) -> i32
+    linker
+        .func_wrap(
+            HOST_MODULE_NAME,
+            "patch_component_json",
+            |mut caller: Caller<'_, OwnedHostState>,
+             index: u32,
+             generation: u32,
+             comp_ptr: u32,
+             comp_len: u32,
+             patch_ptr: u32,
+             patch_len: u32|
+             -> Result<i32, wasmtime::Error> {
+                let component = read_guest_str(&mut caller, comp_ptr, comp_len)?;
+                let patch_json = read_guest_str(&mut caller, patch_ptr, patch_len)?;
+                let s = caller.data_mut();
+                let res = s.core.session(&mut s.world).patch_component_json(
+                    EntityId::new(index, generation),
+                    &component,
+                    &patch_json,
+                );
+                s.map_script_err(res)?;
+                Ok(0)
+            },
+        )
+        .map_err(map_err)?;
+
+    // request_level_transition(level_ptr, level_len, spawn_ptr, spawn_len) -> i32
+    linker
+        .func_wrap(
+            HOST_MODULE_NAME,
+            "request_level_transition",
+            |mut caller: Caller<'_, OwnedHostState>,
+             level_ptr: u32,
+             level_len: u32,
+             spawn_ptr: u32,
+             spawn_len: u32|
+             -> Result<i32, wasmtime::Error> {
+                let level_id = read_guest_str(&mut caller, level_ptr, level_len)?;
+                let entry_spawn = read_guest_str(&mut caller, spawn_ptr, spawn_len)?;
+                let s = caller.data_mut();
+                let res = s
+                    .core
+                    .session(&mut s.world)
+                    .request_level_transition(&level_id, &entry_spawn);
+                s.map_script_err(res)?;
+                Ok(0)
+            },
+        )
+        .map_err(map_err)?;
+
+    // emit_cue(cue_ptr, cue_len, x: f32, y: f32, intensity: f32) -> i32
+    linker
+        .func_wrap(
+            HOST_MODULE_NAME,
+            "emit_cue",
+            |mut caller: Caller<'_, OwnedHostState>,
+             cue_ptr: u32,
+             cue_len: u32,
+             x: f32,
+             y: f32,
+             intensity: f32|
+             -> Result<i32, wasmtime::Error> {
+                let cue_id = read_guest_str(&mut caller, cue_ptr, cue_len)?;
+                let s = caller.data_mut();
+                let res =
+                    s.core
+                        .session(&mut s.world)
+                        .emit_cue(&cue_id, Vec2::new(x, y), intensity);
+                s.map_script_err(res)?;
+                Ok(0)
+            },
+        )
+        .map_err(map_err)?;
+
+    // emit_ui_signal(key_ptr, key_len, val_ptr, val_len) -> i32
+    linker
+        .func_wrap(
+            HOST_MODULE_NAME,
+            "emit_ui_signal",
+            |mut caller: Caller<'_, OwnedHostState>,
+             key_ptr: u32,
+             key_len: u32,
+             val_ptr: u32,
+             val_len: u32|
+             -> Result<i32, wasmtime::Error> {
+                let key = read_guest_str(&mut caller, key_ptr, key_len)?;
+                let value_json = read_guest_str(&mut caller, val_ptr, val_len)?;
+                let s = caller.data_mut();
+                let res = s
+                    .core
+                    .session(&mut s.world)
+                    .emit_ui_signal(&key, &value_json);
+                s.map_script_err(res)?;
+                Ok(0)
             },
         )
         .map_err(map_err)?;

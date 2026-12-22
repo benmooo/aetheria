@@ -394,3 +394,392 @@ fn two_fresh_runs_produce_identical_output_and_fuel_consumed() {
     assert_eq!(out_a, out_b);
     assert_eq!(out_a.fuel_consumed, out_b.fuel_consumed);
 }
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ParityStats {
+    hp_bp: i64,
+    speed: f32,
+}
+
+impl aetheria_ecs::Component for ParityStats {
+    const NAME: &'static str = "combat.stats";
+}
+
+fn all_v02_caps() -> BTreeSet<ScriptCapability> {
+    [
+        ScriptCapability::ReadWorld,
+        ScriptCapability::MutateWorld,
+        ScriptCapability::ApplyImpulse,
+        ScriptCapability::SpawnPrefab,
+        ScriptCapability::Despawn,
+        ScriptCapability::LevelFlow,
+        ScriptCapability::EmitEvent,
+        ScriptCapability::EmitCue,
+        ScriptCapability::EmitUiSignal,
+        ScriptCapability::Rng,
+    ]
+    .into_iter()
+    .collect()
+}
+
+fn build_parity_world(tick: u64) -> aetheria_script::OwnedScriptWorld {
+    let mut schemas = aetheria_ecs::SchemaRegistry::new();
+    schemas.register::<ParityStats>();
+
+    let mut world = aetheria_script::OwnedScriptWorld {
+        rng_seed: 0xAE74_E21A_0000_0200 ^ tick,
+        ..Default::default()
+    };
+    world.register_component_meta(schemas.get_by_name("combat.stats").unwrap(), false);
+
+    let e1 = EntityId::new(1, 1);
+    let e2 = EntityId::new(2, 1);
+    let e7 = EntityId::new(7, 1);
+    world.positions.insert(e1, Vec2::new(4.0, 4.0));
+    world.positions.insert(e2, Vec2::new(12.0, 12.0));
+    world.positions.insert(e7, Vec2::new(8.0, 8.0));
+    world.hp_bp.insert(e1, 4_000 + (tick % 1_000) as i64);
+    for id in [e2, e7] {
+        world
+            .tags
+            .entry(id)
+            .or_default()
+            .insert("enemy".to_string());
+    }
+    world.inputs.insert(
+        0,
+        aetheria_script::ScriptInputState {
+            player_id: 0,
+            move_x: ((tick % 3) as i8) - 1,
+            move_y: 0,
+            aim_x: 0,
+            aim_y: 0,
+            action_bits: (tick & 1) as u32,
+        },
+    );
+    world.set_component_json(e1, "combat.stats", r#"{"hp_bp":4000,"speed":3.5}"#);
+    world
+}
+
+struct ParityStaticPlugin;
+
+impl aetheria_script::StaticGuestPlugin for ParityStaticPlugin {
+    fn id(&self) -> &'static str {
+        "parity_v02"
+    }
+
+    fn on_load(
+        &mut self,
+        host: &mut dyn aetheria_script::ScriptHostApi,
+        level_id: &str,
+    ) -> Result<(), aetheria_script::ScriptError> {
+        host.emit_event("on_load", &format!(r#"{{"level":"{level_id}"}}"#))?;
+        host.emit_ui_signal("stage", r#"{"z":1,"a":-0.0}"#)
+    }
+
+    fn on_tick(
+        &mut self,
+        host: &mut dyn aetheria_script::ScriptHostApi,
+        tick: u64,
+        _dt_ticks: u32,
+    ) -> Result<(), aetheria_script::ScriptError> {
+        let _inp = host.get_input(0)?;
+        let _comp = host.get_component_json(EntityId::new(1, 1), "combat.stats")?;
+        let r_hits = host.query_radius(Vec2::ZERO, 64.0, "enemy", 16)?;
+        let _aabb_hits = host.query_aabb(
+            aetheria_script::ScriptAabb::new(0.0, 0.0, 20.0, 20.0),
+            "enemy",
+            16,
+        )?;
+        let _tag_hits = host.query_tag("enemy", 16)?;
+        let roll = host.rng_next_u32(7)?;
+
+        if let Some(&first) = r_hits.first() {
+            let dx = -0.0_f32;
+            let dy = (roll & 0x0f) as f32;
+            host.apply_impulse(first, dx, dy)?;
+        }
+        if tick.is_multiple_of(10) {
+            host.spawn_prefab("spark", Vec2::new(8.0, -0.0))?;
+            host.emit_cue("sfx_tick", Vec2::new(-0.0, 2.0), -0.0)?;
+            host.emit_ui_signal("hud", r#"{"b":2,"a":-0.0}"#)?;
+        }
+        if tick.is_multiple_of(25) {
+            host.patch_component_json(
+                EntityId::new(1, 1),
+                "combat.stats",
+                r#"{"speed":-0.0,"hp_bp":3500}"#,
+            )?;
+        }
+        if tick.is_multiple_of(100) {
+            host.despawn(EntityId::new(7, 1))?;
+            host.emit_event("milestone", r#"{"ok":true}"#)?;
+        }
+        if tick == 9_999 {
+            host.request_level_transition("stage_02", "entry_a")?;
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn ten_thousand_tick_blake3_parity_wasmtime_vs_static_plugin() {
+    let wat = r#"
+    (module
+      (import "aetheria_host" "get_input" (func $get_input (param i32 i32) (result i32)))
+      (import "aetheria_host" "get_component_json" (func $get_comp (param i32 i32 i32 i32 i32 i32) (result i32)))
+      (import "aetheria_host" "query_radius" (func $query_radius (param f32 f32 f32 i32 i32 i32 i32) (result i32)))
+      (import "aetheria_host" "query_aabb" (func $query_aabb (param f32 f32 f32 f32 i32 i32 i32 i32) (result i32)))
+      (import "aetheria_host" "query_tag" (func $query_tag (param i32 i32 i32 i32) (result i32)))
+      (import "aetheria_host" "spawn_prefab" (func $spawn_prefab (param i32 i32 f32 f32) (result i32)))
+      (import "aetheria_host" "despawn" (func $despawn (param i32 i32) (result i32)))
+      (import "aetheria_host" "patch_component_json" (func $patch_comp (param i32 i32 i32 i32 i32 i32) (result i32)))
+      (import "aetheria_host" "apply_impulse" (func $apply_impulse (param i32 i32 f32 f32) (result i32)))
+      (import "aetheria_host" "request_level_transition" (func $level_tx (param i32 i32 i32 i32) (result i32)))
+      (import "aetheria_host" "emit_event" (func $emit_event (param i32 i32 i32 i32) (result i32)))
+      (import "aetheria_host" "emit_cue" (func $emit_cue (param i32 i32 f32 f32 f32) (result i32)))
+      (import "aetheria_host" "emit_ui_signal" (func $emit_ui (param i32 i32 i32 i32) (result i32)))
+      (import "aetheria_host" "rng_next_u32" (func $rng (param i32) (result i32)))
+      (memory (export "memory") 1)
+
+      ;; Scratch area at 0..512, static strings from 512 onward
+      (data (i32.const 512) "enemy")                              ;; len 5
+      (data (i32.const 528) "combat.stats")                       ;; len 12
+      (data (i32.const 544) "spark")                              ;; len 5
+      (data (i32.const 560) "sfx_tick")                           ;; len 8
+      (data (i32.const 576) "hud")                                ;; len 3
+      (data (i32.const 592) "{\"b\":2,\"a\":-0.0}")               ;; len 16
+      (data (i32.const 624) "{\"speed\":-0.0,\"hp_bp\":3500}")    ;; len 27
+      (data (i32.const 656) "milestone")                          ;; len 9
+      (data (i32.const 672) "{\"ok\":true}")                      ;; len 11
+      (data (i32.const 688) "stage_02")                           ;; len 8
+      (data (i32.const 704) "entry_a")                            ;; len 7
+      (data (i32.const 720) "on_load")                            ;; len 7
+      (data (i32.const 736) "{\"level\":\"")                      ;; len 10
+      (data (i32.const 752) "\"}")                                ;; len 2
+      (data (i32.const 768) "stage")                              ;; len 5
+      (data (i32.const 784) "{\"z\":1,\"a\":-0.0}")               ;; len 16
+
+      (func (export "alloc") (param $len i32) (result i32)
+        (i32.const 1024)
+      )
+
+      ;; Build `{"level":"<level_id>"}` into ptr 1280 and emit on_load + ui signal
+      (func (export "on_load") (param $ptr i32) (param $len i32) (result i32)
+        (memory.copy (i32.const 1280) (i32.const 736) (i32.const 10))
+        (memory.copy (i32.const 1290) (local.get $ptr) (local.get $len))
+        (memory.copy (i32.add (i32.const 1290) (local.get $len)) (i32.const 752) (i32.const 2))
+        (drop (call $emit_event (i32.const 720) (i32.const 7) (i32.const 1280) (i32.add (local.get $len) (i32.const 12))))
+        (drop (call $emit_ui (i32.const 768) (i32.const 5) (i32.const 784) (i32.const 16)))
+        (i32.const 0)
+      )
+
+      (func (export "on_tick") (param $tick i64) (param $dt i32) (result i32)
+        (local $r_hits i32)
+        (local $roll i32)
+        (drop (call $get_input (i32.const 0) (i32.const 0)))
+        (drop (call $get_comp (i32.const 1) (i32.const 1) (i32.const 528) (i32.const 12) (i32.const 256) (i32.const 128)))
+        (local.set $r_hits (call $query_radius (f32.const 0.0) (f32.const 0.0) (f32.const 64.0) (i32.const 512) (i32.const 5) (i32.const 16) (i32.const 32)))
+        (drop (call $query_aabb (f32.const 0.0) (f32.const 0.0) (f32.const 20.0) (f32.const 20.0) (i32.const 512) (i32.const 5) (i32.const 16) (i32.const 96)))
+        (drop (call $query_tag (i32.const 512) (i32.const 5) (i32.const 16) (i32.const 160)))
+        (local.set $roll (call $rng (i32.const 7)))
+
+        (if (i32.gt_s (local.get $r_hits) (i32.const 0))
+          (then
+            (drop (call $apply_impulse
+              (i32.load (i32.const 32))
+              (i32.load (i32.const 36))
+              (f32.const -0.0)
+              (f32.convert_i32_u (i32.and (local.get $roll) (i32.const 15)))
+            ))
+          )
+        )
+        (if (i64.eqz (i64.rem_u (local.get $tick) (i64.const 10)))
+          (then
+            (drop (call $spawn_prefab (i32.const 544) (i32.const 5) (f32.const 8.0) (f32.const -0.0)))
+            (drop (call $emit_cue (i32.const 560) (i32.const 8) (f32.const -0.0) (f32.const 2.0) (f32.const -0.0)))
+            (drop (call $emit_ui (i32.const 576) (i32.const 3) (i32.const 592) (i32.const 16)))
+          )
+        )
+        (if (i64.eqz (i64.rem_u (local.get $tick) (i64.const 25)))
+          (then
+            (drop (call $patch_comp (i32.const 1) (i32.const 1) (i32.const 528) (i32.const 12) (i32.const 624) (i32.const 27)))
+          )
+        )
+        (if (i64.eqz (i64.rem_u (local.get $tick) (i64.const 100)))
+          (then
+            (drop (call $despawn (i32.const 7) (i32.const 1)))
+            (drop (call $emit_event (i32.const 656) (i32.const 9) (i32.const 672) (i32.const 11)))
+          )
+        )
+        (if (i64.eq (local.get $tick) (i64.const 9999))
+          (then
+            (drop (call $level_tx (i32.const 688) (i32.const 8) (i32.const 704) (i32.const 7)))
+          )
+        )
+        (i32.const 0)
+      )
+    )
+    "#;
+
+    let caps = all_v02_caps();
+    let limits = ScriptLimits::default();
+    let mut wasm_host = build_host("parity_v02", wat, caps.clone(), 500_000);
+    let mut static_host =
+        aetheria_script::StaticPluginHost::new(Box::new(ParityStaticPlugin), caps, 500_000, limits);
+
+    let mut wasm_hasher = blake3::Hasher::new();
+    let mut static_hasher = blake3::Hasher::new();
+
+    // Verify `on_load` parity.
+    let mut load_world_w = build_parity_world(0);
+    let mut load_world_s = build_parity_world(0);
+    let w_load = wasm_host.execute_load("stage_01", &mut load_world_w);
+    let s_load = static_host.execute_load("stage_01", &mut load_world_s);
+    assert!(w_load.violations.is_empty(), "{:?}", w_load.violations);
+    assert!(s_load.violations.is_empty(), "{:?}", s_load.violations);
+    assert_eq!(w_load.queued_intents, s_load.queued_intents);
+    wasm_hasher.update(&postcard::to_allocvec(&w_load.queued_intents).unwrap());
+    static_hasher.update(&postcard::to_allocvec(&s_load.queued_intents).unwrap());
+
+    // Run 10,000 ticks and hash canonical queued intents + violations at every tick.
+    for tick in 0..10_000_u64 {
+        let mut world_w = build_parity_world(tick);
+        let mut world_s = build_parity_world(tick);
+        let w_out = wasm_host.execute_tick(Tick::new(tick), 1, &mut world_w);
+        let s_out = static_host.execute_tick(Tick::new(tick), 1, &mut world_s);
+        assert!(
+            w_out.violations.is_empty(),
+            "tick={tick}: {:?}",
+            w_out.violations
+        );
+        assert!(
+            s_out.violations.is_empty(),
+            "tick={tick}: {:?}",
+            s_out.violations
+        );
+        assert_eq!(
+            w_out.queued_intents, s_out.queued_intents,
+            "mismatch at tick {tick}"
+        );
+        wasm_hasher.update(&postcard::to_allocvec(&w_out.queued_intents).unwrap());
+        wasm_hasher.update(&postcard::to_allocvec(&w_out.violations).unwrap());
+        static_hasher.update(&postcard::to_allocvec(&s_out.queued_intents).unwrap());
+        static_hasher.update(&postcard::to_allocvec(&s_out.violations).unwrap());
+    }
+
+    assert_eq!(
+        wasm_hasher.finalize().to_hex().as_str(),
+        static_hasher.finalize().to_hex().as_str(),
+        "10,000-tick BLAKE3 hash parity mismatch between WasmtimeScriptHost and StaticPluginHost"
+    );
+}
+
+#[test]
+fn v02_guardrail_parity_capability_denied_and_invalid_float() {
+    struct DenyMutatePlugin;
+    impl aetheria_script::StaticGuestPlugin for DenyMutatePlugin {
+        fn id(&self) -> &'static str {
+            "deny_mutate"
+        }
+        fn on_load(
+            &mut self,
+            _host: &mut dyn aetheria_script::ScriptHostApi,
+            _level_id: &str,
+        ) -> Result<(), aetheria_script::ScriptError> {
+            Ok(())
+        }
+        fn on_tick(
+            &mut self,
+            host: &mut dyn aetheria_script::ScriptHostApi,
+            _tick: u64,
+            _dt_ticks: u32,
+        ) -> Result<(), aetheria_script::ScriptError> {
+            host.patch_component_json(EntityId::new(1, 1), "combat.stats", r#"{"hp_bp":1}"#)
+        }
+    }
+
+    struct InvalidCueFloatPlugin;
+    impl aetheria_script::StaticGuestPlugin for InvalidCueFloatPlugin {
+        fn id(&self) -> &'static str {
+            "bad_cue_float"
+        }
+        fn on_load(
+            &mut self,
+            _host: &mut dyn aetheria_script::ScriptHostApi,
+            _level_id: &str,
+        ) -> Result<(), aetheria_script::ScriptError> {
+            Ok(())
+        }
+        fn on_tick(
+            &mut self,
+            host: &mut dyn aetheria_script::ScriptHostApi,
+            _tick: u64,
+            _dt_ticks: u32,
+        ) -> Result<(), aetheria_script::ScriptError> {
+            host.emit_cue("sfx", Vec2::ZERO, f32::NAN)
+        }
+    }
+
+    let deny_wat = r#"
+    (module
+      (import "aetheria_host" "patch_component_json" (func $patch (param i32 i32 i32 i32 i32 i32) (result i32)))
+      (memory (export "memory") 1)
+      (data (i32.const 0) "combat.stats")
+      (data (i32.const 16) "{\"hp_bp\":1}")
+      (func (export "on_tick") (param i64 i32) (result i32)
+        (drop (call $patch (i32.const 1) (i32.const 1) (i32.const 0) (i32.const 12) (i32.const 16) (i32.const 11)))
+        (i32.const 0)
+      )
+    )
+    "#;
+    let bad_float_wat = r#"
+    (module
+      (import "aetheria_host" "emit_cue" (func $cue (param i32 i32 f32 f32 f32) (result i32)))
+      (memory (export "memory") 1)
+      (data (i32.const 0) "sfx")
+      (func (export "on_tick") (param i64 i32) (result i32)
+        (drop (call $cue (i32.const 0) (i32.const 3) (f32.const 0.0) (f32.const 0.0) (f32.const nan)))
+        (i32.const 0)
+      )
+    )
+    "#;
+
+    let read_only_caps: BTreeSet<ScriptCapability> =
+        [ScriptCapability::ReadWorld].into_iter().collect();
+    let mut w_deny = build_host("deny_mutate", deny_wat, read_only_caps.clone(), 50_000);
+    let mut s_deny = aetheria_script::StaticPluginHost::new(
+        Box::new(DenyMutatePlugin),
+        read_only_caps,
+        50_000,
+        ScriptLimits::default(),
+    );
+    let mut w1 = build_parity_world(0);
+    let mut w2 = build_parity_world(0);
+    let wd = w_deny.execute_tick(Tick::new(1), 1, &mut w1);
+    let sd = s_deny.execute_tick(Tick::new(1), 1, &mut w2);
+    assert!(wd.intents.is_empty() && sd.intents.is_empty());
+    assert_eq!(wd.violations.len(), 1);
+    assert_eq!(sd.violations.len(), 1);
+    assert_eq!(wd.violations[0].rule_id, sd.violations[0].rule_id);
+    assert!(wd.violations[0].detail.contains("ERR_CAPABILITY_DENIED"));
+    assert!(sd.violations[0].detail.contains("ERR_CAPABILITY_DENIED"));
+
+    let mut w_bad = build_host("bad_cue_float", bad_float_wat, all_v02_caps(), 50_000);
+    let mut s_bad = aetheria_script::StaticPluginHost::new(
+        Box::new(InvalidCueFloatPlugin),
+        all_v02_caps(),
+        50_000,
+        ScriptLimits::default(),
+    );
+    let mut w3 = build_parity_world(0);
+    let mut w4 = build_parity_world(0);
+    let wb = w_bad.execute_tick(Tick::new(2), 1, &mut w3);
+    let sb = s_bad.execute_tick(Tick::new(2), 1, &mut w4);
+    assert!(wb.intents.is_empty() && sb.intents.is_empty());
+    assert_eq!(wb.violations.len(), 1);
+    assert_eq!(sb.violations.len(), 1);
+    assert_eq!(wb.violations[0].rule_id, "script_invalid_float");
+    assert_eq!(sb.violations[0].rule_id, "script_invalid_float");
+}

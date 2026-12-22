@@ -1,0 +1,43 @@
+package aetheria:sim@0.2.0;
+
+interface host {
+    record entity-id { index: u32, gen: u32 }
+    record vec2 { x: f32, y: f32 }
+    record aabb { min-x: f32, min-y: f32, max-x: f32, max-y: f32 }
+    record input-state {
+        player-id: u8,
+        move-x: s8,
+        move-y: s8,
+        aim-x: s16,
+        aim-y: s16,
+        action-bits: u32,
+    }
+
+    // Read-only world & input queries (canonical EntityId order, bounded caps)
+    get-input: func(player-id: u8) -> option<input-state>;
+    get-component-json: func(id: entity-id, component: string) -> option<string>;
+    query-radius: func(center: vec2, radius: f32, tag: string, max-results: u32) -> list<entity-id>;
+    query-aabb: func(bounds: aabb, tag: string, max-results: u32) -> list<entity-id>;
+    query-tag: func(tag: string, max-results: u32) -> list<entity-id>;
+
+    // Explicit mutation intents queued & applied in canonical tick order
+    spawn-prefab: func(prefab: string, pos: vec2) -> option<entity-id>;
+    despawn: func(id: entity-id);
+    patch-component-json: func(id: entity-id, component: string, patch-json: string) -> result<_, string>;
+    apply-impulse: func(id: entity-id, dx: f32, dy: f32);
+    request-level-transition: func(level-id: string, entry-spawn: string);
+
+    // Authoritative events & downstream presentation/UI signals
+    emit-event: func(kind: string, payload-json: string);
+    emit-cue: func(cue-id: string, pos: vec2, intensity: f32);
+    emit-ui-signal: func(key: string, value-json: string);
+
+    // Deterministic subsystem PRNG (RngSubsystem::Script + stream)
+    rng-next-u32: func(stream: u32) -> u32;
+}
+
+world gameplay-system {
+    import host;
+    export on-load: func(level-id: string) -> result<_, string>;
+    export on-tick: func(tick: u64, dt-ticks: u32) -> result<_, string>;
+}
