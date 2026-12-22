@@ -57,10 +57,19 @@ flowchart TD
 
 ## Status
 
-> **Phase:** Architecture & Foundation (Legacy WebGL v0 prototype purged on 2026-12-21).
+> **Phase:** Implementation Baseline Complete — Horizon 1, Horizon 2, and Horizon 3 delivered (2026-12-22; legacy WebGL v0 prototype purged on 2026-12-21).
+
+Delivered baseline:
+- 13-crate deterministic Rust workspace targeting native and `wasm32-unknown-unknown`, with a 10,000-tick cross-architecture determinism gate (`x86_64`, `ARM64`, `wasm32`).
+- 9 namespaces / 36 commands exposed through `aetheria` CLI, `aetheriad` JSON-RPC daemon, and clean-`stdio` MCP server.
+- Tier-0 semantic perception, Tier-1 `tiny-skia` rendering, and Tier-2 `wgpu` six-pass render graph with headless readback.
+- Invariant monitors, reachability solvers, synthetic playtests, counterexample minimization, parameter sweeps, distributed bot-farm sharding, and worktree contracts.
+- Wasmtime/WIT scripting host behind native-only `wasmtime-host`, content guardrails, 2D roguelike blueprint, standalone WASM slice export, and the TS/React Director Console.
 
 - **Documentation Hub:** [docs/README.md](docs/README.md)
-- **RFC:** [RFC-0001: Aetheria Architecture & Tech Stack Blueprint](docs/rfc/0001-aetheria-architecture.md)
+- **RFCs:**
+  - [RFC-0001: Aetheria Architecture & Tech Stack Blueprint](docs/rfc/0001-aetheria-architecture.md)
+  - [RFC-0002: Production Player Runtime, Multi-Genre Architecture, Agentic Benchmarks & Rollback Netcode](docs/rfc/0002-production-runtime-multi-genre-and-rollback.md) *(Proposed)*
 - **ADRs:**
   - [ADR-0001: Core Tech Stack Selection](docs/adr/0001-tech-stack.md)
   - [ADR-0002: Determinism, Snapshotting & Structural Diffing](docs/adr/0002-determinism-and-snapshotting.md)
@@ -70,12 +79,17 @@ flowchart TD
   - [ADR-0006: Verification Harness, Reachability Solvers & Synthetic QA](docs/adr/0006-verification-harness-and-synthetic-qa.md)
   - [ADR-0007: ECS Memory Model, `EntityId` Recycling & Schema Evolution](docs/adr/0007-ecs-memory-model-and-schema-evolution.md)
   - [ADR-0008: Modern `wgpu` Tier-2 Render Graph, Analytical 2D SDF Lighting & PostFX](docs/adr/0008-wgpu-render-graph-and-2d-lighting.md)
+  - [ADR-0009: Live Player Runtime, 2D Art/Normal-Map Pipeline, Audio, Declarative UI & Meta Saves](docs/adr/0009-live-player-runtime-2d-art-audio-and-ui.md) *(Proposed, H4)*
+  - [ADR-0010: Engine/Game Decoupling, WIT `aetheria:sim@0.2.0` & Cross-Target Script Parity](docs/adr/0010-engine-game-decoupling-and-cross-target-scripting.md) *(Proposed, H5)*
+  - [ADR-0011: E2E Agentic Benchmarks, Automated AI Asset Ingestion & Game-Feel Telemetry](docs/adr/0011-agentic-benchmarks-asset-pipeline-and-game-feel.md) *(Proposed, H6)*
+  - [ADR-0012: Deterministic Rollback Netcode & Commercial Release Engineering](docs/adr/0012-deterministic-rollback-netcode-and-release-engineering.md) *(Proposed, H7)*
 - **Specifications:**
   - [File Formats & Binary Snapshot Layout](docs/specs/file-formats.md)
   - [Command Protocol, CLI & Error Taxonomy](docs/specs/protocol-and-cli.md)
   - [`aetheria-blueprint` — 2D Action-Roguelike](docs/specs/blueprint-roguelike.md)
   - [CI Pipeline, Compiler Policy & Multi-Agent Studio Gates](docs/specs/ci-and-quality-gates.md)
-- **Roadmap & Linear Tracking:** [docs/roadmap.md](docs/roadmap.md)
+  - [Horizons 4–7 Execution Spec (Swarm-Ready)](docs/specs/horizons-4-to-7-execution-spec.md) *(Proposed)*
+- **Roadmap:** [docs/roadmap.md](docs/roadmap.md) *(H4+ Git-native)*
 
 ## License
 
