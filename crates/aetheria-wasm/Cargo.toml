@@ -18,6 +18,7 @@ aetheria-blueprint = { workspace = true }
 aetheria-perception = { workspace = true }
 aetheria-verify = { workspace = true }
 aetheria-spec = { workspace = true }
+aetheria-net = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 blake3 = { workspace = true }

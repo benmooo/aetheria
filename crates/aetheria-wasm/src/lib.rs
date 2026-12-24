@@ -6,9 +6,11 @@
 
 use std::alloc::{Layout, alloc, dealloc};
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::ptr;
 use std::slice;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use aetheria_blueprint::{
     BENCHMARK_CHECKPOINT_STRIDE, BENCHMARK_LEVEL_ID, BENCHMARK_SEED, build_blueprint_sim,
@@ -16,6 +18,7 @@ use aetheria_blueprint::{
 };
 use aetheria_ecs::{EntityId, World};
 use aetheria_math::{StateHash, StateHasher, Tick, canonicalize_f32};
+use aetheria_net::{NetError, NetTransport, RollbackConfig, RollbackEvent, RollbackSession};
 use aetheria_perception::{
     DigestConfig, DigestMode, DrawCmd, DrawLayer, DrawShape, FONT_ADVANCE, FONT_HEIGHT, LayerMask,
     RectF32, Rgba8, build_draw_list, build_semantic_digest, render_frame,
@@ -27,8 +30,8 @@ use aetheria_script::{
     DEFAULT_MAX_QUERY_RESULTS, DEFAULT_MAX_UI_SIGNALS_PER_TICK, ScriptCapability, ScriptRegistry,
 };
 use aetheria_sim::{
-    HoldMode, InputFrame, InvariantViolation, PresentationCue, ReplayCheckpoint, ReplayInputEntry,
-    ReplayLog, SimRunner, SimWorld,
+    HoldMode, InputFrame, InvariantViolation, PresentationCue, Profiler, ReplayCheckpoint,
+    ReplayInputEntry, ReplayLog, SimRunner, SimWorld,
 };
 use aetheria_spec::CompiledProject;
 use aetheria_verify::solve_level_reachability;
@@ -38,6 +41,130 @@ use serde_json::{Value, json};
 const DEFAULT_LEVEL_ID: &str = "floor_01_hub";
 const DEFAULT_PLAYER_DIAMETER: f32 = 12.0;
 const MAX_RENDER_DIM: u32 = 2048;
+/// Matches `viewer/src/engine/webrtcTransport.ts` `DEFAULT_MAX_PACKET_BYTES`.
+const DEFAULT_MAX_PACKET_BYTES: usize = 1200;
+/// Matches `viewer/src/engine/webrtcTransport.ts` `DEFAULT_MAX_RECV_QUEUE`.
+const DEFAULT_MAX_RECV_QUEUE: usize = 1024;
+const DEFAULT_MAX_SEND_QUEUE: usize = 1024;
+
+#[derive(Default)]
+struct QueueTransportState {
+    recv_queue: VecDeque<(u8, Vec<u8>)>,
+    send_queue: VecDeque<(u8, Vec<u8>)>,
+    rtt_ms: BTreeMap<u8, u32>,
+    dropped_recv_overflow: u64,
+    dropped_send_overflow: u64,
+}
+
+/// Minimal in-memory [`NetTransport`] bridge between `aetheria_net::RollbackSession`
+/// and the browser `WebRtcTransport` (`viewer/src/engine/webrtcTransport.ts`).
+#[derive(Clone, Default)]
+struct QueueTransport {
+    num_players: u8,
+    inner: Arc<Mutex<QueueTransportState>>,
+}
+
+impl QueueTransport {
+    fn new(num_players: u8) -> Self {
+        Self {
+            num_players,
+            inner: Arc::new(Mutex::new(QueueTransportState::default())),
+        }
+    }
+
+    fn push_recv(&self, from_peer: u8, packet: Vec<u8>) -> Result<usize, NetError> {
+        if from_peer >= self.num_players {
+            return Err(NetError::InvalidPeer {
+                peer_id: from_peer,
+                num_players: self.num_players,
+            });
+        }
+        let mut guard = self
+            .inner
+            .lock()
+            .map_err(|_| NetError::Transport("QueueTransport mutex poisoned".to_string()))?;
+        if guard.recv_queue.len() >= DEFAULT_MAX_RECV_QUEUE {
+            guard.recv_queue.pop_front();
+            guard.dropped_recv_overflow = guard.dropped_recv_overflow.saturating_add(1);
+        }
+        guard.recv_queue.push_back((from_peer, packet));
+        Ok(guard.recv_queue.len())
+    }
+
+    fn drain_send(&self) -> (Vec<(u8, Vec<u8>)>, u64) {
+        self.inner.lock().map_or_else(
+            |_| (Vec::new(), 0),
+            |mut guard| {
+                let packets = guard.send_queue.drain(..).collect();
+                (packets, guard.dropped_send_overflow)
+            },
+        )
+    }
+
+    fn outbound_len(&self) -> usize {
+        self.inner.lock().map_or(0, |guard| guard.send_queue.len())
+    }
+}
+
+impl NetTransport for QueueTransport {
+    fn send(&mut self, peer_id: u8, packet: &[u8]) -> Result<(), NetError> {
+        if peer_id >= self.num_players {
+            return Err(NetError::InvalidPeer {
+                peer_id,
+                num_players: self.num_players,
+            });
+        }
+        let mut guard = self
+            .inner
+            .lock()
+            .map_err(|_| NetError::Transport("QueueTransport mutex poisoned".to_string()))?;
+        if guard.send_queue.len() >= DEFAULT_MAX_SEND_QUEUE {
+            guard.send_queue.pop_front();
+            guard.dropped_send_overflow = guard.dropped_send_overflow.saturating_add(1);
+        }
+        guard.send_queue.push_back((peer_id, packet.to_vec()));
+        Ok(())
+    }
+
+    fn poll_recv(&mut self) -> Vec<(u8, Vec<u8>)> {
+        self.inner.lock().map_or_else(
+            |_| Vec::new(),
+            |mut guard| guard.recv_queue.drain(..).collect(),
+        )
+    }
+
+    fn estimated_rtt_ms(&self, peer_id: u8) -> u32 {
+        self.inner
+            .lock()
+            .map_or(0, |guard| guard.rtt_ms.get(&peer_id).copied().unwrap_or(0))
+    }
+}
+
+struct WasmNetSession {
+    session: RollbackSession<SimWorld, QueueTransport>,
+    transport: QueueTransport,
+    pending_events: Vec<RollbackEvent>,
+}
+
+impl WasmNetSession {
+    fn record_events(&mut self, events: Vec<RollbackEvent>) {
+        if let Some(profiler) = self.session.sim_mut().profiler_mut()
+            && profiler.is_enabled()
+        {
+            for ev in &events {
+                if let RollbackEvent::RollbackExecuted {
+                    from_tick, depth, ..
+                } = ev
+                {
+                    let start_us = profiler.now_us();
+                    let end_us = profiler.now_us();
+                    profiler.record_rollback_depth(Tick::new(*from_tick), *depth, start_us, end_us);
+                }
+            }
+        }
+        self.pending_events.extend(events);
+    }
+}
 
 struct WasmWorld {
     sim: SimWorld,
@@ -129,6 +256,7 @@ impl WasmWorld {
 struct RuntimeState {
     next_handle: u32,
     worlds: BTreeMap<u32, WasmWorld>,
+    net_sessions: BTreeMap<u32, WasmNetSession>,
     result_buf: Vec<u8>,
     rgba_buf: Vec<u8>,
 }
@@ -143,17 +271,37 @@ impl RuntimeState {
         h
     }
 
-    fn set_result_json(&mut self, value: &Value) -> usize {
-        let bytes = serde_json::to_vec(value)
-            .unwrap_or_else(|e| format!(r#"{{"error":"json encode failed: {e}"}}"#).into_bytes());
+    fn set_result_bytes(&mut self, bytes: Vec<u8>) -> usize {
         let len = bytes.len();
         self.result_buf = bytes;
         len
     }
 
+    fn set_result_json(&mut self, value: &Value) -> usize {
+        let bytes = serde_json::to_vec(value)
+            .unwrap_or_else(|e| format!(r#"{{"error":"json encode failed: {e}"}}"#).into_bytes());
+        self.set_result_bytes(bytes)
+    }
+
     fn set_error(&mut self, message: &str) -> usize {
         let val = json!({ "error": message });
         self.set_result_json(&val)
+    }
+
+    fn sim_mut_for_handle(&mut self, handle: u32) -> Option<&mut SimWorld> {
+        if let Some(ww) = self.worlds.get_mut(&handle) {
+            return Some(&mut ww.sim);
+        }
+        self.net_sessions
+            .get_mut(&handle)
+            .map(|ns| ns.session.sim_mut())
+    }
+
+    fn sim_for_handle(&self, handle: u32) -> Option<&SimWorld> {
+        if let Some(ww) = self.worlds.get(&handle) {
+            return Some(&ww.sim);
+        }
+        self.net_sessions.get(&handle).map(|ns| ns.session.sim())
     }
 }
 
@@ -168,18 +316,21 @@ fn with_state<R>(f: impl FnOnce(&mut RuntimeState) -> R) -> R {
     })
 }
 
-fn read_utf8_slice(ptr: *const u8, len: usize) -> Result<String, &'static str> {
+fn read_bytes_slice(ptr: *const u8, len: usize) -> Result<Vec<u8>, &'static str> {
     if len == 0 {
-        return Ok(String::new());
+        return Ok(Vec::new());
     }
     if ptr.is_null() {
         return Err("null input pointer");
     }
     // SAFETY: Caller supplies a valid guest/host linear-memory range of length `len`.
     let bytes = unsafe { slice::from_raw_parts(ptr, len) };
-    std::str::from_utf8(bytes)
-        .map(ToOwned::to_owned)
-        .map_err(|_| "invalid UTF-8 input")
+    Ok(bytes.to_vec())
+}
+
+fn read_utf8_slice(ptr: *const u8, len: usize) -> Result<String, &'static str> {
+    let bytes = read_bytes_slice(ptr, len)?;
+    String::from_utf8(bytes).map_err(|_| "invalid UTF-8 input")
 }
 
 /// Allocates `len` bytes in guest linear memory for passing string/JSON inputs.
@@ -1928,6 +2079,386 @@ pub extern "C" fn aetheria_script_validate_intent_json(
     with_state(|s| s.set_result_json(&report))
 }
 
+#[derive(Debug, Default, Deserialize)]
+struct NetSessionCreateInput {
+    level_id: Option<String>,
+    seed: Option<u64>,
+    num_players: Option<u8>,
+    local_player_id: Option<u8>,
+    max_rollback_ticks: Option<u32>,
+    input_delay_ticks: Option<u32>,
+    input_redundancy_frames: Option<u8>,
+    sync_check_interval_ticks: Option<u32>,
+    max_prediction_stall_ticks: Option<u32>,
+    checkpoint_every: Option<u64>,
+    max_retained: Option<usize>,
+}
+
+/// Creates a browser WebRTC rollback session handle (`>= 1`) backed by
+/// [`aetheria_net::RollbackSession`] and an in-memory [`QueueTransport`].
+///
+/// Returns `0` with error JSON written to the result buffer on failure.
+#[unsafe(no_mangle)]
+pub extern "C" fn net_session_create(config_ptr: *const u8, config_len: usize) -> u32 {
+    let raw = match read_utf8_slice(config_ptr, config_len) {
+        Ok(s) => s,
+        Err(msg) => {
+            with_state(|s| s.set_error(msg));
+            return 0;
+        }
+    };
+    let input: NetSessionCreateInput = if raw.trim().is_empty() {
+        NetSessionCreateInput::default()
+    } else {
+        match serde_json::from_str(&raw) {
+            Ok(cfg) => cfg,
+            Err(err) => {
+                with_state(|s| s.set_error(&format!("invalid net_session config JSON: {err}")));
+                return 0;
+            }
+        }
+    };
+
+    let defaults = RollbackConfig::default();
+    let config = RollbackConfig {
+        num_players: input.num_players.unwrap_or(defaults.num_players),
+        local_player_id: input.local_player_id.unwrap_or(defaults.local_player_id),
+        max_rollback_ticks: input
+            .max_rollback_ticks
+            .unwrap_or(defaults.max_rollback_ticks),
+        input_delay_ticks: input
+            .input_delay_ticks
+            .unwrap_or(defaults.input_delay_ticks),
+        input_redundancy_frames: input
+            .input_redundancy_frames
+            .unwrap_or(defaults.input_redundancy_frames),
+        sync_check_interval_ticks: input
+            .sync_check_interval_ticks
+            .unwrap_or(defaults.sync_check_interval_ticks),
+        max_prediction_stall_ticks: input
+            .max_prediction_stall_ticks
+            .unwrap_or(defaults.max_prediction_stall_ticks),
+    };
+    if let Err(err) = config.validate() {
+        with_state(|s| s.set_error(&err.to_string()));
+        return 0;
+    }
+
+    let level_id = input
+        .level_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(DEFAULT_LEVEL_ID)
+        .to_string();
+    let seed = input.seed.unwrap_or(0);
+    let checkpoint_every = input.checkpoint_every.unwrap_or(1).max(1);
+    let min_retained = (config.max_prediction_stall_ticks as usize)
+        .saturating_add(config.max_rollback_ticks as usize)
+        .saturating_add(16)
+        .max(64);
+    let max_retained = input.max_retained.unwrap_or(min_retained).max(min_retained);
+
+    let sim = match build_blueprint_sim(&level_id, seed, checkpoint_every, max_retained) {
+        Ok(s) => s,
+        Err(err) => {
+            with_state(|s| s.set_error(&err.to_string()));
+            return 0;
+        }
+    };
+    let spec_hash = sim.project().spec_hash.to_hex();
+    let transport = QueueTransport::new(config.num_players);
+    let session = match RollbackSession::new(sim, transport.clone(), config.clone()) {
+        Ok(s) => s.with_seed(seed).with_spec_hash(spec_hash.clone()),
+        Err(err) => {
+            with_state(|s| s.set_error(&err.to_string()));
+            return 0;
+        }
+    };
+
+    with_state(|s| {
+        let handle = s.alloc_handle();
+        let tick = session.tick().as_u64();
+        let hash = session.sim().last_hash().to_hex();
+        let confirmed_state_tick = session.confirmed_state_tick().as_u64();
+        let is_stalled = session.is_stalled();
+        s.net_sessions.insert(
+            handle,
+            WasmNetSession {
+                session,
+                transport,
+                pending_events: Vec::new(),
+            },
+        );
+        s.set_result_json(&json!({
+            "handle": handle,
+            "level_id": level_id,
+            "seed": seed,
+            "spec_hash": spec_hash,
+            "num_players": config.num_players,
+            "local_player_id": config.local_player_id,
+            "tick": tick,
+            "hash": hash,
+            "confirmed_state_tick": confirmed_state_tick,
+            "is_stalled": is_stalled,
+            "max_rollback_ticks": config.max_rollback_ticks,
+            "input_delay_ticks": config.input_delay_ticks,
+            "sync_check_interval_ticks": config.sync_check_interval_ticks,
+        }));
+        handle
+    })
+}
+
+/// Advances rollback session `handle` by one fixed tick with the supplied local input.
+#[unsafe(no_mangle)]
+pub extern "C" fn net_session_step(
+    handle: u32,
+    move_x: i32,
+    move_y: i32,
+    aim_x: i32,
+    aim_y: i32,
+    buttons: u32,
+) -> usize {
+    with_state(|s| {
+        let Some(ns) = s.net_sessions.get_mut(&handle) else {
+            return s.set_error(&format!("unknown net session handle {handle}"));
+        };
+        let local_id = ns.session.config().local_player_id;
+        let frame = InputFrame::new(
+            local_id,
+            move_x.clamp(-1, 1) as i8,
+            move_y.clamp(-1, 1) as i8,
+            aim_x.clamp(-32767, 32767) as i16,
+            aim_y.clamp(-32767, 32767) as i16,
+            (buttons & 0xFFFF) as u16,
+        );
+        match ns.session.advance_tick(frame) {
+            Ok(events) => {
+                let events_emitted = events.len();
+                ns.record_events(events);
+                let cues = ns.session.drain_presentation_cues();
+                let tick = ns.session.tick().as_u64();
+                let hash = ns.session.sim().last_hash().to_hex();
+                let confirmed_state_tick = ns.session.confirmed_state_tick().as_u64();
+                let is_stalled = ns.session.is_stalled();
+                let outbound_packets = ns.transport.outbound_len();
+                let events_pending = ns.pending_events.len();
+                let stats = ns.session.stats();
+                s.set_result_json(&json!({
+                    "tick": tick,
+                    "hash": hash,
+                    "confirmed_state_tick": confirmed_state_tick,
+                    "is_stalled": is_stalled,
+                    "events_emitted": events_emitted,
+                    "events_pending": events_pending,
+                    "outbound_packets": outbound_packets,
+                    "presentation_cues": cues,
+                    "stats": stats,
+                }))
+            }
+            Err(err) => s.set_error(&err.to_string()),
+        }
+    })
+}
+
+/// Enqueues an inbound binary datagram from `peer_id` into rollback session `handle`'s
+/// transport queue (matching `WebRtcTransport.pollRecv()`).
+#[unsafe(no_mangle)]
+pub extern "C" fn net_session_push_recv(
+    handle: u32,
+    peer_id: u32,
+    packet_ptr: *const u8,
+    packet_len: usize,
+) -> usize {
+    if peer_id > u32::from(u8::MAX) {
+        return with_state(|s| s.set_error(&format!("invalid peer_id {peer_id}")));
+    }
+    if packet_len == 0 {
+        return with_state(|s| s.set_error("empty packet payload"));
+    }
+    if packet_len > DEFAULT_MAX_PACKET_BYTES {
+        return with_state(|s| {
+            s.set_error(&format!(
+                "ERR_PACKET_TOO_LARGE: packet size {packet_len} exceeds {DEFAULT_MAX_PACKET_BYTES}"
+            ))
+        });
+    }
+    let bytes = match read_bytes_slice(packet_ptr, packet_len) {
+        Ok(b) => b,
+        Err(msg) => return with_state(|s| s.set_error(msg)),
+    };
+    with_state(|s| {
+        let Some(ns) = s.net_sessions.get_mut(&handle) else {
+            return s.set_error(&format!("unknown net session handle {handle}"));
+        };
+        let from_peer = peer_id as u8;
+        match ns.transport.push_recv(from_peer, bytes) {
+            Ok(queued_recv) => s.set_result_json(&json!({
+                "ok": true,
+                "peer_id": from_peer,
+                "bytes": packet_len,
+                "queued_recv": queued_recv,
+            })),
+            Err(err) => s.set_error(&err.to_string()),
+        }
+    })
+}
+
+/// Drains all outbound `(peer_id, bytes)` packets queued by rollback session `handle`
+/// for transmission over the browser `WebRtcTransport`.
+#[unsafe(no_mangle)]
+pub extern "C" fn net_session_drain_send(handle: u32) -> usize {
+    with_state(|s| {
+        let Some(ns) = s.net_sessions.get(&handle) else {
+            return s.set_error(&format!("unknown net session handle {handle}"));
+        };
+        let (drained, dropped_send_overflow) = ns.transport.drain_send();
+        let packets: Vec<Value> = drained
+            .into_iter()
+            .map(|(peer_id, bytes)| {
+                json!({
+                    "peer_id": peer_id,
+                    "bytes": bytes,
+                })
+            })
+            .collect();
+        let count = packets.len();
+        s.set_result_json(&json!({
+            "count": count,
+            "packets": packets,
+            "dropped_send_overflow": dropped_send_overflow,
+        }))
+    })
+}
+
+/// Polls incoming packets (triggering any needed rollback/checksum processing) and drains
+/// all pending [`RollbackEvent`]s and deduplicated [`PresentationCue`]s.
+#[unsafe(no_mangle)]
+pub extern "C" fn net_session_poll_events(handle: u32) -> usize {
+    with_state(|s| {
+        let Some(ns) = s.net_sessions.get_mut(&handle) else {
+            return s.set_error(&format!("unknown net session handle {handle}"));
+        };
+        if let Err(err) = ns.session.poll_network().map(|ev| ns.record_events(ev)) {
+            return s.set_error(&err.to_string());
+        }
+        let events: Vec<RollbackEvent> = std::mem::take(&mut ns.pending_events);
+        let cues = ns.session.drain_presentation_cues();
+        let tick = ns.session.tick().as_u64();
+        let hash = ns.session.sim().last_hash().to_hex();
+        let confirmed_state_tick = ns.session.confirmed_state_tick().as_u64();
+        let is_stalled = ns.session.is_stalled();
+        let stats = ns.session.stats();
+        s.set_result_json(&json!({
+            "tick": tick,
+            "hash": hash,
+            "confirmed_state_tick": confirmed_state_tick,
+            "is_stalled": is_stalled,
+            "events": events,
+            "presentation_cues": cues,
+            "stats": stats,
+        }))
+    })
+}
+
+/// Destroys rollback session handle `handle`.
+#[unsafe(no_mangle)]
+pub extern "C" fn net_session_destroy(handle: u32) {
+    with_state(|s| {
+        s.net_sessions.remove(&handle);
+    });
+}
+
+/// Enables opt-in `aetheria_sim::Profiler` collection on a world or net session handle.
+///
+/// Uses a deterministic monotonic counter clock (zero `std::time::Instant`, `wasm32`-safe)
+/// and never affects simulation `BLAKE3` state hashes.
+#[unsafe(no_mangle)]
+pub extern "C" fn profiler_enable(handle: u32) -> usize {
+    with_state(|s| {
+        let Some(sim) = s.sim_mut_for_handle(handle) else {
+            return s.set_error(&format!("unknown handle {handle}"));
+        };
+        if let Some(profiler) = sim.profiler_mut() {
+            profiler.set_enabled(true);
+        } else {
+            let clock = Arc::new(AtomicU64::new(0));
+            let clock_ref = Arc::clone(&clock);
+            sim.enable_profiler(Profiler::new(move || {
+                clock_ref.fetch_add(1, Ordering::Relaxed)
+            }));
+        }
+        let span_count = sim.profiler().map_or(0, |p| p.spans().len());
+        let counter_count = sim.profiler().map_or(0, |p| p.counters().len());
+        s.set_result_json(&json!({
+            "ok": true,
+            "handle": handle,
+            "enabled": true,
+            "span_count": span_count,
+            "counter_count": counter_count,
+        }))
+    })
+}
+
+/// Disables opt-in `aetheria_sim::Profiler` collection on `handle` without discarding
+/// previously captured spans.
+#[unsafe(no_mangle)]
+pub extern "C" fn profiler_disable(handle: u32) -> usize {
+    with_state(|s| {
+        let Some(sim) = s.sim_mut_for_handle(handle) else {
+            return s.set_error(&format!("unknown handle {handle}"));
+        };
+        if let Some(profiler) = sim.profiler_mut() {
+            profiler.set_enabled(false);
+        }
+        let span_count = sim.profiler().map_or(0, |p| p.spans().len());
+        let counter_count = sim.profiler().map_or(0, |p| p.counters().len());
+        s.set_result_json(&json!({
+            "ok": true,
+            "handle": handle,
+            "enabled": false,
+            "span_count": span_count,
+            "counter_count": counter_count,
+        }))
+    })
+}
+
+/// Exports captured profiler spans and counters as Chrome Trace Event Format JSON
+/// (compatible with Perfetto and `speedscope`).
+#[unsafe(no_mangle)]
+pub extern "C" fn profiler_export_trace_json(handle: u32) -> usize {
+    with_state(|s| {
+        let Some(sim) = s.sim_for_handle(handle) else {
+            return s.set_error(&format!("unknown handle {handle}"));
+        };
+        let trace = sim
+            .profiler()
+            .map_or_else(|| Profiler::disabled().to_chrome_trace(), Profiler::to_chrome_trace);
+        match trace.to_json() {
+            Ok(text) => s.set_result_bytes(text.into_bytes()),
+            Err(err) => s.set_error(&err.to_string()),
+        }
+    })
+}
+
+/// Exports captured profiler spans as a deterministic JSON percentile summary
+/// (`p50`/`p95`/`p99`/`max` microseconds per phase).
+#[unsafe(no_mangle)]
+pub extern "C" fn profiler_export_summary_json(handle: u32) -> usize {
+    with_state(|s| {
+        let Some(sim) = s.sim_for_handle(handle) else {
+            return s.set_error(&format!("unknown handle {handle}"));
+        };
+        let summary = sim
+            .profiler()
+            .map_or_else(|| Profiler::disabled().summary(), Profiler::summary);
+        match summary.to_json() {
+            Ok(text) => s.set_result_bytes(text.into_bytes()),
+            Err(err) => s.set_error(&err.to_string()),
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2166,5 +2697,222 @@ mod tests {
         assert!(codes.contains(&"ERR_CAPABILITY_DENIED"));
         assert!(codes.contains(&"script_invalid_float"));
         assert!(codes.contains(&"ERR_PAYLOAD_TOO_LARGE"));
+    }
+
+    fn create_net_session(cfg: &Value) -> u32 {
+        let text = serde_json::to_string(cfg).expect("encode net session config");
+        net_session_create(text.as_ptr(), text.len())
+    }
+
+    fn relay_packets(from: u32, from_peer: u32, to: u32, to_peer: u32) -> usize {
+        let drained = read_result(net_session_drain_send(from));
+        let packets = drained["packets"].as_array().expect("packets array");
+        let mut delivered = 0usize;
+        for pkt in packets {
+            let target = pkt["peer_id"].as_u64().expect("peer_id") as u32;
+            if target != to_peer {
+                continue;
+            }
+            let bytes: Vec<u8> = pkt["bytes"]
+                .as_array()
+                .expect("bytes array")
+                .iter()
+                .map(|v| v.as_u64().expect("byte") as u8)
+                .collect();
+            let push_res = read_result(net_session_push_recv(
+                to,
+                from_peer,
+                bytes.as_ptr(),
+                bytes.len(),
+            ));
+            assert_eq!(push_res["ok"], true);
+            delivered += 1;
+        }
+        delivered
+    }
+
+    #[test]
+    fn net_session_two_peer_bridge_converges_and_rolls_back() {
+        let h0 = create_net_session(&json!({
+            "level_id": "floor_01_hub",
+            "seed": 1234,
+            "num_players": 2,
+            "local_player_id": 0,
+            "max_rollback_ticks": 8,
+            "input_delay_ticks": 2,
+            "input_redundancy_frames": 4,
+            "sync_check_interval_ticks": 10,
+            "max_prediction_stall_ticks": 12
+        }));
+        let h1 = create_net_session(&json!({
+            "level_id": "floor_01_hub",
+            "seed": 1234,
+            "num_players": 2,
+            "local_player_id": 1,
+            "max_rollback_ticks": 8,
+            "input_delay_ticks": 2,
+            "input_redundancy_frames": 4,
+            "sync_check_interval_ticks": 10,
+            "max_prediction_stall_ticks": 12
+        }));
+        assert!(h0 >= 1 && h1 >= 1 && h0 != h1);
+
+        let mut p0_saw_checksum_ok = false;
+        let mut p1_saw_rollback = false;
+        let mut delayed_from_0: Vec<(u32, Vec<u8>)> = Vec::new();
+
+        for tick in 0..24u32 {
+            let p0_mx = i32::from((3..12).contains(&tick));
+            let p1_mx = if (5..15).contains(&tick) { -1 } else { 0 };
+            let p0_btn = if tick % 6 == 0 { 1 } else { 0 };
+            let _ = read_result(net_session_step(h0, p0_mx, 0, 32767, 0, p0_btn));
+            let _ = read_result(net_session_step(h1, p1_mx, 0, -32767, 0, 0));
+
+            // Deliver peer 1 -> peer 0 immediately every tick.
+            let _ = relay_packets(h1, 1, h0, 0);
+
+            // Hold peer 0 -> peer 1 packets for ticks 3..=6 to force a misprediction rollback.
+            let drained0 = read_result(net_session_drain_send(h0));
+            for pkt in drained0["packets"].as_array().expect("packets array") {
+                let bytes: Vec<u8> = pkt["bytes"]
+                    .as_array()
+                    .expect("bytes")
+                    .iter()
+                    .map(|v| v.as_u64().expect("u8") as u8)
+                    .collect();
+                if (3..=6).contains(&tick) {
+                    delayed_from_0.push((0, bytes));
+                } else {
+                    let res = read_result(net_session_push_recv(h1, 0, bytes.as_ptr(), bytes.len()));
+                    assert_eq!(res["ok"], true);
+                }
+            }
+            if tick == 7 {
+                for (from_peer, bytes) in delayed_from_0.drain(..) {
+                    let res = read_result(net_session_push_recv(
+                        h1,
+                        from_peer,
+                        bytes.as_ptr(),
+                        bytes.len(),
+                    ));
+                    assert_eq!(res["ok"], true);
+                }
+            }
+
+            let ev0 = read_result(net_session_poll_events(h0));
+            let ev1 = read_result(net_session_poll_events(h1));
+            for ev in ev0["events"].as_array().expect("events0") {
+                if ev.get("ChecksumOk").is_some() {
+                    p0_saw_checksum_ok = true;
+                }
+                assert!(ev.get("DesyncDetected").is_none(), "unexpected desync on p0");
+            }
+            for ev in ev1["events"].as_array().expect("events1") {
+                if ev.get("RollbackExecuted").is_some() {
+                    p1_saw_rollback = true;
+                }
+                assert!(ev.get("DesyncDetected").is_none(), "unexpected desync on p1");
+            }
+        }
+
+        // Flush any remaining packets so both peers converge on identical hashes.
+        for _ in 0..4 {
+            let _ = relay_packets(h0, 0, h1, 1);
+            let _ = relay_packets(h1, 1, h0, 0);
+            let ev0 = read_result(net_session_poll_events(h0));
+            let ev1 = read_result(net_session_poll_events(h1));
+            for ev in ev0["events"].as_array().expect("events0") {
+                if ev.get("ChecksumOk").is_some() {
+                    p0_saw_checksum_ok = true;
+                }
+                assert!(ev.get("DesyncDetected").is_none(), "unexpected desync on p0");
+            }
+            for ev in ev1["events"].as_array().expect("events1") {
+                assert!(ev.get("DesyncDetected").is_none(), "unexpected desync on p1");
+            }
+        }
+
+        let s0 = read_result(net_session_poll_events(h0));
+        let s1 = read_result(net_session_poll_events(h1));
+        assert!(p1_saw_rollback, "expected delayed input to trigger rollback on peer 1");
+        assert!(p0_saw_checksum_ok, "expected ChecksumOk on peer 0");
+        assert_eq!(s0["tick"], s1["tick"]);
+        assert_eq!(s0["hash"], s1["hash"]);
+
+        net_session_destroy(h0);
+        net_session_destroy(h1);
+    }
+
+    #[test]
+    fn net_session_validation_errors_are_structured() {
+        let bad = create_net_session(&json!({ "num_players": 1 }));
+        assert_eq!(bad, 0);
+        let err = read_result(with_state(|s| s.result_buf.len()));
+        assert!(err["error"].is_string());
+
+        let h = create_net_session(&json!({ "num_players": 2, "local_player_id": 0 }));
+        assert!(h >= 1);
+
+        let oversized = vec![0u8; DEFAULT_MAX_PACKET_BYTES + 1];
+        let ov_res = read_result(net_session_push_recv(
+            h,
+            1,
+            oversized.as_ptr(),
+            oversized.len(),
+        ));
+        assert!(ov_res["error"].as_str().unwrap().contains("ERR_PACKET_TOO_LARGE"));
+
+        let bad_peer = read_result(net_session_push_recv(h, 9, [1u8, 2].as_ptr(), 2));
+        assert!(bad_peer["error"].is_string());
+
+        net_session_destroy(h);
+        let missing = read_result(net_session_drain_send(h));
+        assert!(missing["error"].is_string());
+    }
+
+    #[test]
+    fn profiler_exports_preserve_hashes_and_emit_chrome_trace_and_summary() {
+        let h_plain = create_test_world("floor_01_hub", 77, 5);
+        let h_prof = create_test_world("floor_01_hub", 77, 5);
+
+        let en = read_result(profiler_enable(h_prof));
+        assert_eq!(en["ok"], true);
+        assert_eq!(en["enabled"], true);
+
+        let plain = read_result(aetheria_step(h_plain, 1, 0, 32767, 0, 1, 8));
+        let prof = read_result(aetheria_step(h_prof, 1, 0, 32767, 0, 1, 8));
+        assert_eq!(plain["hash"], prof["hash"]);
+
+        let dis = read_result(profiler_disable(h_prof));
+        assert_eq!(dis["ok"], true);
+        assert_eq!(dis["enabled"], false);
+        let captured_spans = dis["span_count"].as_u64().expect("span_count");
+        assert_eq!(captured_spans, 8 * 7);
+
+        // Further stepping while disabled must not append spans.
+        let _ = read_result(aetheria_step(h_prof, 0, 1, 0, 32767, 0, 4));
+
+        let trace = read_result(profiler_export_trace_json(h_prof));
+        assert_eq!(trace["displayTimeUnit"], "us");
+        let events = trace["traceEvents"].as_array().expect("traceEvents");
+        assert!(events.len() >= 5 + 8 * 7);
+        assert!(events.iter().any(|e| e["name"] == "PhysicsStep" && e["ph"] == "X"));
+
+        let summary = read_result(profiler_export_summary_json(h_prof));
+        assert_eq!(summary["total_spans"], 8 * 7);
+        let phases = summary["phases"].as_array().expect("phases");
+        assert_eq!(phases.len(), 7);
+        let physics = phases
+            .iter()
+            .find(|p| p["phase"] == "PhysicsStep")
+            .expect("PhysicsStep summary");
+        assert_eq!(physics["count"], 8);
+        assert!(physics["p50_us"].is_number());
+        assert!(physics["p95_us"].is_number());
+        assert!(physics["p99_us"].is_number());
+        assert!(physics["max_us"].is_number());
+
+        aetheria_destroy_world(h_plain);
+        aetheria_destroy_world(h_prof);
     }
 }
