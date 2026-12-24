@@ -1,15 +1,23 @@
 /**
- * Full WebAudio backend matching `tables/audio.toml` schema (ADR-0009 §4).
- *
- * Supports mixer buses (`master`, `bgm`, `sfx`, `ui`), gain + pitch jitter,
- * `min_interval_ms` debounce, per-cue `max_voices` + global polyphony cap,
- * 2D spatial distance attenuation + stereo panner, real `decodeAudioData` hook,
- * and procedural oscillator fallback for embedded cues.
+ * Full WebAudio backend matching `tables/audio.toml` schema (ADR-0009 §4) plus Stage 2 DSP:
+ * - Master low-pass `BiquadFilterNode` for pause / underwater muffle
+ * - Procedural impulse-response `ConvolverNode` reverb send (SFX & BGM buses)
+ * - Sidechain ducking gain stage on the BGM bus
+ * - Multi-layer adaptive BGM intensity crossfading (`ambient` / `explore` / `combat` / `boss`)
  */
 
 import type { PresentationCueRecord } from './types';
 
 export type AudioBus = 'master' | 'bgm' | 'sfx' | 'ui';
+
+export type AdaptiveMusicLayer = 'ambient' | 'explore' | 'combat' | 'boss';
+
+export const ADAPTIVE_MUSIC_LAYERS: readonly AdaptiveMusicLayer[] = [
+  'ambient',
+  'explore',
+  'combat',
+  'boss',
+] as const;
 
 export interface AudioBusesSpec {
   master_gain: number;
@@ -85,8 +93,26 @@ export interface SpatialAudioResult {
   pan: number;
 }
 
+export interface AudioDspState {
+  lowPassCutoffHz: number;
+  lowPassQ: number;
+  pausedMuffle: boolean;
+  underwaterMuffle: boolean;
+  reverbSendSfx: number;
+  reverbSendBgm: number;
+  autoDuckEnabled: boolean;
+  duckTargetGain: number;
+  musicIntensity: AdaptiveMusicLayer;
+  adaptiveLayerGains: Record<AdaptiveMusicLayer, number>;
+  adaptiveActive: boolean;
+}
+
 export const DEFAULT_GLOBAL_MAX_VOICES = 32;
 export const DEFAULT_VOICE_DURATION_MS = 220;
+export const DEFAULT_LOWPASS_OPEN_HZ = 20000;
+export const DEFAULT_LOWPASS_PAUSE_HZ = 420;
+export const DEFAULT_LOWPASS_UNDERWATER_HZ = 650;
+export const DEFAULT_LOWPASS_UNDERWATER_Q = 2.2;
 
 export const DEFAULT_AUDIO_TABLE: AudioTableSpec = {
   buses: {
@@ -172,6 +198,57 @@ function sanitizeGain(gain: number): number {
 }
 
 /**
+ * Computes balanced target stem gains for each adaptive music intensity state.
+ * Smooth layered crossfade keeps foundational ambient pads alive beneath higher layers.
+ */
+export function computeAdaptiveLayerGains(
+  layer: AdaptiveMusicLayer,
+): Record<AdaptiveMusicLayer, number> {
+  switch (layer) {
+    case 'ambient':
+      return { ambient: 1.0, explore: 0.0, combat: 0.0, boss: 0.0 };
+    case 'explore':
+      return { ambient: 0.65, explore: 1.0, combat: 0.0, boss: 0.0 };
+    case 'combat':
+      return { ambient: 0.3, explore: 0.55, combat: 1.0, boss: 0.0 };
+    case 'boss':
+      return { ambient: 0.15, explore: 0.25, combat: 0.65, boss: 1.0 };
+    default:
+      return { ambient: 1.0, explore: 0.0, combat: 0.0, boss: 0.0 };
+  }
+}
+
+/**
+ * Deterministically synthesizes an exponentially decaying noise impulse response
+ * for WebAudio `ConvolverNode` reverb sends without runtime randomness.
+ */
+export function generateImpulseResponseSamples(
+  sampleRate: number,
+  durationSec = 1.4,
+  decay = 2.8,
+  channelSeed = 1,
+): Float32Array {
+  const safeRate = Math.max(8000, Math.round(Number.isFinite(sampleRate) ? sampleRate : 48000));
+  const safeDur = clamp(Number.isFinite(durationSec) ? durationSec : 1.4, 0.05, 5.0);
+  const safeDecay = clamp(Number.isFinite(decay) ? decay : 2.8, 0.5, 8.0);
+  const length = Math.max(1, Math.floor(safeRate * safeDur));
+  const out = new Float32Array(length);
+
+  // Deterministic LCG PRNG so IR generation is reproducible across platforms/tests.
+  let state = (0x9e3779b9 ^ Math.imul(channelSeed | 0, 0x85ebca6b)) >>> 0;
+  for (let i = 0; i < length; i += 1) {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    const white = (state / 0x80000000) - 1.0;
+    const t = i / length;
+    const env = Math.pow(1.0 - t, safeDecay);
+    // Subtle early-reflection shimmer in first 12ms.
+    const preDelayScale = t < 0.012 ? 0.55 + 0.45 * (t / 0.012) : 1.0;
+    out[i] = white * env * preDelayScale;
+  }
+  return out;
+}
+
+/**
  * Matches `aetheria-audio::planner` 2D quadratic attenuation and linear pan math exactly.
  * Returns `null` when the cue lies at or beyond `falloffRadius`.
  */
@@ -213,6 +290,14 @@ export interface WebAudioBackendOptions {
   randomFn?: () => number;
   /** Optional custom `AudioContext` instance (for tests or shared graph). */
   audioContext?: AudioContext | null;
+  /** Reverb impulse response length in seconds (default `1.4`). */
+  reverbDurationSec?: number;
+  /** Initial SFX reverb wet send `[0, 1]` (default `0.18`). */
+  reverbSendSfx?: number;
+  /** Initial BGM reverb wet send `[0, 1]` (default `0.08`). */
+  reverbSendBgm?: number;
+  /** Automatically duck BGM on high-intensity SFX cues (default `true`). */
+  autoDuckEnabled?: boolean;
 }
 
 export class WebAudioBackend {
@@ -220,9 +305,17 @@ export class WebAudioBackend {
   private readonly globalMaxVoices: number;
   private readonly defaultVoiceDurationMs: number;
   private readonly randomFn: () => number;
+  private readonly reverbDurationSec: number;
 
   private ctx: AudioContext | null;
   private busNodes: Partial<Record<AudioBus, GainNode>> = {};
+  private masterFilterNode: BiquadFilterNode | null = null;
+  private bgmDuckNode: GainNode | null = null;
+  private reverbConvolver: ConvolverNode | null = null;
+  private reverbReturnNode: GainNode | null = null;
+  private reverbSendSfxNode: GainNode | null = null;
+  private reverbSendBgmNode: GainNode | null = null;
+
   private decodedAssets = new Map<string, AudioBuffer>();
   private assetDurationsMs = new Map<string, number>();
   private busGains: Record<AudioBus, number>;
@@ -231,6 +324,25 @@ export class WebAudioBackend {
   private currentBgmTrack: string | null = null;
   private bgmSource: AudioBufferSourceNode | null = null;
   private bgmGainNode: GainNode | null = null;
+
+  // DSP state (tracked even in headless mode without AudioContext).
+  private lowPassCutoffHz = DEFAULT_LOWPASS_OPEN_HZ;
+  private lowPassQ = 0.707;
+  private pausedMuffle = false;
+  private underwaterMuffle = false;
+  private reverbSendSfx: number;
+  private reverbSendBgm: number;
+  private autoDuckEnabled: boolean;
+  private duckTargetGain = 1.0;
+
+  // Adaptive multi-layer BGM state.
+  private musicIntensity: AdaptiveMusicLayer = 'ambient';
+  private adaptiveLayerGains: Record<AdaptiveMusicLayer, number> =
+    computeAdaptiveLayerGains('ambient');
+  private adaptiveLayerAssets: Partial<Record<AdaptiveMusicLayer, string>> = {};
+  private adaptiveSources: Partial<Record<AdaptiveMusicLayer, AudioBufferSourceNode>> = {};
+  private adaptiveGainNodes: Partial<Record<AdaptiveMusicLayer, GainNode>> = {};
+  private adaptiveActive = false;
 
   private lastPlayedMs = new Map<string, number>();
   private activeVoices = new Map<string, number[]>();
@@ -250,6 +362,10 @@ export class WebAudioBackend {
     this.globalMaxVoices = options.globalMaxVoices ?? DEFAULT_GLOBAL_MAX_VOICES;
     this.defaultVoiceDurationMs = options.defaultVoiceDurationMs ?? DEFAULT_VOICE_DURATION_MS;
     this.randomFn = options.randomFn ?? Math.random;
+    this.reverbDurationSec = options.reverbDurationSec ?? 1.4;
+    this.reverbSendSfx = clamp(options.reverbSendSfx ?? 0.18, 0, 1);
+    this.reverbSendBgm = clamp(options.reverbSendBgm ?? 0.08, 0, 1);
+    this.autoDuckEnabled = options.autoDuckEnabled ?? true;
     this.ctx = options.audioContext ?? null;
     this.busGains = {
       master: sanitizeGain(this.table.buses.master_gain),
@@ -294,6 +410,233 @@ export class WebAudioBackend {
 
   getCurrentBgm(): string | null {
     return this.currentBgmTrack;
+  }
+
+  getDspState(): AudioDspState {
+    return {
+      lowPassCutoffHz: this.lowPassCutoffHz,
+      lowPassQ: this.lowPassQ,
+      pausedMuffle: this.pausedMuffle,
+      underwaterMuffle: this.underwaterMuffle,
+      reverbSendSfx: this.reverbSendSfx,
+      reverbSendBgm: this.reverbSendBgm,
+      autoDuckEnabled: this.autoDuckEnabled,
+      duckTargetGain: this.duckTargetGain,
+      musicIntensity: this.musicIntensity,
+      adaptiveLayerGains: { ...this.adaptiveLayerGains },
+      adaptiveActive: this.adaptiveActive,
+    };
+  }
+
+  /** Directly configures the master low-pass filter cutoff (Hz), Q resonance, and ramp time. */
+  setLowPassFilter(cutoffHz: number, q = 0.707, rampMs = 90): void {
+    const safeCutoff = clamp(Number.isFinite(cutoffHz) ? cutoffHz : DEFAULT_LOWPASS_OPEN_HZ, 60, 22000);
+    const safeQ = clamp(Number.isFinite(q) ? q : 0.707, 0.1, 18);
+    this.lowPassCutoffHz = safeCutoff;
+    this.lowPassQ = safeQ;
+
+    const filter = this.masterFilterNode;
+    const ctx = this.ctx;
+    if (!filter || !ctx) return;
+
+    const now = ctx.currentTime;
+    const rampSec = Math.max(0, rampMs / 1000);
+    if (typeof filter.frequency.cancelScheduledValues === 'function') {
+      filter.frequency.cancelScheduledValues(now);
+    }
+    if (rampSec > 0 && typeof filter.frequency.linearRampToValueAtTime === 'function') {
+      if (typeof filter.frequency.setValueAtTime === 'function') {
+        filter.frequency.setValueAtTime(filter.frequency.value, now);
+      }
+      filter.frequency.linearRampToValueAtTime(safeCutoff, now + rampSec);
+    } else {
+      filter.frequency.value = safeCutoff;
+    }
+    filter.Q.value = safeQ;
+  }
+
+  private applyMuffleState(rampMs: number): void {
+    if (this.pausedMuffle) {
+      this.setLowPassFilter(DEFAULT_LOWPASS_PAUSE_HZ, 0.9, rampMs);
+    } else if (this.underwaterMuffle) {
+      this.setLowPassFilter(DEFAULT_LOWPASS_UNDERWATER_HZ, DEFAULT_LOWPASS_UNDERWATER_Q, rampMs);
+    } else {
+      this.setLowPassFilter(DEFAULT_LOWPASS_OPEN_HZ, 0.707, rampMs);
+    }
+  }
+
+  /** Engages/releases pause-menu low-pass muffle on the master bus. */
+  setPausedMuffle(enabled: boolean, rampMs = 80): void {
+    this.pausedMuffle = enabled;
+    this.applyMuffleState(rampMs);
+  }
+
+  /** Engages/releases resonant underwater low-pass muffle on the master bus. */
+  setUnderwaterMuffle(enabled: boolean, rampMs = 120): void {
+    this.underwaterMuffle = enabled;
+    this.applyMuffleState(rampMs);
+  }
+
+  /** Adjusts the wet send amount `[0, 1]` routed into the procedural IR `ConvolverNode`. */
+  setReverbSend(wetLevel: number, bus: 'sfx' | 'bgm' = 'sfx'): void {
+    const safe = clamp(Number.isFinite(wetLevel) ? wetLevel : 0, 0, 1);
+    if (bus === 'sfx') {
+      this.reverbSendSfx = safe;
+      if (this.reverbSendSfxNode) {
+        this.reverbSendSfxNode.gain.value = safe;
+      }
+    } else {
+      this.reverbSendBgm = safe;
+      if (this.reverbSendBgmNode) {
+        this.reverbSendBgmNode.gain.value = safe;
+      }
+    }
+  }
+
+  getReverbSend(bus: 'sfx' | 'bgm' = 'sfx'): number {
+    return bus === 'sfx' ? this.reverbSendSfx : this.reverbSendBgm;
+  }
+
+  setAutoDuckEnabled(enabled: boolean): void {
+    this.autoDuckEnabled = enabled;
+  }
+
+  /**
+   * Triggers a sidechain duck envelope on the BGM bus (`attack -> hold -> release`).
+   * `amount` specifies how much to reduce gain (`0.45` ducks BGM to `55%`).
+   */
+  triggerDuck(amount = 0.45, attackMs = 20, holdMs = 80, releaseMs = 260): void {
+    const clampedAmount = clamp(Number.isFinite(amount) ? amount : 0.45, 0, 0.95);
+    const target = clamp(1.0 - clampedAmount, 0.05, 1.0);
+    this.duckTargetGain = target;
+
+    const duckNode = this.bgmDuckNode;
+    const ctx = this.ctx;
+    if (!duckNode || !ctx) return;
+
+    const now = ctx.currentTime;
+    const attackSec = Math.max(0.001, attackMs / 1000);
+    const holdSec = Math.max(0, holdMs / 1000);
+    const releaseSec = Math.max(0.01, releaseMs / 1000);
+    const param = duckNode.gain;
+
+    if (typeof param.cancelScheduledValues === 'function') {
+      param.cancelScheduledValues(now);
+    }
+    if (typeof param.setValueAtTime === 'function' && typeof param.linearRampToValueAtTime === 'function') {
+      param.setValueAtTime(param.value, now);
+      param.linearRampToValueAtTime(target, now + attackSec);
+      param.setValueAtTime(target, now + attackSec + holdSec);
+      param.linearRampToValueAtTime(1.0, now + attackSec + holdSec + releaseSec);
+    } else {
+      param.value = target;
+    }
+  }
+
+  /** Binds decoded asset IDs to the 4 adaptive BGM intensity stem layers. */
+  setAdaptiveMusicLayers(layerAssets: Partial<Record<AdaptiveMusicLayer, string>>): void {
+    this.adaptiveLayerAssets = { ...this.adaptiveLayerAssets, ...layerAssets };
+  }
+
+  getMusicIntensity(): AdaptiveMusicLayer {
+    return this.musicIntensity;
+  }
+
+  getAdaptiveLayerGains(): Record<AdaptiveMusicLayer, number> {
+    return { ...this.adaptiveLayerGains };
+  }
+
+  /** Starts all registered adaptive BGM stem layers synchronized on `bgm` bus. */
+  startAdaptiveMusic(crossfadeMs = 400): boolean {
+    const ctx = this.ensureContext(false);
+    this.adaptiveActive = true;
+    const targets = computeAdaptiveLayerGains(this.musicIntensity);
+    this.adaptiveLayerGains = { ...targets };
+
+    if (!ctx) return true;
+    this.ensureBusGraph(ctx);
+    const bgmNode = this.busNodes.bgm ?? ctx.destination;
+    const now = ctx.currentTime;
+    const fadeSec = Math.max(0, crossfadeMs / 1000);
+
+    this.stopAdaptiveSourcesOnly();
+
+    let startedAny = false;
+    for (const layer of ADAPTIVE_MUSIC_LAYERS) {
+      const assetId = this.adaptiveLayerAssets[layer];
+      if (!assetId) continue;
+      const buffer = this.decodedAssets.get(assetId);
+      if (!buffer) continue;
+
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      src.loop = true;
+      const gainNode = ctx.createGain();
+      const targetGain = targets[layer];
+      if (typeof gainNode.gain.setValueAtTime === 'function' && typeof gainNode.gain.linearRampToValueAtTime === 'function') {
+        gainNode.gain.setValueAtTime(0, now);
+        gainNode.gain.linearRampToValueAtTime(targetGain, now + fadeSec);
+      } else {
+        gainNode.gain.value = targetGain;
+      }
+      src.connect(gainNode).connect(bgmNode);
+      src.start(now);
+      this.adaptiveSources[layer] = src;
+      this.adaptiveGainNodes[layer] = gainNode;
+      startedAny = true;
+    }
+
+    return startedAny || Object.keys(this.adaptiveLayerAssets).length > 0;
+  }
+
+  /** Crossfades all 4 adaptive music stem layers toward `layer` intensity. */
+  setMusicIntensity(layer: AdaptiveMusicLayer, crossfadeMs = 500): void {
+    this.musicIntensity = layer;
+    const targets = computeAdaptiveLayerGains(layer);
+    this.adaptiveLayerGains = { ...targets };
+
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const fadeSec = Math.max(0, crossfadeMs / 1000);
+
+    for (const l of ADAPTIVE_MUSIC_LAYERS) {
+      const node = this.adaptiveGainNodes[l];
+      if (!node) continue;
+      const target = targets[l];
+      const param = node.gain;
+      if (typeof param.cancelScheduledValues === 'function') {
+        param.cancelScheduledValues(now);
+      }
+      if (fadeSec > 0 && typeof param.linearRampToValueAtTime === 'function') {
+        if (typeof param.setValueAtTime === 'function') {
+          param.setValueAtTime(param.value, now);
+        }
+        param.linearRampToValueAtTime(target, now + fadeSec);
+      } else {
+        param.value = target;
+      }
+    }
+  }
+
+  stopAdaptiveMusic(): void {
+    this.stopAdaptiveSourcesOnly();
+    this.adaptiveActive = false;
+  }
+
+  private stopAdaptiveSourcesOnly(): void {
+    for (const layer of ADAPTIVE_MUSIC_LAYERS) {
+      const src = this.adaptiveSources[layer];
+      if (src) {
+        try {
+          src.stop();
+        } catch {
+          // Already stopped.
+        }
+        delete this.adaptiveSources[layer];
+      }
+      delete this.adaptiveGainNodes[layer];
+    }
   }
 
   registerAssetDurationMs(assetId: string, durationMs: number): void {
@@ -474,6 +817,13 @@ export class WebAudioBackend {
   playRecord(cue: PresentationCueRecord, nowMs = Date.now()): AudioPlanOutcome {
     const outcome = this.planCue(cue, nowMs);
     if (outcome.kind === 'play') {
+      if (
+        this.autoDuckEnabled &&
+        outcome.plan.bus === 'sfx' &&
+        cue.intensity >= 0.75
+      ) {
+        this.triggerDuck(0.35, 15, 60, 220);
+      }
       this.dispatchToWebAudio(outcome.plan);
     }
     return outcome;
@@ -530,6 +880,7 @@ export class WebAudioBackend {
       this.bgmSource = null;
       this.bgmGainNode = null;
     }
+    this.stopAdaptiveMusic();
     this.currentBgmTrack = null;
   }
 
@@ -557,17 +908,75 @@ export class WebAudioBackend {
     master.gain.value = this.muted ? 0 : this.busGains.master;
     master.connect(ctx.destination);
 
+    // Optional master low-pass filter node (pause / underwater muffle).
+    let masterInput: AudioNode = master;
+    if (typeof ctx.createBiquadFilter === 'function') {
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = this.lowPassCutoffHz;
+      filter.Q.value = this.lowPassQ;
+      filter.connect(master);
+      this.masterFilterNode = filter;
+      masterInput = filter;
+    }
+
+    // Optional procedural IR convolver reverb send/return bus.
+    if (typeof ctx.createConvolver === 'function' && typeof ctx.createBuffer === 'function') {
+      const convolver = ctx.createConvolver();
+      const sampleRate = ctx.sampleRate || 48000;
+      const frames = Math.max(1, Math.floor(sampleRate * this.reverbDurationSec));
+      const irBuffer = ctx.createBuffer(2, frames, sampleRate);
+      if (typeof irBuffer.getChannelData === 'function') {
+        irBuffer.getChannelData(0).set(
+          generateImpulseResponseSamples(sampleRate, this.reverbDurationSec, 2.8, 1),
+        );
+        irBuffer.getChannelData(1).set(
+          generateImpulseResponseSamples(sampleRate, this.reverbDurationSec, 2.8, 2),
+        );
+      }
+      convolver.buffer = irBuffer;
+      const reverbReturn = ctx.createGain();
+      reverbReturn.gain.value = 1.0;
+      convolver.connect(reverbReturn);
+      reverbReturn.connect(masterInput);
+
+      const sfxSend = ctx.createGain();
+      sfxSend.gain.value = this.reverbSendSfx;
+      sfxSend.connect(convolver);
+
+      const bgmSend = ctx.createGain();
+      bgmSend.gain.value = this.reverbSendBgm;
+      bgmSend.connect(convolver);
+
+      this.reverbConvolver = convolver;
+      this.reverbReturnNode = reverbReturn;
+      this.reverbSendSfxNode = sfxSend;
+      this.reverbSendBgmNode = bgmSend;
+    }
+
+    // BGM bus -> sidechain ducking gain -> master input (+ optional reverb send).
+    const bgmDuck = ctx.createGain();
+    bgmDuck.gain.value = 1.0;
+    bgmDuck.connect(masterInput);
+    this.bgmDuckNode = bgmDuck;
+
     const bgm = ctx.createGain();
     bgm.gain.value = this.busGains.bgm;
-    bgm.connect(master);
+    bgm.connect(bgmDuck);
+    if (this.reverbSendBgmNode) {
+      bgm.connect(this.reverbSendBgmNode);
+    }
 
     const sfx = ctx.createGain();
     sfx.gain.value = this.busGains.sfx;
-    sfx.connect(master);
+    sfx.connect(masterInput);
+    if (this.reverbSendSfxNode) {
+      sfx.connect(this.reverbSendSfxNode);
+    }
 
     const ui = ctx.createGain();
     ui.gain.value = this.busGains.ui;
-    ui.connect(master);
+    ui.connect(masterInput);
 
     this.busNodes = { master, bgm, sfx, ui };
   }

@@ -1,5 +1,6 @@
 /** Zero-dependency typed TypeScript wrapper around `aetheria_wasm.wasm`. */
 
+import type { RenderScene } from './webgpuPresenter';
 import type {
   ScriptCapabilitiesReport,
   ScriptIntentValidateInput,
@@ -65,6 +66,7 @@ interface AetheriaWasmExports {
   ): number;
   aetheria_script_capabilities_json?(): number;
   aetheria_script_validate_intent_json?(jsonPtr: number, jsonLen: number): number;
+  export_render_scene_json?(handle: number, width: number, height: number, layerMask: number): number;
 }
 
 const encoder = new TextEncoder();
@@ -375,5 +377,19 @@ export class AetheriaWasmClient {
     const payload = JSON.stringify(input);
     const len = this.withUtf8(payload, (ptr, byteLen) => fn(ptr, byteLen));
     return this.readResultJson<ScriptIntentValidateReport>(len, 'script_validate_intent_json');
+  }
+
+  exportRenderScene(
+    handle: number,
+    width = 0,
+    height = 0,
+    layerMask = 0xff,
+  ): RenderScene {
+    const fn = this.exports.export_render_scene_json;
+    if (!fn) {
+      throw new Error('WASM binary does not export export_render_scene_json');
+    }
+    const len = fn(handle, width >>> 0, height >>> 0, layerMask >>> 0);
+    return this.readResultJson<RenderScene>(len, 'export_render_scene_json');
   }
 }

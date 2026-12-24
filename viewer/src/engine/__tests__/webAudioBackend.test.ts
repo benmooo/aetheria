@@ -1,8 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 import {
   DEFAULT_AUDIO_TABLE,
+  DEFAULT_LOWPASS_OPEN_HZ,
+  DEFAULT_LOWPASS_PAUSE_HZ,
+  DEFAULT_LOWPASS_UNDERWATER_HZ,
+  DEFAULT_LOWPASS_UNDERWATER_Q,
   WebAudioBackend,
+  computeAdaptiveLayerGains,
   computeSpatialAudio,
+  generateImpulseResponseSamples,
   samplePitchJitter,
   type AudioTableSpec,
 } from '../webAudioBackend';
@@ -39,6 +45,159 @@ function makeTestTable(): AudioTableSpec {
         crossfade_ms: 300,
       },
     },
+  };
+}
+
+interface ParamRampRecord {
+  op: 'set' | 'linear' | 'cancel';
+  value?: number;
+  time: number;
+}
+
+function makeMockParam(initial = 1) {
+  const ops: ParamRampRecord[] = [];
+  const param = {
+    value: initial,
+    ops,
+    setValueAtTime(v: number, t: number) {
+      param.value = v;
+      ops.push({ op: 'set', value: v, time: t });
+    },
+    linearRampToValueAtTime(v: number, t: number) {
+      param.value = v;
+      ops.push({ op: 'linear', value: v, time: t });
+    },
+    exponentialRampToValueAtTime(v: number, t: number) {
+      param.value = v;
+      ops.push({ op: 'linear', value: v, time: t });
+    },
+    cancelScheduledValues(t: number) {
+      ops.push({ op: 'cancel', time: t });
+    },
+  };
+  return param;
+}
+
+function makeFullMockAudioContext() {
+  const gains: Array<{ gain: ReturnType<typeof makeMockParam>; connections: unknown[] }> = [];
+  const filters: Array<{
+    type: string;
+    frequency: ReturnType<typeof makeMockParam>;
+    Q: ReturnType<typeof makeMockParam>;
+    connections: unknown[];
+  }> = [];
+  const convolvers: Array<{ buffer: unknown; connections: unknown[] }> = [];
+  const sources: Array<{
+    buffer: unknown;
+    loop: boolean;
+    started: boolean;
+    stopped: boolean;
+    playbackRate: { value: number };
+  }> = [];
+  let decodedCalls = 0;
+
+  const destination = { kind: 'destination' };
+  const ctx = {
+    state: 'running',
+    currentTime: 10.0,
+    sampleRate: 48000,
+    destination,
+    createGain: () => {
+      const node = {
+        gain: makeMockParam(1),
+        connections: [] as unknown[],
+        connect(target: unknown) {
+          node.connections.push(target);
+          return target;
+        },
+      };
+      gains.push(node);
+      return node;
+    },
+    createBiquadFilter: () => {
+      const node = {
+        type: 'lowpass',
+        frequency: makeMockParam(20000),
+        Q: makeMockParam(0.707),
+        connections: [] as unknown[],
+        connect(target: unknown) {
+          node.connections.push(target);
+          return target;
+        },
+      };
+      filters.push(node);
+      return node;
+    },
+    createConvolver: () => {
+      const node = {
+        buffer: null as unknown,
+        connections: [] as unknown[],
+        connect(target: unknown) {
+          node.connections.push(target);
+          return target;
+        },
+      };
+      convolvers.push(node);
+      return node;
+    },
+    createBuffer: (channels: number, length: number, sampleRate: number) => {
+      const data = Array.from({ length: channels }, () => new Float32Array(length));
+      return {
+        numberOfChannels: channels,
+        length,
+        sampleRate,
+        duration: length / sampleRate,
+        getChannelData: (ch: number) => data[ch]!,
+      };
+    },
+    createBufferSource: () => {
+      const src = {
+        buffer: null as unknown,
+        loop: false,
+        started: false,
+        stopped: false,
+        playbackRate: { value: 1 },
+        connect(target: unknown) {
+          return target;
+        },
+        start() {
+          src.started = true;
+        },
+        stop() {
+          src.stopped = true;
+        },
+      };
+      sources.push(src);
+      return src;
+    },
+    createStereoPanner: () => ({
+      pan: { value: 0 },
+      connect(target: unknown) {
+        return target;
+      },
+    }),
+    createOscillator: () => ({
+      type: 'sine',
+      frequency: makeMockParam(440),
+      connect(target: unknown) {
+        return target;
+      },
+      start() {},
+      stop() {},
+    }),
+    decodeAudioData: async () => {
+      decodedCalls += 1;
+      return { duration: 1.5 } as AudioBuffer;
+    },
+  };
+
+  return {
+    ctx: ctx as unknown as AudioContext,
+    gains,
+    filters,
+    convolvers,
+    sources,
+    getDecodedCalls: () => decodedCalls,
   };
 }
 
@@ -155,22 +314,111 @@ describe('WebAudioBackend spatial, bus, debounce, and polyphony logic', () => {
   });
 
   test('loadAsset uses real decodeAudioData hook when AudioContext provides it', async () => {
-    let decodedCalls = 0;
-    const fakeCtx = {
-      state: 'running',
-      currentTime: 0,
-      destination: {},
-      createGain: () => ({ gain: { value: 1 }, connect: () => fakeCtx.destination }),
-      decodeAudioData: async () => {
-        decodedCalls += 1;
-        return { duration: 0.35 } as AudioBuffer;
-      },
-    } as unknown as AudioContext;
-
-    const backend = new WebAudioBackend({ table: makeTestTable(), audioContext: fakeCtx });
+    const mock = makeFullMockAudioContext();
+    const backend = new WebAudioBackend({ table: makeTestTable(), audioContext: mock.ctx });
     const ok = await backend.loadAsset('pulse', new ArrayBuffer(16));
     expect(ok).toBe(true);
-    expect(decodedCalls).toBe(1);
+    expect(mock.getDecodedCalls()).toBe(1);
     expect(backend.hasDecodedAsset('pulse')).toBe(true);
+  });
+});
+
+describe('WebAudioBackend DSP (low-pass filter, reverb send, sidechain ducking, adaptive BGM)', () => {
+  test('generateImpulseResponseSamples is deterministic, finite, and exponentially decaying', () => {
+    const a = generateImpulseResponseSamples(16000, 0.5, 2.8, 1);
+    const b = generateImpulseResponseSamples(16000, 0.5, 2.8, 1);
+    expect(a.length).toBe(8000);
+    expect(Array.from(a)).toEqual(Array.from(b));
+    expect(Math.abs(a[a.length - 1]!)).toBeLessThan(0.01);
+  });
+
+  test('low-pass filter toggles pause and underwater muffle frequencies cleanly', () => {
+    const mock = makeFullMockAudioContext();
+    const backend = new WebAudioBackend({ table: makeTestTable(), audioContext: mock.ctx });
+    expect(mock.filters.length).toBe(1);
+    const filter = mock.filters[0]!;
+    expect(filter.type).toBe('lowpass');
+
+    backend.setPausedMuffle(true, 100);
+    expect(backend.getDspState().pausedMuffle).toBe(true);
+    expect(backend.getDspState().lowPassCutoffHz).toBe(DEFAULT_LOWPASS_PAUSE_HZ);
+    expect(filter.frequency.ops.some((op) => op.op === 'linear' && op.value === DEFAULT_LOWPASS_PAUSE_HZ)).toBe(true);
+
+    backend.setPausedMuffle(false, 80);
+    backend.setUnderwaterMuffle(true, 120);
+    expect(backend.getDspState().lowPassCutoffHz).toBe(DEFAULT_LOWPASS_UNDERWATER_HZ);
+    expect(backend.getDspState().lowPassQ).toBeCloseTo(DEFAULT_LOWPASS_UNDERWATER_Q, 3);
+
+    backend.setUnderwaterMuffle(false, 80);
+    expect(backend.getDspState().lowPassCutoffHz).toBe(DEFAULT_LOWPASS_OPEN_HZ);
+  });
+
+  test('reverb ConvolverNode send and sidechain BGM ducking schedule envelopes cleanly', () => {
+    const mock = makeFullMockAudioContext();
+    const backend = new WebAudioBackend({
+      table: makeTestTable(),
+      audioContext: mock.ctx,
+      reverbDurationSec: 0.4,
+      reverbSendSfx: 0.25,
+      reverbSendBgm: 0.1,
+    });
+    expect(mock.convolvers.length).toBe(1);
+    expect(mock.convolvers[0]!.buffer).not.toBeNull();
+    expect(backend.getReverbSend('sfx')).toBeCloseTo(0.25, 5);
+    expect(backend.getReverbSend('bgm')).toBeCloseTo(0.1, 5);
+
+    backend.setReverbSend(0.6, 'sfx');
+    backend.setReverbSend(0.35, 'bgm');
+    expect(backend.getReverbSend('sfx')).toBeCloseTo(0.6, 5);
+    expect(backend.getReverbSend('bgm')).toBeCloseTo(0.35, 5);
+
+    // Sidechain ducking node is wired between bgm bus and master filter (gain node index 4).
+    const duckNode = mock.gains[4]!;
+    backend.triggerDuck(0.5, 20, 60, 200);
+    expect(backend.getDspState().duckTargetGain).toBeCloseTo(0.5, 5);
+    expect(duckNode.gain.ops.some((op) => op.op === 'linear' && op.value === 0.5)).toBe(true);
+    expect(duckNode.gain.ops.some((op) => op.op === 'linear' && op.value === 1.0)).toBe(true);
+
+    // Auto-duck triggers on high-intensity SFX cue.
+    const opsBefore = duckNode.gain.ops.length;
+    backend.playCue('fire', 0.9, 0, 0, 3000);
+    expect(duckNode.gain.ops.length).toBeGreaterThan(opsBefore);
+  });
+
+  test('adaptive BGM crossfades across ambient/explore/combat/boss stems and stops cleanly', async () => {
+    expect(computeAdaptiveLayerGains('ambient')).toEqual({ ambient: 1, explore: 0, combat: 0, boss: 0 });
+    expect(computeAdaptiveLayerGains('boss').boss).toBe(1);
+
+    const mock = makeFullMockAudioContext();
+    const backend = new WebAudioBackend({ table: makeTestTable(), audioContext: mock.ctx });
+    await backend.loadAsset('stem_ambient', new ArrayBuffer(8));
+    await backend.loadAsset('stem_explore', new ArrayBuffer(8));
+    await backend.loadAsset('stem_combat', new ArrayBuffer(8));
+    await backend.loadAsset('stem_boss', new ArrayBuffer(8));
+
+    backend.setAdaptiveMusicLayers({
+      ambient: 'stem_ambient',
+      explore: 'stem_explore',
+      combat: 'stem_combat',
+      boss: 'stem_boss',
+    });
+
+    expect(backend.startAdaptiveMusic(250)).toBe(true);
+    expect(mock.sources.length).toBe(4);
+    expect(mock.sources.every((s) => s.started && s.loop)).toBe(true);
+    expect(backend.getDspState().adaptiveActive).toBe(true);
+
+    backend.setMusicIntensity('combat', 400);
+    expect(backend.getMusicIntensity()).toBe('combat');
+    expect(backend.getAdaptiveLayerGains().combat).toBe(1.0);
+    expect(backend.getAdaptiveLayerGains().boss).toBe(0.0);
+
+    backend.setMusicIntensity('boss', 300);
+    expect(backend.getMusicIntensity()).toBe('boss');
+    expect(backend.getAdaptiveLayerGains().boss).toBe(1.0);
+
+    backend.stopAll();
+    expect(mock.sources.every((s) => s.stopped)).toBe(true);
+    expect(backend.getDspState().adaptiveActive).toBe(false);
   });
 });

@@ -4,11 +4,31 @@ import { WebGl2Presenter } from './webgl2Presenter';
 import {
   WebGpuPresenter,
   type FramePresenter,
+  type ParallaxLayerHint,
+  type PointLight2D,
+  type PostFxConfig,
   type PresenterBackend,
   type PresenterOptions,
+  type PresenterTelemetry,
+  type RenderCamera,
+  type RenderInstance,
+  type RenderParticle,
+  type RenderScene,
 } from './webgpuPresenter';
 
-export type { FramePresenter, PresenterBackend, PresenterOptions };
+export type {
+  FramePresenter,
+  ParallaxLayerHint,
+  PointLight2D,
+  PostFxConfig,
+  PresenterBackend,
+  PresenterOptions,
+  PresenterTelemetry,
+  RenderCamera,
+  RenderInstance,
+  RenderParticle,
+  RenderScene,
+};
 export type PresenterPreference = 'auto' | PresenterBackend;
 
 export const BACKEND_BADGE_LABELS: Record<PresenterBackend, string> = {
@@ -84,6 +104,69 @@ export class CpuCanvasPresenter implements FramePresenter {
     this.ctx.putImageData(imageData, 0, 0);
   }
 
+  /** Software Canvas2D fallback rendering camera, parallax hints, primitives, lights, and particles. */
+  presentScene(scene: RenderScene): void {
+    if (this.disposed) return;
+    const width = Math.max(1, scene.viewport_w || this.canvas.width || 320);
+    const height = Math.max(1, scene.viewport_h || this.canvas.height || 180);
+    if (this.canvas.width !== width) this.canvas.width = width;
+    if (this.canvas.height !== height) this.canvas.height = height;
+
+    const ctx = this.ctx;
+    const cc = scene.clear_color;
+    ctx.fillStyle = `rgba(${Math.round(cc[0] * 255)}, ${Math.round(cc[1] * 255)}, ${Math.round(cc[2] * 255)}, 1)`;
+    ctx.fillRect(0, 0, width, height);
+
+    const cam = scene.camera;
+    const viewW = Math.max(1, cam.width || width);
+    const viewH = Math.max(1, cam.height || height);
+    const zoom = Number.isFinite(cam.zoom) && cam.zoom > 0 ? cam.zoom : 1;
+    const sx = (width / viewW) * zoom;
+    const sy = (height / viewH) * zoom;
+    const toScreenX = (wx: number) => (wx - cam.x) * sx + width * 0.5;
+    const toScreenY = (wy: number) => (wy - cam.y) * sy + height * 0.5;
+
+    for (const inst of scene.instances) {
+      const c = inst.hit_flash && inst.hit_flash > 0.5 ? [1, 1, 1, inst.color[3]] : inst.color;
+      const rgba = `rgba(${Math.round(c[0] * 255)}, ${Math.round(c[1] * 255)}, ${Math.round(c[2] * 255)}, ${c[3]})`;
+      ctx.fillStyle = rgba;
+      ctx.strokeStyle = rgba;
+      if (inst.shape === 'rect') {
+        ctx.fillRect(toScreenX(inst.x), toScreenY(inst.y), inst.w * sx, inst.h * sy);
+      } else if (inst.shape === 'rect_stroke') {
+        ctx.lineWidth = Math.max(1, (inst.stroke_width ?? 1) * sx);
+        ctx.strokeRect(toScreenX(inst.x), toScreenY(inst.y), inst.w * sx, inst.h * sy);
+      } else if (inst.shape === 'circle' || inst.shape === 'ring') {
+        const cx = toScreenX(inst.x + inst.w * 0.5);
+        const cy = toScreenY(inst.y + inst.h * 0.5);
+        const r = Math.max(1, Math.min(inst.w * sx, inst.h * sy) * 0.5);
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        if (inst.shape === 'circle') {
+          ctx.fill();
+        } else {
+          ctx.lineWidth = Math.max(1, (inst.stroke_width ?? 1) * sx);
+          ctx.stroke();
+        }
+      } else if (inst.shape === 'line') {
+        ctx.lineWidth = Math.max(1, (inst.stroke_width ?? 1) * sx);
+        ctx.beginPath();
+        ctx.moveTo(toScreenX(inst.x), toScreenY(inst.y));
+        ctx.lineTo(toScreenX(inst.w), toScreenY(inst.h));
+        ctx.stroke();
+      }
+    }
+
+    for (const p of scene.particles) {
+      const c = p.color;
+      ctx.fillStyle = `rgba(${Math.round(c[0] * 255)}, ${Math.round(c[1] * 255)}, ${Math.round(c[2] * 255)}, ${c[3]})`;
+      const r = Math.max(1, p.size * 0.5 * sx);
+      ctx.beginPath();
+      ctx.arc(toScreenX(p.x), toScreenY(p.y), r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
   dispose(): void {
     this.disposed = true;
   }
@@ -94,6 +177,7 @@ class NullPresenter implements FramePresenter {
   readonly backend = 'cpu' as const;
   readonly badge = BACKEND_BADGE_LABELS.cpu;
   presentRgba(): void {}
+  presentScene(): void {}
   dispose(): void {}
 }
 
