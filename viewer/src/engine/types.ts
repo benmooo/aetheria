@@ -170,6 +170,42 @@ export interface BenchmarkResult {
   violations_count: number;
 }
 
+/** TTK percentile summary in fixed 60 Hz ticks (ADR-0011 §4). */
+export interface TtkDistributionTicks {
+  p25: number;
+  p50: number;
+  p90: number;
+}
+
+/** Quantitative game-feel & pacing telemetry matching `aetheria-verify`'s `FeelReport` (ADR-0011 §4). */
+export interface FeelReport {
+  input_to_cue_latency_ticks: number;
+  ttk_distribution_ticks: TtkDistributionTicks;
+  hitstop_shake_density: number;
+  movement_coverage_pct: number;
+  stuck_time_ratio: number;
+  /** Rolling 600-tick combat/interaction event density series. */
+  pacing_intensity_curve: number[];
+  /** Median luminance contrast ratio on Tier-1 frame (targets >= 3.0 silhouettes / >= 4.5 HUD). */
+  contrast_score_wcag: number;
+}
+
+/** Computed delta summary comparing Variant B against baseline Variant A. */
+export interface FeelDeltaSummary {
+  input_to_cue_latency_ticks: number;
+  ttk_p25_ticks: number;
+  ttk_p50_ticks: number;
+  ttk_p90_ticks: number;
+  hitstop_shake_density: number;
+  movement_coverage_pct: number;
+  stuck_time_ratio: number;
+  contrast_score_wcag: number;
+  pacing_peak_a: number;
+  pacing_peak_b: number;
+  pacing_mean_a: number;
+  pacing_mean_b: number;
+}
+
 /** Parses a decimal or `0x`-prefixed 64-bit seed string into `(lo, hi)` `u32` halves. */
 export function parseSeedU64(raw: string): { lo: number; hi: number; hex: string } {
   const cleaned = raw.trim().toLowerCase();
