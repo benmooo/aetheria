@@ -166,7 +166,14 @@ impl McpServer {
                     && !obj.contains_key("table_toml"))
                 || (meta.name == "ui.validate"
                     && self.default_project != EMBEDDED_BLUEPRINT_URI
-                    && !obj.contains_key("screen_toml"));
+                    && !obj.contains_key("screen_toml"))
+                || (meta.name == "asset.ingest"
+                    && self.default_project != EMBEDDED_BLUEPRINT_URI
+                    && !obj.contains_key("inline_files"))
+                || meta.name == "verify.feel"
+                || meta.name == "verify.net_fuzz"
+                || meta.name == "build.package"
+                || meta.name == "profile.capture";
             if needs_project && !obj.contains_key("project_path") {
                 obj.insert(
                     "project_path".to_string(),

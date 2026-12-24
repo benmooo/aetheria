@@ -104,10 +104,37 @@ pub enum TopCommand {
         #[command(flatten)]
         args: ParamsArg,
     },
-    /// Invariants, reachability, synthetic QA, and minimization (`verify.*`).
+    /// Invariants, reachability, synthetic QA, minimization, feel, and net fuzz (`verify.*`).
     Verify {
-        /// Subcommand name (`invariants`, `reachability`, `playtest`, `minimize`).
+        /// Subcommand name (`invariants`, `reachability`, `playtest`, `minimize`, `feel`, `net_fuzz`).
         action: String,
+        /// Optional level ID override (used by `verify feel` / `verify net_fuzz`).
+        #[arg(long)]
+        level: Option<String>,
+        /// Optional deterministic seed override.
+        #[arg(long)]
+        seed: Option<u64>,
+        /// Optional seed count (used by `verify feel`).
+        #[arg(long)]
+        seeds: Option<u32>,
+        /// Optional max ticks per seed (used by `verify feel`).
+        #[arg(long)]
+        max_ticks: Option<u64>,
+        /// Optional ticks per peer (used by `verify net_fuzz`).
+        #[arg(long)]
+        ticks: Option<u64>,
+        /// Optional player count `2..=4` (used by `verify net_fuzz`).
+        #[arg(long)]
+        players: Option<u8>,
+        /// Optional fault profile preset (`perfect`, `lan_clean`, `broadband_jitter`, `mobile_poor`).
+        #[arg(long)]
+        profile: Option<String>,
+        /// Optional output directory for `.netrepro.json` bundles (used by `verify net_fuzz`).
+        #[arg(long)]
+        repro_dir: Option<String>,
+        /// Optional synthetic 1-bit desync injection tick for self-testing `verify net_fuzz`.
+        #[arg(long)]
+        inject_desync_tick: Option<u64>,
         /// JSON parameters object.
         #[command(flatten)]
         args: ParamsArg,
@@ -143,6 +170,69 @@ pub enum TopCommand {
         /// UI subcommand (`validate`).
         #[command(subcommand)]
         command: UiCommand,
+    },
+    /// Deterministic PNG/WAV asset ingestion (`asset.*`).
+    Asset {
+        /// Asset subcommand (`ingest`).
+        #[command(subcommand)]
+        command: AssetCommand,
+    },
+    /// E2E agent iteration benchmark (`bench.*`).
+    Bench {
+        /// Bench subcommand (`agent`).
+        #[command(subcommand)]
+        command: BenchCommand,
+    },
+    /// Local multi-peer rollback networking (`net.*`).
+    Net {
+        /// Net subcommand (`session`).
+        #[command(subcommand)]
+        command: NetCommand,
+    },
+    /// Clean release packaging and WASM size budget verification (`build.package`).
+    Build {
+        /// Target platform (`web`, `macos`, `linux`, `windows`).
+        #[arg(long, default_value = "web")]
+        target: String,
+        /// Build profile (`release` or `dev`).
+        #[arg(long, default_value = "release")]
+        profile: String,
+        /// Output directory for packaged bundle and `release_manifest.json`.
+        #[arg(long)]
+        out: String,
+        /// Optional explicit path to runtime `.wasm` binary.
+        #[arg(long)]
+        wasm: Option<String>,
+        /// Optional override for gzipped runtime WASM byte budget (default `2621440` = 2.5 MiB).
+        #[arg(long)]
+        max_gzip_bytes: Option<u64>,
+        /// Optional JSON parameters object (flags override matching keys).
+        #[command(flatten)]
+        args: ParamsArg,
+    },
+    /// Opt-in sim/render flamegraph profiler exporting `*.trace.json` (`profile.capture`).
+    Profile {
+        /// Optional level ID override.
+        #[arg(long)]
+        level: Option<String>,
+        /// Optional deterministic seed.
+        #[arg(long)]
+        seed: Option<u64>,
+        /// Simulation ticks to profile.
+        #[arg(long)]
+        ticks: Option<u64>,
+        /// Render frames to profile.
+        #[arg(long)]
+        render_frames: Option<u32>,
+        /// Optional output path for Chrome Trace Event Format `*.trace.json`.
+        #[arg(long)]
+        out: Option<String>,
+        /// Optional output path for JSON percentile summary.
+        #[arg(long)]
+        summary_out: Option<String>,
+        /// Optional JSON parameters object (flags override matching keys).
+        #[command(flatten)]
+        args: ParamsArg,
     },
     /// Dispatch any dotted JSON-RPC method directly (`<namespace>.<command>`).
     Call {
@@ -273,6 +363,110 @@ pub enum UiCommand {
     },
 }
 
+/// Subcommands under `aetheria asset`.
+#[derive(Subcommand, Debug)]
+pub enum AssetCommand {
+    /// Run deterministic PNG/WAV ingestion pipeline and update `assets/manifest.toml`.
+    Ingest {
+        /// Optional project-relative input directory to scan for PNG/WAV files.
+        #[arg(long)]
+        input: Option<String>,
+        /// Explicit project-relative PNG/WAV file paths to ingest.
+        #[arg(long)]
+        file: Vec<String>,
+        /// Palette mode (`report` or `quantize`).
+        #[arg(long)]
+        mode: Option<String>,
+        /// Dithering kernel for `quantize` mode (`none` or `bayer4x4`).
+        #[arg(long)]
+        dither: Option<String>,
+        /// Normal-map heightfield mode (`luminance`, `alpha-bevel`, or `hybrid`).
+        #[arg(long)]
+        normal_mode: Option<String>,
+        /// Disable Sobel 2D normal-map synthesis.
+        #[arg(long)]
+        no_normals: bool,
+        /// Optional sprite cell width in pixels.
+        #[arg(long)]
+        cell_w: Option<u32>,
+        /// Optional sprite cell height in pixels.
+        #[arg(long)]
+        cell_h: Option<u32>,
+        /// WAV loudness normalization mode (`none`, `peak`, or `rms`).
+        #[arg(long)]
+        audio_norm: Option<String>,
+        /// Compute outputs without writing to disk.
+        #[arg(long)]
+        dry_run: bool,
+        /// Optional JSON parameters object (flags override matching keys).
+        #[command(flatten)]
+        args: ParamsArg,
+    },
+}
+
+/// Subcommands under `aetheria bench`.
+#[derive(Subcommand, Debug)]
+pub enum BenchCommand {
+    /// List or run the 12-task E2E agent iteration benchmark suite.
+    Agent {
+        /// List and validate all task manifests without running oracles.
+        #[arg(long)]
+        list: bool,
+        /// Evaluate a single benchmark task by ID.
+        #[arg(long)]
+        task: Option<String>,
+        /// Evaluate the entire benchmark suite.
+        #[arg(long)]
+        suite: bool,
+        /// Override benchmark suite directory (default `benchmarks/agent_tasks`).
+        #[arg(long)]
+        suite_dir: Option<String>,
+        /// Run against starting `fixture/` instead of `reference/` overlay.
+        #[arg(long)]
+        fixture: bool,
+        /// Optional overlay directory for single-task grading.
+        #[arg(long)]
+        overlay: Option<String>,
+        /// Include committed `baseline.json` report when present.
+        #[arg(long)]
+        baseline: bool,
+        /// Optional JSON parameters object (flags override matching keys).
+        #[command(flatten)]
+        args: ParamsArg,
+    },
+}
+
+/// Subcommands under `aetheria net`.
+#[derive(Subcommand, Debug)]
+pub enum NetCommand {
+    /// Start, step, inspect, or tear down a local multi-peer `RollbackSession`.
+    Session {
+        /// Session action (`start`, `step`, `inspect`, `teardown`).
+        action: String,
+        /// Session identifier (for `step`, `inspect`, `teardown`).
+        #[arg(long)]
+        session_id: Option<String>,
+        /// Number of players (`2..=4`).
+        #[arg(long)]
+        players: Option<u8>,
+        /// Deterministic seed.
+        #[arg(long)]
+        seed: Option<u64>,
+        /// Level ID.
+        #[arg(long)]
+        level: Option<String>,
+        /// Fault profile preset (`perfect`, `lan_clean`, `broadband_jitter`, `mobile_poor`).
+        #[arg(long)]
+        profile: Option<String>,
+        /// Number of ticks to advance on `step`.
+        #[arg(long)]
+        ticks: Option<u32>,
+        /// Optional JSON parameters object (flags override matching keys).
+        #[command(flatten)]
+        args: ParamsArg,
+    },
+}
+
 /// Parses `--capabilities` supporting `"all"`, `"read_only"`, or CSV scopes.
 pub fn parse_capabilities(spec: &str) -> Result<CapabilitySet, ProtocolError> {
     match spec.trim() {
@@ -340,14 +534,72 @@ pub fn run_cli(cli: Cli) -> ExitCode {
             &format!("replay.{action}"),
             &args.params,
         ),
-        TopCommand::Verify { action, args } => run_direct(
-            &mut sessions,
-            &caps,
-            &cli.project,
-            cli.json,
-            &format!("verify.{action}"),
-            &args.params,
-        ),
+        TopCommand::Verify {
+            action,
+            level,
+            seed,
+            seeds,
+            max_ticks,
+            ticks,
+            players,
+            profile,
+            repro_dir,
+            inject_desync_tick,
+            args,
+        } => {
+            let mut params: Value = match serde_json::from_str(&args.params) {
+                Ok(v) => v,
+                Err(err) => {
+                    let proto =
+                        ProtocolError::invalid_params(format!("Invalid --params JSON: {err}"));
+                    emit_error(cli.json, &proto);
+                    return exit_code_from_protocol(proto.cli_exit_code);
+                }
+            };
+            if let Some(obj) = params.as_object_mut() {
+                if let Some(v) = level {
+                    obj.insert("level_id".to_string(), Value::String(v));
+                }
+                if let Some(v) = seed {
+                    let key = if action == "feel" {
+                        "base_seed"
+                    } else {
+                        "seed"
+                    };
+                    obj.insert(key.to_string(), Value::from(v));
+                }
+                if let Some(v) = seeds {
+                    obj.insert("seed_count".to_string(), Value::from(v));
+                }
+                if let Some(v) = max_ticks {
+                    obj.insert("max_ticks".to_string(), Value::from(v));
+                }
+                if let Some(v) = ticks {
+                    obj.insert("ticks".to_string(), Value::from(v));
+                }
+                if let Some(v) = players {
+                    obj.insert("num_players".to_string(), Value::from(v));
+                }
+                if let Some(v) = profile {
+                    obj.insert("profile".to_string(), Value::String(v));
+                }
+                if let Some(v) = repro_dir {
+                    obj.insert("repro_dir".to_string(), Value::String(v));
+                }
+                if let Some(v) = inject_desync_tick {
+                    obj.insert("inject_desync_tick".to_string(), Value::from(v));
+                }
+            }
+            let raw = serde_json::to_string(&params).unwrap_or_else(|_| "{}".to_string());
+            run_direct(
+                &mut sessions,
+                &caps,
+                &cli.project,
+                cli.json,
+                &format!("verify.{action}"),
+                &raw,
+            )
+        }
         TopCommand::Perceive { action, args } => run_direct(
             &mut sessions,
             &caps,
@@ -528,6 +780,264 @@ pub fn run_cli(cli: Cli) -> ExitCode {
                 )
             }
         },
+        TopCommand::Asset { command } => match command {
+            AssetCommand::Ingest {
+                input,
+                file,
+                mode,
+                dither,
+                normal_mode,
+                no_normals,
+                cell_w,
+                cell_h,
+                audio_norm,
+                dry_run,
+                args,
+            } => {
+                let mut params: Value = match serde_json::from_str(&args.params) {
+                    Ok(v) => v,
+                    Err(err) => {
+                        let proto =
+                            ProtocolError::invalid_params(format!("Invalid --params JSON: {err}"));
+                        emit_error(cli.json, &proto);
+                        return exit_code_from_protocol(proto.cli_exit_code);
+                    }
+                };
+                if let Some(obj) = params.as_object_mut() {
+                    if let Some(v) = input {
+                        obj.insert("input_dir".to_string(), Value::String(v));
+                    }
+                    if !file.is_empty() {
+                        obj.insert("input_paths".to_string(), json!(file));
+                    }
+                    if let Some(v) = mode {
+                        obj.insert("mode".to_string(), Value::String(v));
+                    }
+                    if let Some(v) = dither {
+                        obj.insert("dither".to_string(), Value::String(v));
+                    }
+                    if let Some(v) = normal_mode {
+                        obj.insert("normal_mode".to_string(), Value::String(v));
+                    }
+                    if no_normals {
+                        obj.insert("generate_normals".to_string(), Value::Bool(false));
+                    }
+                    if let Some(v) = cell_w {
+                        obj.insert("cell_w".to_string(), Value::from(v));
+                    }
+                    if let Some(v) = cell_h {
+                        obj.insert("cell_h".to_string(), Value::from(v));
+                    }
+                    if let Some(v) = audio_norm {
+                        obj.insert("audio_norm_mode".to_string(), Value::String(v));
+                    }
+                    if dry_run {
+                        obj.insert("dry_run".to_string(), Value::Bool(true));
+                    }
+                }
+                let raw = serde_json::to_string(&params).unwrap_or_else(|_| "{}".to_string());
+                run_direct(
+                    &mut sessions,
+                    &caps,
+                    &cli.project,
+                    cli.json,
+                    "asset.ingest",
+                    &raw,
+                )
+            }
+        },
+        TopCommand::Bench { command } => match command {
+            BenchCommand::Agent {
+                list,
+                task,
+                suite,
+                suite_dir,
+                fixture,
+                overlay,
+                baseline,
+                args,
+            } => {
+                let mut params: Value = match serde_json::from_str(&args.params) {
+                    Ok(v) => v,
+                    Err(err) => {
+                        let proto =
+                            ProtocolError::invalid_params(format!("Invalid --params JSON: {err}"));
+                        emit_error(cli.json, &proto);
+                        return exit_code_from_protocol(proto.cli_exit_code);
+                    }
+                };
+                if let Some(obj) = params.as_object_mut() {
+                    if list {
+                        obj.insert("list".to_string(), Value::Bool(true));
+                    }
+                    if let Some(v) = task {
+                        obj.insert("task_id".to_string(), Value::String(v));
+                    }
+                    if suite {
+                        obj.insert("suite".to_string(), Value::Bool(true));
+                    }
+                    if let Some(v) = suite_dir {
+                        obj.insert("suite_dir".to_string(), Value::String(v));
+                    }
+                    if fixture {
+                        obj.insert("use_reference".to_string(), Value::Bool(false));
+                    }
+                    if let Some(v) = overlay {
+                        obj.insert("overlay_dir".to_string(), Value::String(v));
+                    }
+                    if baseline {
+                        obj.insert("include_baseline".to_string(), Value::Bool(true));
+                    }
+                }
+                let raw = serde_json::to_string(&params).unwrap_or_else(|_| "{}".to_string());
+                run_direct(
+                    &mut sessions,
+                    &caps,
+                    &cli.project,
+                    cli.json,
+                    "bench.agent",
+                    &raw,
+                )
+            }
+        },
+        TopCommand::Net { command } => match command {
+            NetCommand::Session {
+                action,
+                session_id,
+                players,
+                seed,
+                level,
+                profile,
+                ticks,
+                args,
+            } => {
+                let mut params: Value = match serde_json::from_str(&args.params) {
+                    Ok(v) => v,
+                    Err(err) => {
+                        let proto =
+                            ProtocolError::invalid_params(format!("Invalid --params JSON: {err}"));
+                        emit_error(cli.json, &proto);
+                        return exit_code_from_protocol(proto.cli_exit_code);
+                    }
+                };
+                if let Some(obj) = params.as_object_mut() {
+                    obj.insert("action".to_string(), Value::String(action));
+                    if let Some(v) = session_id {
+                        obj.insert("session_id".to_string(), Value::String(v));
+                    }
+                    if let Some(v) = players {
+                        obj.insert("num_players".to_string(), Value::from(v));
+                    }
+                    if let Some(v) = seed {
+                        obj.insert("seed".to_string(), Value::from(v));
+                    }
+                    if let Some(v) = level {
+                        obj.insert("level_id".to_string(), Value::String(v));
+                    }
+                    if let Some(v) = profile {
+                        obj.insert("profile".to_string(), Value::String(v));
+                    }
+                    if let Some(v) = ticks {
+                        obj.insert("ticks".to_string(), Value::from(v));
+                    }
+                }
+                let raw = serde_json::to_string(&params).unwrap_or_else(|_| "{}".to_string());
+                run_direct(
+                    &mut sessions,
+                    &caps,
+                    &cli.project,
+                    cli.json,
+                    "net.session",
+                    &raw,
+                )
+            }
+        },
+        TopCommand::Build {
+            target,
+            profile,
+            out,
+            wasm,
+            max_gzip_bytes,
+            args,
+        } => {
+            let mut params: Value = match serde_json::from_str(&args.params) {
+                Ok(v) => v,
+                Err(err) => {
+                    let proto =
+                        ProtocolError::invalid_params(format!("Invalid --params JSON: {err}"));
+                    emit_error(cli.json, &proto);
+                    return exit_code_from_protocol(proto.cli_exit_code);
+                }
+            };
+            if let Some(obj) = params.as_object_mut() {
+                obj.insert("target".to_string(), Value::String(target));
+                obj.insert("profile".to_string(), Value::String(profile));
+                obj.insert("out_dir".to_string(), Value::String(out));
+                if let Some(v) = wasm {
+                    obj.insert("wasm_path".to_string(), Value::String(v));
+                }
+                if let Some(v) = max_gzip_bytes {
+                    obj.insert("max_runtime_gzip_bytes".to_string(), Value::from(v));
+                }
+            }
+            let raw = serde_json::to_string(&params).unwrap_or_else(|_| "{}".to_string());
+            run_direct(
+                &mut sessions,
+                &caps,
+                &cli.project,
+                cli.json,
+                "build.package",
+                &raw,
+            )
+        }
+        TopCommand::Profile {
+            level,
+            seed,
+            ticks,
+            render_frames,
+            out,
+            summary_out,
+            args,
+        } => {
+            let mut params: Value = match serde_json::from_str(&args.params) {
+                Ok(v) => v,
+                Err(err) => {
+                    let proto =
+                        ProtocolError::invalid_params(format!("Invalid --params JSON: {err}"));
+                    emit_error(cli.json, &proto);
+                    return exit_code_from_protocol(proto.cli_exit_code);
+                }
+            };
+            if let Some(obj) = params.as_object_mut() {
+                if let Some(v) = level {
+                    obj.insert("level_id".to_string(), Value::String(v));
+                }
+                if let Some(v) = seed {
+                    obj.insert("seed".to_string(), Value::from(v));
+                }
+                if let Some(v) = ticks {
+                    obj.insert("ticks".to_string(), Value::from(v));
+                }
+                if let Some(v) = render_frames {
+                    obj.insert("render_frames".to_string(), Value::from(v));
+                }
+                if let Some(v) = out {
+                    obj.insert("out_trace".to_string(), Value::String(v));
+                }
+                if let Some(v) = summary_out {
+                    obj.insert("out_summary".to_string(), Value::String(v));
+                }
+            }
+            let raw = serde_json::to_string(&params).unwrap_or_else(|_| "{}".to_string());
+            run_direct(
+                &mut sessions,
+                &caps,
+                &cli.project,
+                cli.json,
+                "profile.capture",
+                &raw,
+            )
+        }
         TopCommand::Call { method, args } => run_direct(
             &mut sessions,
             &caps,
@@ -615,7 +1125,14 @@ fn run_direct(
                 && !obj.contains_key("table_toml"))
             || (method == "ui.validate"
                 && default_project != EMBEDDED_BLUEPRINT_URI
-                && !obj.contains_key("screen_toml"));
+                && !obj.contains_key("screen_toml"))
+            || (method == "asset.ingest"
+                && default_project != EMBEDDED_BLUEPRINT_URI
+                && !obj.contains_key("inline_files"))
+            || method == "verify.feel"
+            || method == "verify.net_fuzz"
+            || method == "build.package"
+            || method == "profile.capture";
         if needs_project && !obj.contains_key("project_path") {
             obj.insert(
                 "project_path".to_string(),

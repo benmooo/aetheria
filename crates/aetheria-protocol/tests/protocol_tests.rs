@@ -13,8 +13,8 @@ fn command_catalog_and_json_schema_2020_12_are_complete() {
     let catalog = command_catalog();
     assert_eq!(
         catalog.len(),
-        38,
-        "all 11 namespace tables must be registered"
+        45,
+        "all 16 namespace tables must be registered"
     );
 
     let namespaces: BTreeSet<&str> = catalog.iter().map(|c| c.namespace).collect();
@@ -22,7 +22,7 @@ fn command_catalog_and_json_schema_2020_12_are_complete() {
         namespaces,
         BTreeSet::from([
             "world", "entity", "spec", "script", "replay", "verify", "perceive", "slice", "studio",
-            "audio", "ui"
+            "audio", "ui", "asset", "bench", "net", "build", "profile"
         ])
     );
 
@@ -464,7 +464,7 @@ fn end_to_end_jsonrpc_session_workflow() {
     // 11. spec.schema + world.unload
     let schemas = call(&mut mgr, 16, "spec.schema", json!({ "kind": "all" }));
     assert_eq!(schemas["component_schemas"].as_object().unwrap().len(), 16);
-    assert_eq!(schemas["command_schemas"].as_object().unwrap().len(), 38);
+    assert_eq!(schemas["command_schemas"].as_object().unwrap().len(), 45);
 
     let unloaded = call(
         &mut mgr,
@@ -1130,4 +1130,298 @@ fn write_fixture(path: &std::path::Path, contents: &str) {
     let mut file = std::fs::File::create(path).expect("create fixture file");
     file.write_all(contents.as_bytes())
         .expect("write fixture contents");
+}
+
+#[test]
+fn horizon6_and_horizon7_protocol_commands_round_trip() {
+    let mut sessions = SessionManager::new();
+    let caps = CapabilitySet::all();
+
+    // 1. asset.ingest: deterministic double-run with inline 2x2 RGBA PNG + path escape check.
+    let img = aetheria_spec::guardrails::RgbaImage {
+        width: 2,
+        height: 2,
+        rgba: vec![
+            255, 0, 0, 255, 0, 255, 0, 255, //
+            0, 0, 255, 255, 255, 255, 255, 255,
+        ],
+    };
+    let png_bytes = aetheria_spec::ingest::encode_png_rgba(&img).expect("encode png");
+    let png_b64 = encode_base64_test(&png_bytes);
+    let ingest_params = json!({
+        "inline_files": [{
+            "id": "hero",
+            "path": "assets/sprites/hero.png",
+            "kind": "spritesheet",
+            "bytes_b64": png_b64
+        }],
+        "mode": "report",
+        "dither": "none",
+        "generate_normals": true,
+        "dry_run": true
+    });
+    let r1 = sessions.dispatch(
+        &JsonRpcRequest::new(json!(1), "asset.ingest", ingest_params.clone()),
+        &caps,
+    );
+    let r2 = sessions.dispatch(
+        &JsonRpcRequest::new(json!(2), "asset.ingest", ingest_params),
+        &caps,
+    );
+    assert!(r1.error.is_none(), "asset.ingest failed: {:?}", r1.error);
+    let v1 = r1.result.unwrap();
+    let v2 = r2.result.unwrap();
+    assert_eq!(v1["manifest_hash"], v2["manifest_hash"]);
+    assert!(!v1["processed"].as_array().unwrap().is_empty());
+
+    let esc = sessions.dispatch(
+        &JsonRpcRequest::new(
+            json!(3),
+            "asset.ingest",
+            json!({
+                "inline_files": [{
+                    "path": "../evil.png",
+                    "bytes_b64": png_b64
+                }],
+                "dry_run": true
+            }),
+        ),
+        &caps,
+    );
+    assert_eq!(esc.error.unwrap().data.code, ErrorCode::ErrPathEscape);
+
+    // 2. bench.agent: list all 12 tasks from workspace benchmarks/agent_tasks.
+    let bench_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../benchmarks/agent_tasks");
+    let listed = sessions.dispatch(
+        &JsonRpcRequest::new(
+            json!(4),
+            "bench.agent",
+            json!({
+                "suite_dir": bench_dir.to_str().unwrap(),
+                "list": true
+            }),
+        ),
+        &caps,
+    );
+    assert!(listed.error.is_none(), "bench.agent list failed: {:?}", listed.error);
+    assert_eq!(listed.result.unwrap()["total_tasks"], 12);
+
+    // 3. verify.feel: deterministic FeelReport across repeated calls.
+    let feel1 = sessions.dispatch(
+        &JsonRpcRequest::new(
+            json!(5),
+            "verify.feel",
+            json!({ "base_seed": 42, "seed_count": 1, "max_ticks": 120 }),
+        ),
+        &caps,
+    );
+    let feel2 = sessions.dispatch(
+        &JsonRpcRequest::new(
+            json!(6),
+            "verify.feel",
+            json!({ "base_seed": 42, "seed_count": 1, "max_ticks": 120 }),
+        ),
+        &caps,
+    );
+    assert!(feel1.error.is_none(), "verify.feel failed: {:?}", feel1.error);
+    assert_eq!(feel1.result, feel2.result);
+
+    // 4. net.session: start -> step -> inspect -> teardown.
+    let started = sessions.dispatch(
+        &JsonRpcRequest::new(
+            json!(7),
+            "net.session",
+            json!({
+                "action": "start",
+                "num_players": 2,
+                "seed": 123,
+                "profile": "lan_clean"
+            }),
+        ),
+        &caps,
+    );
+    assert!(started.error.is_none(), "net.session start failed: {:?}", started.error);
+    let sid = started.result.unwrap()["session_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let stepped = sessions.dispatch(
+        &JsonRpcRequest::new(
+            json!(8),
+            "net.session",
+            json!({ "action": "step", "session_id": sid, "ticks": 15 }),
+        ),
+        &caps,
+    );
+    assert!(stepped.error.is_none(), "net.session step failed: {:?}", stepped.error);
+    assert_eq!(stepped.result.unwrap()["tick"], 15);
+
+    let inspected = sessions.dispatch(
+        &JsonRpcRequest::new(
+            json!(9),
+            "net.session",
+            json!({ "action": "inspect", "session_id": sid }),
+        ),
+        &caps,
+    );
+    assert!(inspected.error.is_none());
+    assert_eq!(inspected.result.unwrap()["status"], "active");
+
+    let closed = sessions.dispatch(
+        &JsonRpcRequest::new(
+            json!(10),
+            "net.session",
+            json!({ "action": "teardown", "session_id": sid }),
+        ),
+        &caps,
+    );
+    assert!(closed.error.is_none());
+    assert_eq!(closed.result.unwrap()["status"], "closed");
+
+    // 5. verify.net_fuzz: clean pass under mobile_poor + desync detection emits .netrepro.json.
+    let fuzz_ok = sessions.dispatch(
+        &JsonRpcRequest::new(
+            json!(11),
+            "verify.net_fuzz",
+            json!({
+                "profile": "mobile_poor",
+                "ticks": 90,
+                "num_players": 2,
+                "seed": 777
+            }),
+        ),
+        &caps,
+    );
+    assert!(fuzz_ok.error.is_none(), "verify.net_fuzz failed: {:?}", fuzz_ok.error);
+    assert_eq!(fuzz_ok.result.as_ref().unwrap()["passed"], true);
+    assert!(fuzz_ok.result.unwrap()["peer_ticks"].as_u64().unwrap() >= 150);
+
+    let tmp_base = std::env::temp_dir().join(format!("aetheria_h7_proto_{}", std::process::id()));
+    let repro_dir = tmp_base.join("repros");
+    let _ = std::fs::remove_dir_all(&tmp_base);
+    let fuzz_bad = sessions.dispatch(
+        &JsonRpcRequest::new(
+            json!(12),
+            "verify.net_fuzz",
+            json!({
+                "profile": "perfect",
+                "ticks": 90,
+                "num_players": 2,
+                "seed": 777,
+                "inject_desync_tick": 10,
+                "repro_dir": repro_dir.to_str().unwrap()
+            }),
+        ),
+        &caps,
+    );
+    assert!(fuzz_bad.error.is_none());
+    let bad_val = fuzz_bad.result.unwrap();
+    assert_eq!(bad_val["passed"], false);
+    assert!(!bad_val["desyncs"].as_array().unwrap().is_empty());
+    let repro_paths = bad_val["repro_paths"].as_array().unwrap();
+    assert!(!repro_paths.is_empty());
+    assert!(std::path::Path::new(repro_paths[0].as_str().unwrap()).is_file());
+
+    // 6. build.package: release web bundle + gzipped WASM budget pass & over-budget failure.
+    let fake_wasm = tmp_base.join("fake_player.wasm");
+    std::fs::create_dir_all(&tmp_base).unwrap();
+    write_fixture(&fake_wasm, "\0asm\x01\x00\x00\x00hello-aetheria-wasm");
+    let out_dir = tmp_base.join("dist_web");
+    let pkg_ok = sessions.dispatch(
+        &JsonRpcRequest::new(
+            json!(13),
+            "build.package",
+            json!({
+                "project_path": "embedded://blueprint",
+                "target": "web",
+                "profile": "release",
+                "out_dir": out_dir.to_str().unwrap(),
+                "wasm_path": fake_wasm.to_str().unwrap()
+            }),
+        ),
+        &caps,
+    );
+    assert!(pkg_ok.error.is_none(), "build.package failed: {:?}", pkg_ok.error);
+    let pkg_val = pkg_ok.result.unwrap();
+    assert_eq!(pkg_val["size_budget_passed"], true);
+    assert_eq!(pkg_val["release_manifest"]["dev_chrome_included"], false);
+    assert!(pkg_val["runtime_gzip_bytes"].as_u64().unwrap() > 0);
+    assert!(out_dir.join("release_manifest.json").is_file());
+    assert!(out_dir.join("index.html").is_file());
+
+    let pkg_over = sessions.dispatch(
+        &JsonRpcRequest::new(
+            json!(14),
+            "build.package",
+            json!({
+                "project_path": "embedded://blueprint",
+                "target": "web",
+                "profile": "release",
+                "out_dir": tmp_base.join("dist_over").to_str().unwrap(),
+                "wasm_path": fake_wasm.to_str().unwrap(),
+                "max_runtime_gzip_bytes": 1
+            }),
+        ),
+        &caps,
+    );
+    assert!(pkg_over.error.is_some(), "over-budget WASM must fail");
+
+    // 7. profile.capture: Chrome Trace JSON + summary + determinism verification.
+    let trace_path = tmp_base.join("capture.trace.json");
+    let sum_path = tmp_base.join("capture.summary.json");
+    let prof = sessions.dispatch(
+        &JsonRpcRequest::new(
+            json!(15),
+            "profile.capture",
+            json!({
+                "ticks": 20,
+                "render_frames": 2,
+                "out_trace": trace_path.to_str().unwrap(),
+                "out_summary": sum_path.to_str().unwrap()
+            }),
+        ),
+        &caps,
+    );
+    assert!(prof.error.is_none(), "profile.capture failed: {:?}", prof.error);
+    let prof_val = prof.result.unwrap();
+    assert_eq!(prof_val["determinism_verified"], true);
+    assert!(prof_val["trace_event_count"].as_u64().unwrap() > 20);
+    assert!(trace_path.is_file());
+    assert!(sum_path.is_file());
+
+    let _ = std::fs::remove_dir_all(&tmp_base);
+}
+
+fn encode_base64_test(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = u32::from(chunk[0]);
+        let b1 = if chunk.len() > 1 {
+            u32::from(chunk[1])
+        } else {
+            0
+        };
+        let b2 = if chunk.len() > 2 {
+            u32::from(chunk[2])
+        } else {
+            0
+        };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 0x3f) as usize] as char);
+        out.push(TABLE[((n >> 12) & 0x3f) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[((n >> 6) & 0x3f) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(n & 0x3f) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
 }

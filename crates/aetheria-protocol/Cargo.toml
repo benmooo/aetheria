@@ -22,6 +22,7 @@ aetheria-render = { workspace = true }
 aetheria-blueprint = { workspace = true }
 aetheria-audio = { workspace = true }
 aetheria-ui = { workspace = true }
+aetheria-net = { workspace = true }
 blake3 = { workspace = true }
 postcard = { workspace = true }
 schemars = { workspace = true }

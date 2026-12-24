@@ -188,6 +188,7 @@ dependencies = [
  "aetheria-blueprint",
  "aetheria-ecs",
  "aetheria-math",
+ "aetheria-net",
  "aetheria-perception",
  "aetheria-physics",
  "aetheria-render",

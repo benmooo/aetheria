@@ -362,6 +362,68 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         false,
         "Validate ui/*.toml layout bounds, i18n keys, focus graph, and gameplay safe-zone occlusion."
     ),
+    // asset (1) — Horizon 6
+    cmd_meta!(
+        "asset",
+        "asset.ingest",
+        "aetheria_asset_ingest",
+        Capability::Mutate,
+        true,
+        "Deterministic PNG/WAV ingestion: alpha-trim, slice, palette quantize, Sobel normal map, auto-colliders, manifest update."
+    ),
+    // bench (1) — Horizon 6
+    cmd_meta!(
+        "bench",
+        "bench.agent",
+        "aetheria_bench_agent",
+        Capability::Verify,
+        false,
+        "Run or list the 12-task E2E agent iteration benchmark against isolated grading oracles."
+    ),
+    // verify (2) — Horizon 6 & 7
+    cmd_meta!(
+        "verify",
+        "verify.feel",
+        "aetheria_verify_feel",
+        Capability::Verify,
+        false,
+        "Compute quantitative game-feel, pacing, stuck-time, and WCAG contrast telemetry."
+    ),
+    cmd_meta!(
+        "verify",
+        "verify.net_fuzz",
+        "aetheria_verify_net_fuzz",
+        Capability::Verify,
+        false,
+        "Run multi-peer SimFaultMesh rollback fuzz check emitting .netrepro.json on mismatch."
+    ),
+    // net (1) — Horizon 7
+    cmd_meta!(
+        "net",
+        "net.session",
+        "aetheria_net_session",
+        Capability::Mutate,
+        true,
+        "Start, step, inspect, or tear down a local multi-peer RollbackSession over SimFaultMesh."
+    ),
+    // build (1) — Horizon 7
+    cmd_meta!(
+        "build",
+        "build.package",
+        "aetheria_build_package",
+        Capability::Export,
+        true,
+        "Build clean release bundle (web/macos/linux/windows) with release_manifest.json and WASM size budget check."
+    ),
+    // profile (1) — Horizon 7
+    cmd_meta!(
+        "profile",
+        "profile.capture",
+        "aetheria_profile_capture",
+        Capability::Verify,
+        false,
+        "Capture opt-in sim/render spans to Perfetto/speedscope *.trace.json and percentile summary."
+    ),
 ];
 
 /// Returns the static command catalog slice.
@@ -435,6 +497,14 @@ pub fn command_schemas() -> BTreeMap<String, Value> {
 
     insert_schema!("audio.inspect", AudioInspectParams);
     insert_schema!("ui.validate", UiValidateParams);
+
+    insert_schema!("asset.ingest", crate::h6_h7::AssetIngestParams);
+    insert_schema!("bench.agent", crate::h6_h7::BenchAgentParams);
+    insert_schema!("verify.feel", crate::h6_h7::VerifyFeelParams);
+    insert_schema!("verify.net_fuzz", crate::h6_h7::VerifyNetFuzzParams);
+    insert_schema!("net.session", crate::h6_h7::NetSessionParams);
+    insert_schema!("build.package", crate::h6_h7::BuildPackageParams);
+    insert_schema!("profile.capture", crate::h6_h7::ProfileCaptureParams);
 
     out
 }

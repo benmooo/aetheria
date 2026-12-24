@@ -30,7 +30,7 @@ fn cli_spec_schema_emits_valid_json_schema_2020_12() {
         .get("command_schemas")
         .and_then(Value::as_object)
         .expect("command_schemas object");
-    assert_eq!(schemas.len(), 38);
+    assert_eq!(schemas.len(), 45);
     let comp_schemas = body
         .get("component_schemas")
         .and_then(Value::as_object)
@@ -159,7 +159,7 @@ fn mcp_stdio_child_process_framing_is_clean_and_executes_tools() {
     let tools = parsed[2]["result"]["tools"]
         .as_array()
         .expect("tools array");
-    assert_eq!(tools.len(), 38);
+    assert_eq!(tools.len(), 45);
     for tool in tools {
         assert!(tool["name"].as_str().is_some());
         assert!(tool["inputSchema"].is_object());
@@ -182,7 +182,7 @@ fn mcp_stdio_child_process_framing_is_clean_and_executes_tools() {
         .as_str()
         .expect("resource text");
     let schema_obj: Value = serde_json::from_str(schema_text).expect("valid schema JSON");
-    assert_eq!(schema_obj.as_object().expect("map").len(), 38);
+    assert_eq!(schema_obj.as_object().expect("map").len(), 45);
 }
 
 #[tokio::test]
@@ -813,4 +813,172 @@ text = "PLAY"
 
     let _ = shutdown_tx.send(true);
     assert!(server.join().unwrap().is_ok());
+}
+
+#[test]
+fn cli_h6_and_h7_subcommands_end_to_end() {
+    let seq = TEST_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let tmp =
+        std::env::temp_dir().join(format!("aetheria-h6h7-cli-{}-{seq}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).unwrap();
+
+    // 1. aetheria bench agent --list
+    let bench_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../benchmarks/agent_tasks");
+    let bench_out = Command::new(bin())
+        .args([
+            "--json",
+            "bench",
+            "agent",
+            "--list",
+            "--suite-dir",
+            bench_dir.to_str().unwrap(),
+        ])
+        .output()
+        .expect("run bench agent --list");
+    assert_eq!(
+        bench_out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&bench_out.stderr)
+    );
+    let bench_json: Value = serde_json::from_slice(&bench_out.stdout).expect("bench json");
+    assert_eq!(bench_json["total_tasks"], 12);
+
+    // 2. aetheria verify feel
+    let feel_out = Command::new(bin())
+        .args(["--json", "verify", "feel", "--seed", "42", "--seeds", "1", "--max-ticks", "90"])
+        .output()
+        .expect("run verify feel");
+    assert_eq!(feel_out.status.code(), Some(0));
+    let feel_json: Value = serde_json::from_slice(&feel_out.stdout).expect("feel json");
+    assert!(feel_json.get("input_to_cue_latency_ticks").is_some());
+    assert!(feel_json.get("contrast_score_wcag").is_some());
+
+    // 3. aetheria verify net_fuzz --profile lan_clean --ticks 60
+    let fuzz_out = Command::new(bin())
+        .args([
+            "--json",
+            "verify",
+            "net_fuzz",
+            "--profile",
+            "lan_clean",
+            "--ticks",
+            "60",
+            "--players",
+            "2",
+        ])
+        .output()
+        .expect("run verify net_fuzz");
+    assert_eq!(fuzz_out.status.code(), Some(0));
+    let fuzz_json: Value = serde_json::from_slice(&fuzz_out.stdout).expect("fuzz json");
+    assert_eq!(fuzz_json["passed"], true);
+    assert!(fuzz_json["peer_ticks"].as_u64().unwrap() >= 100);
+
+    // 4. aetheria net session start
+    let net_out = Command::new(bin())
+        .args([
+            "--json",
+            "net",
+            "session",
+            "start",
+            "--players",
+            "2",
+            "--profile",
+            "lan_clean",
+        ])
+        .output()
+        .expect("run net session start");
+    assert_eq!(net_out.status.code(), Some(0));
+    let net_json: Value = serde_json::from_slice(&net_out.stdout).expect("net json");
+    assert_eq!(net_json["status"], "active");
+    assert_eq!(net_json["num_players"], 2);
+
+    // 5. aetheria build --project embedded://blueprint --target web --profile release --out ...
+    let dist_dir = tmp.join("dist_web");
+    let build_out = Command::new(bin())
+        .args([
+            "--json",
+            "--project",
+            "embedded://blueprint",
+            "build",
+            "--target",
+            "web",
+            "--profile",
+            "release",
+            "--out",
+            dist_dir.to_str().unwrap(),
+        ])
+        .output()
+        .expect("run build");
+    assert_eq!(
+        build_out.status.code(),
+        Some(0),
+        "stdout: {} stderr: {}",
+        String::from_utf8_lossy(&build_out.stdout),
+        String::from_utf8_lossy(&build_out.stderr)
+    );
+    let build_json: Value = serde_json::from_slice(&build_out.stdout).expect("build json");
+    assert_eq!(build_json["target"], "web");
+    assert_eq!(build_json["size_budget_passed"], true);
+    assert!(dist_dir.join("release_manifest.json").is_file());
+
+    // 6. aetheria profile --ticks 15 --render-frames 2 --out ...
+    let trace_file = tmp.join("out.trace.json");
+    let prof_out = Command::new(bin())
+        .args([
+            "--json",
+            "profile",
+            "--ticks",
+            "15",
+            "--render-frames",
+            "2",
+            "--out",
+            trace_file.to_str().unwrap(),
+        ])
+        .output()
+        .expect("run profile");
+    assert_eq!(prof_out.status.code(), Some(0));
+    let prof_json: Value = serde_json::from_slice(&prof_out.stdout).expect("profile json");
+    assert_eq!(prof_json["determinism_verified"], true);
+    assert!(trace_file.is_file());
+
+    // 7. MCP tools/list exposes all 7 new H6/H7 tools.
+    let mut child = Command::new(bin())
+        .args(["mcp", "--stdio"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn mcp");
+    let mut stdin = child.stdin.take().unwrap();
+    let req = format!(
+        "{}\n",
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" })
+    );
+    stdin.write_all(req.as_bytes()).unwrap();
+    stdin.flush().unwrap();
+    drop(stdin);
+    let mcp_out = child.wait_with_output().unwrap();
+    assert_eq!(mcp_out.status.code(), Some(0));
+    let line = String::from_utf8(mcp_out.stdout).unwrap();
+    let resp: Value = serde_json::from_str(line.trim()).unwrap();
+    let tools = resp["result"]["tools"].as_array().unwrap();
+    for expected_tool in [
+        "aetheria_asset_ingest",
+        "aetheria_bench_agent",
+        "aetheria_verify_feel",
+        "aetheria_net_session",
+        "aetheria_verify_net_fuzz",
+        "aetheria_build_package",
+        "aetheria_profile_capture",
+    ] {
+        assert!(
+            tools.iter().any(|t| t["name"] == expected_tool),
+            "missing MCP tool {expected_tool}"
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&tmp);
 }

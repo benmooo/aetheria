@@ -4,6 +4,7 @@
 pub mod capability;
 pub mod commands;
 pub mod error;
+pub mod h6_h7;
 pub mod sandbox;
 pub mod session;
 pub mod wire;

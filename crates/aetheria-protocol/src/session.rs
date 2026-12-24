@@ -88,6 +88,8 @@ struct WorldSession {
 pub struct SessionManager {
     next_world_seq: u64,
     sessions: BTreeMap<String, WorldSession>,
+    next_net_seq: u64,
+    net_sessions: BTreeMap<String, crate::h6_h7::LocalNetSession>,
 }
 
 impl Default for SessionManager {
@@ -103,6 +105,8 @@ impl SessionManager {
         Self {
             next_world_seq: 1,
             sessions: BTreeMap::new(),
+            next_net_seq: 1,
+            net_sessions: BTreeMap::new(),
         }
     }
 
@@ -187,6 +191,27 @@ impl SessionManager {
             "audio.inspect" => to_val(self.audio_inspect(parse_params(params)?)?),
             // ui.*
             "ui.validate" => to_val(self.ui_validate(parse_params(params)?)?),
+            // asset.* (Horizon 6)
+            "asset.ingest" => to_val(crate::h6_h7::handle_asset_ingest(parse_params(params)?)?),
+            // bench.* (Horizon 6)
+            "bench.agent" => to_val(crate::h6_h7::handle_bench_agent(parse_params(params)?)?),
+            // verify.* (Horizon 6 & 7)
+            "verify.feel" => to_val(crate::h6_h7::handle_verify_feel(parse_params(params)?)?),
+            "verify.net_fuzz" => {
+                to_val(crate::h6_h7::handle_verify_net_fuzz(parse_params(params)?)?)
+            }
+            // net.* (Horizon 7)
+            "net.session" => to_val(crate::h6_h7::handle_net_session(
+                &mut self.net_sessions,
+                &mut self.next_net_seq,
+                parse_params(params)?,
+            )?),
+            // build.* (Horizon 7)
+            "build.package" => to_val(crate::h6_h7::handle_build_package(parse_params(params)?)?),
+            // profile.* (Horizon 7)
+            "profile.capture" => {
+                to_val(crate::h6_h7::handle_profile_capture(parse_params(params)?)?)
+            }
             _ => Err(ProtocolError::invalid_params(format!(
                 "Unhandled command `{method}`"
             ))),
@@ -1869,7 +1894,7 @@ fn encode_base64(input: &[u8]) -> String {
 }
 
 /// Standard RFC 4648 base64 decoder (zero external dependency).
-fn decode_base64(input: &str) -> Result<Vec<u8>, &'static str> {
+pub(crate) fn decode_base64(input: &str) -> Result<Vec<u8>, &'static str> {
     fn val(b: u8) -> Result<u8, &'static str> {
         match b {
             b'A'..=b'Z' => Ok(b - b'A'),
