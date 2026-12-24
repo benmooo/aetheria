@@ -1,6 +1,6 @@
 # ADR-0012: Deterministic Rollback Netcode (`aetheria-net`) & Commercial Release Engineering
 
-- **Status:** Proposed
+- **Status:** Accepted & Implemented
 - **Date:** 2026-12-22
 - **Horizon:** Horizon 7 (`M8.1`–`M8.3`)
 - **Context:** Traditional engines treat multiplayer rollback as a painful rewrite because they lack cross-platform determinism, fast state snapshots, and cheap input replay. Aetheria already satisfies **every hard prerequisite** for GGPO/GGRS-style rollback multiplayer (`60 Hz` fixed ticks, quantized `InputFrame`, `postcard` `SnapshotRingBuffer`, `BLAKE3` state hashing, 3-arch parity). Horizon 7 converts that architectural moat into a plug-and-play `aetheria-net` crate and finishes commercial release engineering (`aetheria build`, WASM size gates, and flamegraph profiling).

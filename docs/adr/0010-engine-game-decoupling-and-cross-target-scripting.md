@@ -1,6 +1,6 @@
 # ADR-0010: Engine/Game Decoupling, WIT `aetheria:sim@0.2.0` & Cross-Target Script Parity
 
-- **Status:** Proposed
+- **Status:** Accepted & Implemented
 - **Date:** 2026-12-22
 - **Horizon:** Horizon 5 (`M6.1`–`M6.3`)
 - **Context:** In the H1–H3 baseline, core gameplay mechanics (movement, dash, projectiles, enemy AI, combat, loot) live inside `crates/aetheria-blueprint/src/hooks.rs` (1,334 lines), making Aetheria closer to a roguelike framework than a multi-genre engine. Simultaneously, `crates/aetheria-script/wit/aetheria-sim.wit` (`@0.1.0`) exposes only 7 host calls, and `wasmtime-host` is native-only — meaning Tier-2 scripts authored for native development cannot execute inside exported browser `wasm32` slices.

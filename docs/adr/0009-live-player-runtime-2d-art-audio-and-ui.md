@@ -1,6 +1,6 @@
 # ADR-0009: Live Player Runtime, 2D Art/Normal-Map Pipeline, Audio, Declarative UI & Meta Saves
 
-- **Status:** Proposed
+- **Status:** Accepted & Implemented
 - **Date:** 2026-12-22
 - **Horizon:** Horizon 4 (`M5.1`–`M5.4`)
 - **Context:** Horizons 1–3 delivered a deterministic simulation core and a headless `wgpu 31.0.1` 6-pass render graph ([ADR-0008](0008-wgpu-render-graph-and-2d-lighting.md)). However, players currently see `tiny-skia` CPU pixels in `viewer/`, `SpriteAtlas` contains only a 5×7 ASCII bitmap font, audio is a 4-oscillator JS placeholder, there is no in-game HUD/menu framework, `InputFrame` buttons are hardcoded for roguelike actions, and there is no desktop player shell or progression save file.

@@ -1,6 +1,6 @@
 # ADR-0011: E2E Agentic Benchmarks, Automated AI Asset Ingestion & Game-Feel Telemetry
 
-- **Status:** Proposed
+- **Status:** Accepted & Implemented
 - **Date:** 2026-12-22
 - **Horizon:** Horizon 6 (`M7.1`–`M7.3`)
 - **Context:** Aetheria's core thesis is that *"the product is the iteration loop"* ([RFC-0001](../rfc/0001-aetheria-architecture.md)). While Horizons 1–3 built the tools agents use (MCP, CLI, Tier-0/1/2 perception, solvers, bots, `ddmin`, sweeps), we still lack: (1) an objective E2E benchmark measuring how reliably, fast, and cheaply an agent completes real game-development tasks; (2) an automated ingestion pipeline converting raw AI-generated art/audio into cohesive, palette-locked, normal-mapped, content-addressed assets; and (3) quantitative game-feel & pacing metrics beyond boolean pass/fail invariants.
