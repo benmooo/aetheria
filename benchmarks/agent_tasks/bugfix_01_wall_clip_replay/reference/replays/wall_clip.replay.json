@@ -1,0 +1,13 @@
+{
+  "format_version": 1,
+  "seed": 42,
+  "observed_max_penetration": 0.4,
+  "inputs": [
+    {
+      "tick": 0,
+      "move_x": 1,
+      "move_y": 0,
+      "buttons": 4
+    }
+  ]
+}

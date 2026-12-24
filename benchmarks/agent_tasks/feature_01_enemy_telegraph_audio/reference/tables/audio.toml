@@ -1,0 +1,66 @@
+[buses]
+master_gain = 1.0
+bgm_gain = 0.7
+sfx_gain = 0.9
+ui_gain = 0.8
+
+[cue.sfx_pulse_fire]
+asset = "audio_pulse_fire"
+bus = "sfx"
+gain = 0.85
+pitch_jitter = 0.06
+min_interval_ms = 35
+max_voices = 4
+spatial_falloff_radius = 280.0
+
+[cue.sfx_dash]
+asset = "audio_dash"
+bus = "sfx"
+gain = 0.8
+pitch_jitter = 0.05
+min_interval_ms = 60
+max_voices = 2
+spatial_falloff_radius = 240.0
+
+[cue.sfx_slime_hit]
+asset = "audio_slime_hit"
+bus = "sfx"
+gain = 0.9
+pitch_jitter = 0.08
+min_interval_ms = 40
+max_voices = 4
+spatial_falloff_radius = 280.0
+
+[cue.sfx_door_open]
+asset = "audio_door_open"
+bus = "sfx"
+gain = 0.95
+pitch_jitter = 0.02
+min_interval_ms = 100
+max_voices = 2
+spatial_falloff_radius = 320.0
+
+[cue.sfx_key_pickup]
+asset = "audio_key_pickup"
+bus = "ui"
+gain = 0.9
+pitch_jitter = 0.0
+min_interval_ms = 80
+max_voices = 2
+spatial_falloff_radius = 0.0
+
+[bgm.crypt_theme]
+asset = "audio_bgm_crypt"
+bus = "bgm"
+gain = 0.65
+looping = true
+crossfade_ms = 600
+
+[cue.sfx_enemy_telegraph]
+asset = "audio_enemy_telegraph"
+bus = "sfx"
+gain = 0.75
+pitch_jitter = 0.04
+min_interval_ms = 120
+max_voices = 2
+spatial_falloff_radius = 260.0

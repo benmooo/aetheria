@@ -1,0 +1,25 @@
+[screen]
+id = "pause"
+layer = "modal"
+safe_margin_px = 16
+blocks_gameplay_input = true
+
+[[widget]]
+id = "pause_title"
+kind = "label"
+anchor = "top_center"
+offset = [0, 32]
+text_key = "pause.title"
+font_size_px = 14
+fg_hex = "#F8FAFC"
+bg_hex = "#0F172A"
+
+[[widget]]
+id = "resume_button"
+kind = "button"
+anchor = "center"
+offset = [0, 0]
+size = [120, 24]
+text_key = "pause.resume"
+fg_hex = "#F8FAFC"
+bg_hex = "#1E293B"

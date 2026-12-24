@@ -1,0 +1,40 @@
+[level]
+id = "stage_01_ascent"
+tile_size = 16
+theme = "skybound_dawn"
+encoding = "ascii"
+entry = "spawn_main"
+exit = "door_exit"
+player_clearance_margin = 1.0
+
+[legend]
+"#" = "wall_solid"
+"." = "air"
+"=" = "one_way_platform"
+"-" = "one_way:up"
+"P" = "spawn:player"
+"X" = "door_exit"
+"K" = "spawn:key_azure"
+"D" = "door_locked:key_azure"
+"." = "shard:sky_01"
+"C" = "spawn:checkpoint_flag"
+"^" = "spike_hazard"
+"v" = "void"
+
+layout = """
+................................
+................................
+................................
+..........K..........===........
+.........###..---..C....D..X....
+...===.............###..######..
+.P..........^^..##.###..........
+####..####.####.##.###..........
+....vv....v....v..v...vvvvvvvvvv
+....vv....v....v..v...vvvvvvvvvv
+"""
+
+[[connections]]
+door_id = "door_exit"
+target_level = "stage_02_sky_citadel"
+target_entry = "spawn_main"

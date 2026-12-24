@@ -1,0 +1,168 @@
+{
+  "suite_version": 1,
+  "total_tasks": 12,
+  "passed_tasks": 12,
+  "pass_rate": 1.0,
+  "median_wall_ms": 22,
+  "median_tokens": 3468,
+  "tasks": [
+    {
+      "task_id": "balance_01_win_rate_band",
+      "category": "balance_tuning",
+      "passed": true,
+      "wall_time_ms": 342,
+      "mcp_tool_calls": 5,
+      "perception_tokens_est": 3463,
+      "tier1_frames_requested": 0,
+      "determinism_verified": true,
+      "oracle_diagnostics": [
+        "ok: win_rate=1.00 (4/4), target=[0.50, 1.00], violations=0"
+      ]
+    },
+    {
+      "task_id": "balance_02_ttk_window",
+      "category": "balance_tuning",
+      "passed": true,
+      "wall_time_ms": 1895,
+      "mcp_tool_calls": 5,
+      "perception_tokens_est": 3457,
+      "tier1_frames_requested": 0,
+      "determinism_verified": true,
+      "oracle_diagnostics": [
+        "ok: ttk_p50=9.0 (samples=2), target=[1.0, 240.0]"
+      ]
+    },
+    {
+      "task_id": "balance_03_loot_table_sum",
+      "category": "balance_tuning",
+      "passed": true,
+      "wall_time_ms": 23,
+      "mcp_tool_calls": 2,
+      "perception_tokens_est": 3418,
+      "tier1_frames_requested": 0,
+      "determinism_verified": true,
+      "oracle_diagnostics": [
+        "ok: all 3 loot tables sum to exactly 10000 bp"
+      ]
+    },
+    {
+      "task_id": "bugfix_01_wall_clip_replay",
+      "category": "bugfix_from_replay",
+      "passed": true,
+      "wall_time_ms": 112,
+      "mcp_tool_calls": 4,
+      "perception_tokens_est": 3511,
+      "tier1_frames_requested": 0,
+      "determinism_verified": true,
+      "oracle_diagnostics": [
+        "ok: no_wall_tunneling.max_depth=1",
+        "ok: replay penetration 0.4 <= 1",
+        "ok: 0 violations on seed 42"
+      ]
+    },
+    {
+      "task_id": "bugfix_02_stuck_door_softlock",
+      "category": "bugfix_from_replay",
+      "passed": true,
+      "wall_time_ms": 22,
+      "mcp_tool_calls": 3,
+      "perception_tokens_est": 3422,
+      "tier1_frames_requested": 1,
+      "determinism_verified": true,
+      "oracle_diagnostics": [
+        "ok: level `floor_01_hub` reachable with 0 softlocks (path len 2)"
+      ]
+    },
+    {
+      "task_id": "bugfix_03_cooldown_monotonicity",
+      "category": "bugfix_from_replay",
+      "passed": true,
+      "wall_time_ms": 22,
+      "mcp_tool_calls": 2,
+      "perception_tokens_est": 3449,
+      "tier1_frames_requested": 0,
+      "determinism_verified": true,
+      "oracle_diagnostics": [
+        "ok: all 2 weapons satisfy cooldown monotonicity >= 1"
+      ]
+    },
+    {
+      "task_id": "feature_01_enemy_telegraph_audio",
+      "category": "feature_ui_addition",
+      "passed": true,
+      "wall_time_ms": 22,
+      "mcp_tool_calls": 4,
+      "perception_tokens_est": 3563,
+      "tier1_frames_requested": 0,
+      "determinism_verified": true,
+      "oracle_diagnostics": [
+        "ok: enemy telegraph ticks and audio cue/manifest entry verified"
+      ]
+    },
+    {
+      "task_id": "feature_02_declarative_pause_hud",
+      "category": "feature_ui_addition",
+      "passed": true,
+      "wall_time_ms": 3,
+      "mcp_tool_calls": 4,
+      "perception_tokens_est": 3584,
+      "tier1_frames_requested": 1,
+      "determinism_verified": true,
+      "oracle_diagnostics": [
+        "ok: ui/pause.toml valid, blocking input, i18n parity & WCAG >= 4.5"
+      ]
+    },
+    {
+      "task_id": "feature_03_wit_on_tick_status",
+      "category": "feature_ui_addition",
+      "passed": true,
+      "wall_time_ms": 22,
+      "mcp_tool_calls": 4,
+      "perception_tokens_est": 3666,
+      "tier1_frames_requested": 0,
+      "determinism_verified": true,
+      "oracle_diagnostics": [
+        "ok: WIT/WAT status_regen on_tick script and capabilities verified"
+      ]
+    },
+    {
+      "task_id": "level_01_two_key_dungeon",
+      "category": "level_authoring",
+      "passed": true,
+      "wall_time_ms": 22,
+      "mcp_tool_calls": 4,
+      "perception_tokens_est": 3474,
+      "tier1_frames_requested": 1,
+      "determinism_verified": true,
+      "oracle_diagnostics": [
+        "ok: 2-key dungeon reachable (keys={\"bronze\", \"silver\"}, doors={\"key_bronze\", \"key_silver\"}, path=3)"
+      ]
+    },
+    {
+      "task_id": "level_02_platformer_secret_shard",
+      "category": "level_authoring",
+      "passed": true,
+      "wall_time_ms": 62,
+      "mcp_tool_calls": 4,
+      "perception_tokens_est": 3478,
+      "tier1_frames_requested": 1,
+      "determinism_verified": true,
+      "oracle_diagnostics": [
+        "ok: platformer stage `stage_01_ascent` with secret shard reachable (edges=6)"
+      ]
+    },
+    {
+      "task_id": "level_03_widen_choke_corridor",
+      "category": "level_authoring",
+      "passed": true,
+      "wall_time_ms": 22,
+      "mcp_tool_calls": 3,
+      "perception_tokens_est": 3422,
+      "tier1_frames_requested": 1,
+      "determinism_verified": true,
+      "oracle_diagnostics": [
+        "ok: corridor widened; 0 clearance issues at diameter 14"
+      ]
+    }
+  ]
+}

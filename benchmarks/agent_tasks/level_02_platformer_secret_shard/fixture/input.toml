@@ -1,0 +1,21 @@
+version = 2
+
+[actions.jump]
+bit = 0
+keys = ["Space", "W", "ArrowUp", "Z"]
+gamepad = ["South"]
+
+[actions.dash]
+bit = 1
+keys = ["Shift", "K", "X"]
+gamepad = ["East", "RightShoulder"]
+
+[actions.interact]
+bit = 2
+keys = ["E", "F"]
+gamepad = ["North", "West"]
+
+[actions.pause]
+bit = 31
+keys = ["Escape", "P"]
+gamepad = ["Start"]

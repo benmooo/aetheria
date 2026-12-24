@@ -1,0 +1,15 @@
+[hud]
+hp = "HP"
+shards = "SHARDS"
+stage = "SKYBOUND"
+pause_hint = "ESC PAUSE"
+
+[menu]
+resume = "RESUME"
+restart = "RESTART"
+quit = "QUIT"
+
+[controls]
+jump = "JUMP"
+dash = "DASH"
+interact = "INTERACT"

@@ -1,0 +1,23 @@
+[weapon.pulse_carbine]
+display_name = "Pulse Carbine"
+rarity = "rare"
+pattern = "burst"
+burst_count = 3
+burst_spacing_ticks = 0
+cooldown_ticks = 0
+projectile_prefab = "bolt_energy"
+damage_bp = 1200
+stamina_cost_bp = 800
+knockback_impulse = 140.0
+
+[weapon.blade_arc]
+display_name = "Arc Blade"
+rarity = "common"
+pattern = "melee_arc"
+burst_count = 1
+burst_spacing_ticks = 0
+cooldown_ticks = 18
+projectile_prefab = "bolt_energy"
+damage_bp = 1800
+stamina_cost_bp = 600
+knockback_impulse = 220.0

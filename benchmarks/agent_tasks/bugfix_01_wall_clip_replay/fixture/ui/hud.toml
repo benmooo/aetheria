@@ -1,0 +1,39 @@
+[screen]
+id = "hud"
+layer = "hud"
+safe_margin_px = 8
+blocks_gameplay_input = false
+
+[[widget]]
+id = "hp_bar"
+kind = "bar"
+anchor = "top_left"
+offset = [8, 8]
+size = [96, 10]
+bind_value = "player.hp_bp"
+bind_max = "player.max_hp_bp"
+label_key = "hud.hp"
+fg_hex = "#EF4444"
+bg_hex = "#1E293B"
+border_hex = "#475569"
+border_px = 1
+
+[[widget]]
+id = "stamina_bar"
+kind = "bar"
+anchor = "top_left"
+offset = [8, 22]
+size = [72, 6]
+bind_value = "player.stamina_bp"
+bind_max = "player.max_stamina_bp"
+fg_hex = "#38BDF8"
+bg_hex = "#0F172A"
+
+[[widget]]
+id = "pause_hint"
+kind = "label"
+anchor = "top_right"
+offset = [-8, 8]
+text_key = "hud.pause_hint"
+font_size_px = 7
+fg_hex = "#E2E8F0"

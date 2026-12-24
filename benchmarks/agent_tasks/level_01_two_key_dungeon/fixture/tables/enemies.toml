@@ -1,0 +1,29 @@
+[enemy.slime_basic]
+prefab = "slime_basic"
+hp_bp = 3000
+move_speed = 48.0
+aggro_radius = 128.0
+telegraph_ticks = 18
+attack_cooldown_ticks = 45
+damage_bp = 1000
+loot_table = "enemy_common"
+
+[enemy.dasher_mite]
+prefab = "dasher_mite"
+hp_bp = 2400
+move_speed = 64.0
+aggro_radius = 144.0
+telegraph_ticks = 14
+attack_cooldown_ticks = 50
+damage_bp = 800
+loot_table = "enemy_common"
+
+[enemy.turret_orb]
+prefab = "turret_orb"
+hp_bp = 3600
+move_speed = 0.0
+aggro_radius = 192.0
+telegraph_ticks = 24
+attack_cooldown_ticks = 75
+damage_bp = 900
+loot_table = "enemy_rare"

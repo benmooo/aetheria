@@ -1,0 +1,31 @@
+version = 2
+
+[actions.primary]
+bit = 0
+keys = ["J", "MouseLeft"]
+gamepad = ["South", "RightTrigger"]
+
+[actions.secondary]
+bit = 1
+keys = ["K", "MouseRight"]
+gamepad = ["West", "LeftTrigger"]
+
+[actions.dash]
+bit = 2
+keys = ["Space", "Shift"]
+gamepad = ["East", "LeftShoulder"]
+
+[actions.interact]
+bit = 3
+keys = ["E"]
+gamepad = ["North"]
+
+[actions.use_item]
+bit = 4
+keys = ["Q"]
+gamepad = ["RightShoulder"]
+
+[actions.pause]
+bit = 31
+keys = ["Escape"]
+gamepad = ["Start"]

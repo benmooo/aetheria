@@ -1,0 +1,30 @@
+{
+  "task_id": "balance_02_ttk_window",
+  "category": "balance_tuning",
+  "title": "Tune enemy HP to hit target TTK window",
+  "description": "Tune `slime_basic.hp_bp` in `tables/enemies.toml` so median TTK (`FeelReport.ttk_distribution_ticks.p50`) lands in `[5, 240]` ticks.",
+  "game_template": "crypt_roguelike",
+  "allowed_paths": [
+    "tables/enemies.toml",
+    "tables/weapons.toml"
+  ],
+  "allowed_mcp_tools": [
+    "spec.validate",
+    "verify.feel",
+    "verify.sweep"
+  ],
+  "token_budget": 8000,
+  "time_budget_ms": 20000,
+  "holdout_seeds": [
+    777,
+    888
+  ],
+  "oracle_id": "balance_ttk_window",
+  "oracle_params": {
+    "min_ttk_p50": 1.0,
+    "max_ttk_p50": 240.0,
+    "max_ticks": 480
+  },
+  "reference_tool_calls": 5,
+  "reference_tier1_frames": 0
+}

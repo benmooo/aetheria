@@ -1,0 +1,44 @@
+[loot.enemy_common]
+rolls = 1
+
+[[loot.enemy_common.entries]]
+item = "none"
+weight_bp = 5500
+
+[[loot.enemy_common.entries]]
+item = "coin_bronze"
+weight_bp = 3500
+
+[[loot.enemy_common.entries]]
+item = "potion_small"
+weight_bp = 1000
+
+[loot.enemy_rare]
+rolls = 1
+
+[[loot.enemy_rare.entries]]
+item = "none"
+weight_bp = 2500
+
+[[loot.enemy_rare.entries]]
+item = "coin_bronze"
+weight_bp = 5000
+
+[[loot.enemy_rare.entries]]
+item = "potion_small"
+weight_bp = 2500
+
+[loot.crate_drop]
+rolls = 1
+
+[[loot.crate_drop.entries]]
+item = "none"
+weight_bp = 6000
+
+[[loot.crate_drop.entries]]
+item = "coin_bronze"
+weight_bp = 3000
+
+[[loot.crate_drop.entries]]
+item = "potion_small"
+weight_bp = 1000

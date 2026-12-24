@@ -1,0 +1,23 @@
+[weapon.wind_pulse]
+display_name = "Wind Pulse"
+rarity = "common"
+pattern = "single"
+burst_count = 1
+burst_spacing_ticks = 0
+cooldown_ticks = 20
+projectile_prefab = "wind_gust"
+damage_bp = 800
+stamina_cost_bp = 1500
+knockback_impulse = 180.0
+
+[weapon.sky_strike]
+display_name = "Sky Strike"
+rarity = "rare"
+pattern = "melee_arc"
+burst_count = 1
+burst_spacing_ticks = 0
+cooldown_ticks = 16
+projectile_prefab = "wind_gust"
+damage_bp = 1400
+stamina_cost_bp = 1000
+knockback_impulse = 220.0

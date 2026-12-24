@@ -1,0 +1,25 @@
+{
+  "task_id": "bugfix_03_cooldown_monotonicity",
+  "category": "bugfix_from_replay",
+  "title": "Fix weapon cooldown monotonicity violation",
+  "description": "Fix `tables/weapons.toml` so every weapon has `cooldown_ticks >= 1`, positive `damage_bp`, and non-zero `burst_spacing_ticks` for bursts.",
+  "game_template": "crypt_roguelike",
+  "allowed_paths": [
+    "tables/weapons.toml"
+  ],
+  "allowed_mcp_tools": [
+    "spec.validate",
+    "verify.invariants"
+  ],
+  "token_budget": 4500,
+  "time_budget_ms": 10000,
+  "holdout_seeds": [
+    11
+  ],
+  "oracle_id": "bugfix_cooldown_monotonicity",
+  "oracle_params": {
+    "min_cooldown_ticks": 1
+  },
+  "reference_tool_calls": 2,
+  "reference_tier1_frames": 0
+}

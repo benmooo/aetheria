@@ -1,0 +1,33 @@
+[level]
+id = "floor_01_hub"
+tile_size = 16
+theme = "crypt_slate"
+encoding = "ascii"
+entry = "spawn_main"
+exit = "door_exit"
+player_clearance_margin = 1.25
+
+[legend]
+"#" = "wall_solid"
+"." = "floor_stone"
+"P" = "spawn:player"
+"E" = "spawn:slime_basic"
+"C" = "spawn:crate_wood"
+"X" = "door_exit"
+
+layout = """
+################
+#P.............#
+#...C..........#
+#.........E....#
+#..............#
+#...C..........#
+#..............#
+#.............X#
+################
+"""
+
+[[connections]]
+door_id = "door_exit"
+target_level = "floor_01_benchmark"
+target_entry = "spawn_main"

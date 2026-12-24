@@ -1,0 +1,24 @@
+{
+  "task_id": "level_01_two_key_dungeon",
+  "category": "level_authoring",
+  "title": "Author a 2-key locked dungeon room",
+  "description": "Design `levels/floor_01_hub.toml` with two distinct keys (`key_bronze`, `key_silver`) unlocking sequential locked doors before `door_exit`, passing reachability and clearance checks.",
+  "game_template": "crypt_roguelike",
+  "allowed_paths": [
+    "levels/floor_01_hub.toml"
+  ],
+  "allowed_mcp_tools": [
+    "spec.validate",
+    "verify.reachability",
+    "render.contact_sheet"
+  ],
+  "token_budget": 7000,
+  "time_budget_ms": 15000,
+  "holdout_seeds": [
+    23
+  ],
+  "oracle_id": "level_two_key_dungeon",
+  "oracle_params": {},
+  "reference_tool_calls": 4,
+  "reference_tier1_frames": 1
+}

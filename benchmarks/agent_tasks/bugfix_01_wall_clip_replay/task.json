@@ -1,0 +1,28 @@
+{
+  "task_id": "bugfix_01_wall_clip_replay",
+  "category": "bugfix_from_replay",
+  "title": "Fix wall-clip penetration regression",
+  "description": "Restore `no_wall_tunneling.max_depth <= 1.0` and verify `replays/wall_clip.replay.json` passes with zero invariant violations.",
+  "game_template": "crypt_roguelike",
+  "allowed_paths": [
+    "invariants/core.toml",
+    "replays/wall_clip.replay.json"
+  ],
+  "allowed_mcp_tools": [
+    "spec.validate",
+    "verify.invariants",
+    "sim.replay"
+  ],
+  "token_budget": 6000,
+  "time_budget_ms": 15000,
+  "holdout_seeds": [
+    42,
+    1337
+  ],
+  "oracle_id": "bugfix_wall_clip_replay",
+  "oracle_params": {
+    "max_penetration_depth": 1.0
+  },
+  "reference_tool_calls": 4,
+  "reference_tier1_frames": 0
+}

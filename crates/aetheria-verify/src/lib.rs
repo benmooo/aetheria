@@ -2,9 +2,11 @@
 //! BFS reachability solvers, `rayon`-parallel bots, balance sweeps, distributed
 //! farm sharding, studio worktree contracts, and `ddmin` minimizer.
 
+pub mod agent_bench;
 pub mod blueprint_bots;
 pub mod error;
 pub mod farm;
+pub mod feel;
 pub mod invariants;
 pub mod minimizer;
 pub mod playtest;
@@ -12,6 +14,10 @@ pub mod reachability;
 pub mod sweep;
 pub mod worktree;
 
+pub use agent_bench::{
+    AGENT_BENCH_SUITE_VERSION, AgentBenchReport, EXPECTED_TASK_COUNT, TaskCategory, TaskManifest,
+    TaskMetrics, list_agent_tasks, load_baseline_report, run_agent_bench_suite, run_task_oracle,
+};
 pub use blueprint_bots::{
     BlueprintSessionStats, FuzzBlueprintBot, ScriptedBlueprintBot, SearchBlueprintBot,
     build_sim_from_project, run_blueprint_session,
@@ -20,6 +26,16 @@ pub use error::VerifyError;
 pub use farm::{
     FarmShardRequest, FarmShardResult, merge_shard_results, partition_seeds,
     partition_seeds_for_class, run_farm_shard,
+};
+pub use feel::{
+    ContrastBreakdown, ContrastRegion, DEFAULT_ROLLING_WINDOW_TICKS, DEFAULT_SAMPLE_STRIDE_TICKS,
+    DEFAULT_STUCK_DISPLACEMENT_EPS, FeelBandCheck, FeelBands, FeelConfig, FeelDelta, FeelReport,
+    FeelTickSample, TtkDistribution, compute_feel_report, compute_palette_contrast_from_files,
+    compute_tier1_contrast, count_reachable_walkable_tiles, diff_feel_reports,
+    evaluate_band_checks, evaluate_default_roguelike_feel, evaluate_platformer_project_feel,
+    evaluate_project_feel, evaluate_roguelike_project_feel, load_feel_bands,
+    load_project_toml_files, parse_hex_rgb, percentile_sorted, relative_luminance,
+    wcag_contrast_ratio,
 };
 pub use invariants::{
     EntityCapRule, FieldRangeRule, FiniteComponentsRule, InvariantCtx, InvariantMode,

@@ -1,0 +1,24 @@
+{
+  "task_id": "level_02_platformer_secret_shard",
+  "category": "level_authoring",
+  "title": "Add platformer stage secret shard",
+  "description": "Author `levels/stage_01_ascent.toml` to include a reachable optional secret shard (`shard:sky_01`) along a jump arc / one-way ledge.",
+  "game_template": "skybound_platformer",
+  "allowed_paths": [
+    "levels/stage_01_ascent.toml"
+  ],
+  "allowed_mcp_tools": [
+    "spec.validate",
+    "verify.reachability",
+    "render.contact_sheet"
+  ],
+  "token_budget": 7000,
+  "time_budget_ms": 15000,
+  "holdout_seeds": [
+    31
+  ],
+  "oracle_id": "level_platformer_secret_shard",
+  "oracle_params": {},
+  "reference_tool_calls": 4,
+  "reference_tier1_frames": 1
+}

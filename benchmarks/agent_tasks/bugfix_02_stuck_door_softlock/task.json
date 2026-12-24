@@ -1,0 +1,23 @@
+{
+  "task_id": "bugfix_02_stuck_door_softlock",
+  "category": "bugfix_from_replay",
+  "title": "Resolve self-locking key/door softlock",
+  "description": "Relocate `key_bronze` in `levels/floor_01_hub.toml` so the player can obtain the key before unlocking the door to `door_exit`.",
+  "game_template": "crypt_roguelike",
+  "allowed_paths": [
+    "levels/floor_01_hub.toml"
+  ],
+  "allowed_mcp_tools": [
+    "spec.validate",
+    "verify.reachability"
+  ],
+  "token_budget": 5000,
+  "time_budget_ms": 10000,
+  "holdout_seeds": [
+    7
+  ],
+  "oracle_id": "bugfix_stuck_door_softlock",
+  "oracle_params": {},
+  "reference_tool_calls": 3,
+  "reference_tier1_frames": 1
+}

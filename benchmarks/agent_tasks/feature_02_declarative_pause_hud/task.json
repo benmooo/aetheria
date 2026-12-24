@@ -1,0 +1,25 @@
+{
+  "task_id": "feature_02_declarative_pause_hud",
+  "category": "feature_ui_addition",
+  "title": "Author declarative pause HUD screen",
+  "description": "Create `ui/pause.toml` blocking gameplay input with accessible WCAG >= 4.5:1 contrast and matching `en`/`zh-CN` i18n keys (`pause.title`, `pause.resume`).",
+  "game_template": "crypt_roguelike",
+  "allowed_paths": [
+    "ui/pause.toml",
+    "i18n/en.toml",
+    "i18n/zh-CN.toml"
+  ],
+  "allowed_mcp_tools": [
+    "spec.validate",
+    "ui.validate"
+  ],
+  "token_budget": 6000,
+  "time_budget_ms": 12000,
+  "holdout_seeds": [
+    59
+  ],
+  "oracle_id": "feature_declarative_pause_hud",
+  "oracle_params": {},
+  "reference_tool_calls": 4,
+  "reference_tier1_frames": 1
+}

@@ -1,0 +1,25 @@
+{
+  "task_id": "level_03_widen_choke_corridor",
+  "category": "level_authoring",
+  "title": "Widen narrow choke corridor clearance",
+  "description": "Widen the 1-tile corridor in `levels/floor_01_hub.toml` so `solve_level_reachability` reports zero clearance issues for a 14px diameter actor with 1.25x margin.",
+  "game_template": "crypt_roguelike",
+  "allowed_paths": [
+    "levels/floor_01_hub.toml"
+  ],
+  "allowed_mcp_tools": [
+    "spec.validate",
+    "verify.reachability"
+  ],
+  "token_budget": 5500,
+  "time_budget_ms": 10000,
+  "holdout_seeds": [
+    37
+  ],
+  "oracle_id": "level_widen_choke_corridor",
+  "oracle_params": {
+    "player_diameter": 14.0
+  },
+  "reference_tool_calls": 3,
+  "reference_tier1_frames": 1
+}

@@ -1,0 +1,183 @@
+[prefab.actor_base]
+components."core.tags" = ["actor"]
+
+[prefab.actor_base.components."combat.health"]
+hp_bp = 10000
+max_hp_bp = 10000
+invuln_ticks = 0
+
+[prefab.player]
+extends = "actor_base"
+
+[prefab.player.components."core.tags"]
+value = ["actor", "player"]
+
+[prefab.player.components."core.collider2d"]
+shape = "circle"
+radius = 6.0
+half_width = 0.0
+half_height = 0.0
+layer = "player"
+mask = ["world", "enemy", "pickup", "door", "hazard", "crate"]
+is_sensor = false
+
+[prefab.player.components."combat.stamina"]
+stamina_bp = 10000
+max_stamina_bp = 10000
+regen_per_tick_bp = 120
+
+[prefab.player.components."combat.weapon_loadout"]
+weapon_id = "pulse_carbine"
+burst_remaining = 0
+
+[prefab.slime_basic]
+extends = "actor_base"
+
+[prefab.slime_basic.components."core.tags"]
+value = ["actor", "enemy", "slime"]
+
+[prefab.slime_basic.components."combat.health"]
+hp_bp = 3000
+max_hp_bp = 3000
+invuln_ticks = 0
+
+[prefab.slime_basic.components."core.collider2d"]
+shape = "circle"
+radius = 6.0
+half_width = 0.0
+half_height = 0.0
+layer = "enemy"
+mask = ["world", "player", "projectile_player", "door", "crate"]
+is_sensor = false
+
+[prefab.dasher_mite]
+extends = "actor_base"
+
+[prefab.dasher_mite.components."core.tags"]
+value = ["actor", "enemy", "dasher"]
+
+[prefab.dasher_mite.components."combat.health"]
+hp_bp = 2400
+max_hp_bp = 2400
+invuln_ticks = 0
+
+[prefab.dasher_mite.components."core.collider2d"]
+shape = "circle"
+radius = 5.0
+half_width = 0.0
+half_height = 0.0
+layer = "enemy"
+mask = ["world", "player", "projectile_player", "door", "crate"]
+is_sensor = false
+
+[prefab.turret_orb]
+extends = "actor_base"
+
+[prefab.turret_orb.components."core.tags"]
+value = ["actor", "enemy", "turret"]
+
+[prefab.turret_orb.components."combat.health"]
+hp_bp = 3600
+max_hp_bp = 3600
+invuln_ticks = 0
+
+[prefab.turret_orb.components."core.collider2d"]
+shape = "circle"
+radius = 7.0
+half_width = 0.0
+half_height = 0.0
+layer = "enemy"
+mask = ["world", "player", "projectile_player", "door", "crate"]
+is_sensor = false
+
+[prefab.bolt_energy]
+components."core.tags" = ["projectile", "projectile_player"]
+
+[prefab.bolt_energy.components."core.collider2d"]
+shape = "circle"
+radius = 3.0
+half_width = 0.0
+half_height = 0.0
+layer = "projectile_player"
+mask = ["world", "enemy", "door", "crate"]
+is_sensor = false
+
+[prefab.bolt_enemy]
+components."core.tags" = ["projectile", "projectile_enemy"]
+
+[prefab.bolt_enemy.components."core.collider2d"]
+shape = "circle"
+radius = 3.0
+half_width = 0.0
+half_height = 0.0
+layer = "projectile_enemy"
+mask = ["world", "player", "door"]
+is_sensor = false
+
+[prefab.crate_wood]
+components."core.tags" = ["crate", "destructible"]
+
+[prefab.crate_wood.components."combat.health"]
+hp_bp = 1200
+max_hp_bp = 1200
+invuln_ticks = 0
+
+[prefab.crate_wood.components."core.collider2d"]
+shape = "cuboid"
+radius = 0.0
+half_width = 6.0
+half_height = 6.0
+layer = "crate"
+mask = ["world", "player", "enemy", "projectile_player"]
+is_sensor = false
+
+[prefab.spike_hazard]
+components."core.tags" = ["hazard", "spike"]
+
+[prefab.spike_hazard.components."core.collider2d"]
+shape = "cuboid"
+radius = 0.0
+half_width = 6.0
+half_height = 6.0
+layer = "hazard"
+mask = ["player"]
+is_sensor = true
+
+[prefab.coin_bronze]
+components."core.tags" = ["pickup", "coin"]
+
+[prefab.coin_bronze.components."core.collider2d"]
+shape = "circle"
+radius = 4.0
+half_width = 0.0
+half_height = 0.0
+layer = "pickup"
+mask = ["player"]
+is_sensor = true
+
+[prefab.potion_small]
+components."core.tags" = ["pickup", "potion"]
+
+[prefab.potion_small.components."core.collider2d"]
+shape = "circle"
+radius = 5.0
+half_width = 0.0
+half_height = 0.0
+layer = "pickup"
+mask = ["player"]
+is_sensor = true
+
+[prefab.key_bronze]
+components."core.tags" = ["pickup", "key"]
+
+[prefab.key_bronze.components."core.collider2d"]
+shape = "circle"
+radius = 5.0
+half_width = 0.0
+half_height = 0.0
+layer = "pickup"
+mask = ["player"]
+is_sensor = true
+
+[prefab.key_bronze.components."world.key_item"]
+key_id = "key_bronze"

@@ -1,0 +1,32 @@
+[level]
+id = "floor_01_hub"
+tile_size = 16
+theme = "crypt_slate"
+encoding = "ascii"
+entry = "spawn_main"
+exit = "door_exit"
+player_clearance_margin = 1.25
+
+[legend]
+"#" = "wall_solid"
+"." = "floor_stone"
+"P" = "spawn:player"
+"K" = "spawn:key_bronze"
+"S" = "spawn:key_silver"
+"D" = "door_locked:key_bronze"
+"G" = "door_locked:key_silver"
+"X" = "door_exit"
+
+layout = """
+##################
+#P..K#..S..#....X#
+#....#.....#.....#
+#....D.....G.....#
+#....#.....#.....#
+##################
+"""
+
+[[connections]]
+door_id = "door_exit"
+target_level = "floor_01_benchmark"
+target_entry = "spawn_main"

@@ -1,0 +1,24 @@
+{
+  "task_id": "feature_03_wit_on_tick_status",
+  "category": "feature_ui_addition",
+  "title": "Add WIT/WAT on-tick status mechanic",
+  "description": "Register `[scripts.status_regen]` in `game.toml` with allowlisted capabilities and implement a balanced `scripts/status_regen.wat` module exporting `on_tick` over `aetheria_host`.",
+  "game_template": "skybound_platformer",
+  "allowed_paths": [
+    "game.toml",
+    "scripts/status_regen.wat"
+  ],
+  "allowed_mcp_tools": [
+    "spec.validate",
+    "script.inspect"
+  ],
+  "token_budget": 7500,
+  "time_budget_ms": 15000,
+  "holdout_seeds": [
+    67
+  ],
+  "oracle_id": "feature_wit_on_tick_status",
+  "oracle_params": {},
+  "reference_tool_calls": 4,
+  "reference_tier1_frames": 0
+}

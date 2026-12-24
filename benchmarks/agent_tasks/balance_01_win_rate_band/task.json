@@ -1,0 +1,32 @@
+{
+  "task_id": "balance_01_win_rate_band",
+  "category": "balance_tuning",
+  "title": "Tune pulse carbine win rate into band",
+  "description": "Tune `tables/weapons.toml` so the search bot clears `floor_01_hub` within the target win-rate band with zero invariant violations.",
+  "game_template": "crypt_roguelike",
+  "allowed_paths": [
+    "tables/weapons.toml",
+    "tables/enemies.toml"
+  ],
+  "allowed_mcp_tools": [
+    "spec.validate",
+    "verify.playtest",
+    "verify.sweep"
+  ],
+  "token_budget": 8000,
+  "time_budget_ms": 20000,
+  "holdout_seeds": [
+    101,
+    202,
+    303,
+    404
+  ],
+  "oracle_id": "balance_win_rate_band",
+  "oracle_params": {
+    "min_win_rate": 0.5,
+    "max_win_rate": 1.0,
+    "max_ticks": 360
+  },
+  "reference_tool_calls": 5,
+  "reference_tier1_frames": 0
+}

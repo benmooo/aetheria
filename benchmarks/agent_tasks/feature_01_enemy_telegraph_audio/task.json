@@ -1,0 +1,27 @@
+{
+  "task_id": "feature_01_enemy_telegraph_audio",
+  "category": "feature_ui_addition",
+  "title": "Add enemy telegraph warning cue + audio",
+  "description": "Ensure all enemies telegraph for at least 12 ticks and wire `[cue.sfx_enemy_telegraph]` to `audio_enemy_telegraph` in `assets/manifest.toml`.",
+  "game_template": "crypt_roguelike",
+  "allowed_paths": [
+    "tables/enemies.toml",
+    "tables/audio.toml",
+    "assets/manifest.toml"
+  ],
+  "allowed_mcp_tools": [
+    "spec.validate",
+    "audio.inspect"
+  ],
+  "token_budget": 6500,
+  "time_budget_ms": 12000,
+  "holdout_seeds": [
+    53
+  ],
+  "oracle_id": "feature_enemy_telegraph_audio",
+  "oracle_params": {
+    "min_telegraph_ticks": 12
+  },
+  "reference_tool_calls": 4,
+  "reference_tier1_frames": 0
+}

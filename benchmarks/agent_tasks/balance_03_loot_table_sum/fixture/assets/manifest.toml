@@ -1,0 +1,80 @@
+[palette]
+max_colors = 16
+allowed_hex = [
+    "#0F172A",
+    "#1E293B",
+    "#334155",
+    "#475569",
+    "#64748B",
+    "#94A3B8",
+    "#E2E8F0",
+    "#EF4444",
+    "#F97316",
+    "#FACC15",
+    "#22C55E",
+    "#38BDF8",
+    "#818CF8",
+    "#A855F7",
+    "#EC4899",
+    "#FFFFFF",
+]
+
+[[asset]]
+id = "audio_pulse_fire"
+path = "assets/audio/pulse_fire.wav"
+kind = "audio"
+blake3 = "0000000000000000000000000000000000000000000000000000000000000001"
+width_px = 0
+height_px = 0
+frame_count = 1
+bytes = 0
+
+[[asset]]
+id = "audio_dash"
+path = "assets/audio/dash.wav"
+kind = "audio"
+blake3 = "0000000000000000000000000000000000000000000000000000000000000002"
+width_px = 0
+height_px = 0
+frame_count = 1
+bytes = 0
+
+[[asset]]
+id = "audio_slime_hit"
+path = "assets/audio/slime_hit.wav"
+kind = "audio"
+blake3 = "0000000000000000000000000000000000000000000000000000000000000003"
+width_px = 0
+height_px = 0
+frame_count = 1
+bytes = 0
+
+[[asset]]
+id = "audio_door_open"
+path = "assets/audio/door_open.wav"
+kind = "audio"
+blake3 = "0000000000000000000000000000000000000000000000000000000000000004"
+width_px = 0
+height_px = 0
+frame_count = 1
+bytes = 0
+
+[[asset]]
+id = "audio_key_pickup"
+path = "assets/audio/key_pickup.wav"
+kind = "audio"
+blake3 = "0000000000000000000000000000000000000000000000000000000000000005"
+width_px = 0
+height_px = 0
+frame_count = 1
+bytes = 0
+
+[[asset]]
+id = "audio_bgm_crypt"
+path = "assets/audio/crypt_theme.wav"
+kind = "audio"
+blake3 = "0000000000000000000000000000000000000000000000000000000000000006"
+width_px = 0
+height_px = 0
+frame_count = 1
+bytes = 0

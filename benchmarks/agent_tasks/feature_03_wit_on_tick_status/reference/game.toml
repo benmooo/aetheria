@@ -1,0 +1,32 @@
+[project]
+id = "skybound-platformer"
+name = "Skybound Platformer"
+format_version = 1
+blueprint = "aetheria-gameplay@0.1"
+
+[simulation]
+tick_hz = 60
+entity_cap = 4096
+tick_budget_us = 2000
+checkpoint_every = 60
+max_retained_checkpoints = 600
+
+[paths]
+tables = "tables"
+prefabs = "prefabs"
+levels = "levels"
+invariants = "invariants"
+assets = "assets/manifest.toml"
+scripts = "scripts"
+replays = "replays"
+
+[budgets]
+max_texture_px = 2048
+max_asset_memory_bytes = 67108864
+max_collider_vertices = 16
+max_rooms_per_floor = 16
+
+[scripts.status_regen]
+path = "scripts/status_regen.wasm"
+fuel_per_tick = 10000
+capabilities = ["read_world", "emit_event"]

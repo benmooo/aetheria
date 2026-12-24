@@ -1,0 +1,75 @@
+[buses]
+master_gain = 1.0
+bgm_gain = 0.65
+sfx_gain = 0.9
+ui_gain = 0.85
+
+[cue.sfx_jump]
+asset = "audio_jump"
+bus = "sfx"
+gain = 0.8
+pitch_jitter = 0.05
+min_interval_ms = 50
+max_voices = 2
+spatial_falloff_radius = 0.0
+
+[cue.sfx_land]
+asset = "audio_land"
+bus = "sfx"
+gain = 0.7
+pitch_jitter = 0.06
+min_interval_ms = 60
+max_voices = 2
+spatial_falloff_radius = 0.0
+
+[cue.sfx_wall_jump]
+asset = "audio_wall_jump"
+bus = "sfx"
+gain = 0.85
+pitch_jitter = 0.04
+min_interval_ms = 50
+max_voices = 2
+spatial_falloff_radius = 0.0
+
+[cue.sfx_dash]
+asset = "audio_dash"
+bus = "sfx"
+gain = 0.88
+pitch_jitter = 0.04
+min_interval_ms = 80
+max_voices = 2
+spatial_falloff_radius = 0.0
+
+[cue.sfx_shard_pickup]
+asset = "audio_shard_pickup"
+bus = "ui"
+gain = 0.9
+pitch_jitter = 0.03
+min_interval_ms = 40
+max_voices = 4
+spatial_falloff_radius = 0.0
+
+[cue.sfx_checkpoint]
+asset = "audio_checkpoint"
+bus = "ui"
+gain = 0.92
+pitch_jitter = 0.0
+min_interval_ms = 200
+max_voices = 1
+spatial_falloff_radius = 0.0
+
+[cue.sfx_goal]
+asset = "audio_goal"
+bus = "ui"
+gain = 0.95
+pitch_jitter = 0.0
+min_interval_ms = 300
+max_voices = 1
+spatial_falloff_radius = 0.0
+
+[bgm.skybound_theme]
+asset = "audio_bgm_skybound"
+bus = "bgm"
+gain = 0.6
+looping = true
+crossfade_ms = 800

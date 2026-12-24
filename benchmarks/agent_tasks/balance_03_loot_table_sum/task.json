@@ -1,0 +1,22 @@
+{
+  "task_id": "balance_03_loot_table_sum",
+  "category": "balance_tuning",
+  "title": "Repair loot table probability sum",
+  "description": "Fix `tables/loot.toml` so every loot table's `weight_bp` entries sum to exactly `10000`.",
+  "game_template": "crypt_roguelike",
+  "allowed_paths": [
+    "tables/loot.toml"
+  ],
+  "allowed_mcp_tools": [
+    "spec.validate"
+  ],
+  "token_budget": 4000,
+  "time_budget_ms": 8000,
+  "holdout_seeds": [
+    19
+  ],
+  "oracle_id": "balance_loot_table_sum",
+  "oracle_params": {},
+  "reference_tool_calls": 2,
+  "reference_tier1_frames": 0
+}

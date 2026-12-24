@@ -1,0 +1,7 @@
+[hud]
+hp = "HP"
+pause_hint = "ESC PAUSE"
+
+[menu]
+resume = "RESUME"
+quit = "QUIT"

@@ -1,0 +1,36 @@
+[loot.shard_common]
+rolls = 1
+
+[[loot.shard_common.entries]]
+item = "none"
+weight_bp = 4000
+
+[[loot.shard_common.entries]]
+item = "shard_pickup"
+weight_bp = 6000
+
+[loot.drone_drop]
+rolls = 1
+
+[[loot.drone_drop.entries]]
+item = "none"
+weight_bp = 5000
+
+[[loot.drone_drop.entries]]
+item = "shard_pickup"
+weight_bp = 4000
+
+[[loot.drone_drop.entries]]
+item = "key_azure"
+weight_bp = 1000
+
+[loot.secret_cache]
+rolls = 1
+
+[[loot.secret_cache.entries]]
+item = "shard_pickup"
+weight_bp = 7500
+
+[[loot.secret_cache.entries]]
+item = "key_azure"
+weight_bp = 2500
