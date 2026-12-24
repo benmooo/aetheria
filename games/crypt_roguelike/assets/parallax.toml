@@ -1,0 +1,40 @@
+# Parallax backdrop and ambient presentation cue metadata for Crypt Roguelike.
+[[layer]]
+id = "vault_far"
+parallax_x = 0.15
+parallax_y = 0.10
+tint_hex = "#0F172A"
+opacity = 1.0
+repeat_x = true
+
+[[layer]]
+id = "arches_mid"
+parallax_x = 0.35
+parallax_y = 0.25
+tint_hex = "#1E293B"
+opacity = 0.72
+repeat_x = true
+
+[[layer]]
+id = "fog_drift"
+parallax_x = 0.55
+parallax_y = 0.40
+tint_hex = "#334155"
+opacity = 0.28
+scroll_vx = 6.0
+repeat_x = true
+
+[[ambient_cue]]
+id = "crypt_torch_flicker"
+kind = "light_pulse"
+color_hex = "#F97316"
+radius_px = 96
+period_ticks = 90
+intensity = 0.18
+
+[[ambient_cue]]
+id = "crypt_dust_motes"
+kind = "particle_drift"
+color_hex = "#94A3B8"
+density = 12
+drift_vy = -4.0

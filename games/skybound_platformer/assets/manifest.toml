@@ -100,6 +100,16 @@ frame_count = 1
 bytes = 0
 
 [[asset]]
+id = "audio_ambient_wind"
+path = "assets/audio/ambient_wind.wav"
+kind = "audio"
+blake3 = "0000000000000000000000000000000000000000000000000000000000000009"
+width_px = 0
+height_px = 0
+frame_count = 1
+bytes = 0
+
+[[asset]]
 id = "audio_bgm_skybound"
 path = "assets/audio/skybound_theme.wav"
 kind = "audio"

@@ -5,11 +5,30 @@ safe_margin_px = 8
 blocks_gameplay_input = false
 
 [[widget]]
-id = "hp_bar"
-kind = "bar"
+id = "vitals_frame"
+kind = "panel"
 anchor = "top_left"
 offset = [8, 8]
-size = [96, 10]
+size = [116, 45]
+container = "flex_column"
+justify = "center"
+align = "start"
+padding_sides_px = [5, 8, 5, 8]
+gap_px = 4
+bg_hex = "#0B132BD0"
+border_hex = "#3A506B"
+border_px = 1
+nine_slice = { border_px = [4, 4, 4, 4], tile_center = false }
+tweens = [
+  { kind = "fade", from_alpha_bp = 0, to_alpha_bp = 10000, duration_ticks = 12, easing = "ease_out_quad" },
+  { kind = "slide", from_offset = [-8, 0], to_offset = [0, 0], duration_ticks = 14, easing = "ease_out_quad" },
+]
+
+[[widget]]
+id = "hp_bar"
+kind = "bar"
+parent = "vitals_frame"
+size = [100, 10]
 bind_value = "player.hp_bp"
 bind_max = "player.max_hp_bp"
 label_key = "hud.hp"
@@ -21,9 +40,8 @@ border_px = 1
 [[widget]]
 id = "stamina_bar"
 kind = "bar"
-anchor = "top_left"
-offset = [8, 22]
-size = [72, 6]
+parent = "vitals_frame"
+size = [80, 6]
 bind_value = "player.stamina_bp"
 bind_max = "player.max_stamina_bp"
 fg_hex = "#38BDF8"
@@ -32,27 +50,60 @@ bg_hex = "#0B132B"
 [[widget]]
 id = "shards_label"
 kind = "label"
-anchor = "top_left"
-offset = [8, 34]
+parent = "vitals_frame"
 text_key = "hud.shards"
 bind_text = "player.shards_text"
 font_size_px = 7
 fg_hex = "#FACC15"
 
 [[widget]]
-id = "stage_label"
-kind = "label"
+id = "stage_frame"
+kind = "panel"
 anchor = "top_center"
 offset = [0, 8]
+size = [92, 20]
+container = "flex_row"
+justify = "center"
+align = "center"
+padding_sides_px = [3, 6, 3, 6]
+bg_hex = "#0B132BC0"
+border_hex = "#5BC0BE"
+border_px = 1
+nine_slice = { border_px = [3, 3, 3, 3], tile_center = false }
+tweens = [
+  { kind = "scale_pop", from_scale_bp = 8500, to_scale_bp = 10000, duration_ticks = 16, easing = "ease_out_back" },
+]
+
+[[widget]]
+id = "stage_label"
+kind = "label"
+parent = "stage_frame"
 text_key = "hud.stage"
 font_size_px = 7
-fg_hex = "#E2E8F0"
+fg_hex = "#6FFFE9"
+
+[[widget]]
+id = "pause_frame"
+kind = "panel"
+anchor = "top_right"
+offset = [-8, 8]
+size = [86, 20]
+container = "flex_row"
+justify = "center"
+align = "center"
+padding_sides_px = [3, 6, 3, 6]
+bg_hex = "#0B132BC0"
+border_hex = "#3A506B"
+border_px = 1
+nine_slice = { border_px = [3, 3, 3, 3], tile_center = false }
+tweens = [
+  { kind = "fade", from_alpha_bp = 0, to_alpha_bp = 10000, delay_ticks = 4, duration_ticks = 12, easing = "ease_out_quad" },
+]
 
 [[widget]]
 id = "pause_hint"
 kind = "label"
-anchor = "top_right"
-offset = [-8, 8]
+parent = "pause_frame"
 text_key = "hud.pause_hint"
 font_size_px = 7
 fg_hex = "#E2E8F0"

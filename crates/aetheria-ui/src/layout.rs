@@ -9,10 +9,12 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::bindings::UiDataContext;
+use crate::rich_text::{RICH_TEXT_ICON_GAP_PX, RichTextSpan, parse_rich_text};
 use crate::schema::{
-    LocaleTable, UiAnchor, UiContainerKind, UiLayer, UiScreenSpec, UiTextAlign, UiWidgetDef,
-    UiWidgetKind, parse_hex_rgba8,
+    LocaleTable, UiAlignItems, UiAnchor, UiContainerKind, UiJustifyContent, UiLayer, UiScreenSpec,
+    UiTextAlign, UiWidgetDef, UiWidgetKind, parse_hex_rgba8,
 };
+use crate::tween::{apply_tween_to_color, apply_tween_to_rect, evaluate_tweens};
 
 const DEFAULT_FONT_SIZE_PX: u32 = 12;
 const DEFAULT_PANEL_SIZE: [i32; 2] = [120, 48];
@@ -86,6 +88,23 @@ impl IntRect {
             y: self.y.saturating_add(margin),
             w: self.w.saturating_sub(margin.saturating_mul(2)).max(0),
             h: self.h.saturating_sub(margin.saturating_mul(2)).max(0),
+        }
+    }
+
+    /// Returns this rectangle inset by `[top, right, bottom, left]` pixel margins.
+    #[inline]
+    pub fn inset_sides(self, sides: [i32; 4]) -> Self {
+        let [t, r, b, l] = [
+            sides[0].max(0),
+            sides[1].max(0),
+            sides[2].max(0),
+            sides[3].max(0),
+        ];
+        Self {
+            x: self.x.saturating_add(l),
+            y: self.y.saturating_add(t),
+            w: self.w.saturating_sub(l.saturating_add(r)).max(0),
+            h: self.h.saturating_sub(t.saturating_add(b)).max(0),
         }
     }
 
@@ -165,6 +184,51 @@ pub fn measure_text_px_scaled(text: &str, font_size_px: u32) -> (u32, u32) {
     (scaled_w, font_size_px)
 }
 
+/// Computes the 9 sub-rectangles of a nine-slice panel in row-major order:
+/// `[TL, T, TR, L, C, R, BL, B, BR]`, clamping borders gracefully when `rect` is smaller
+/// than `left + right` or `top + bottom`.
+pub fn compute_nine_slice_patches(rect: IntRect, border_px: [u32; 4]) -> [IntRect; 9] {
+    let w = rect.w.max(0);
+    let h = rect.h.max(0);
+    let [raw_t, raw_r, raw_b, raw_l] = border_px;
+
+    let clamp_pair = |a: u32, b: u32, total: i32| -> (i32, i32) {
+        let total_u = total.max(0) as u64;
+        let sum = u64::from(a).saturating_add(u64::from(b));
+        if sum <= total_u || sum == 0 {
+            (a.min(total.max(0) as u32) as i32, b.min(total.max(0) as u32) as i32)
+        } else {
+            let scaled_a = (u64::from(a).saturating_mul(total_u) / sum) as i32;
+            let scaled_b = total.saturating_sub(scaled_a).max(0);
+            (scaled_a, scaled_b)
+        }
+    };
+
+    let (l, r) = clamp_pair(raw_l, raw_r, w);
+    let (t, b) = clamp_pair(raw_t, raw_b, h);
+    let cw = w.saturating_sub(l.saturating_add(r)).max(0);
+    let ch = h.saturating_sub(t.saturating_add(b)).max(0);
+
+    let x0 = rect.x;
+    let x1 = x0.saturating_add(l);
+    let x2 = x1.saturating_add(cw);
+    let y0 = rect.y;
+    let y1 = y0.saturating_add(t);
+    let y2 = y1.saturating_add(ch);
+
+    [
+        IntRect::new(x0, y0, l, t),
+        IntRect::new(x1, y0, cw, t),
+        IntRect::new(x2, y0, r, t),
+        IntRect::new(x0, y1, l, ch),
+        IntRect::new(x1, y1, cw, ch),
+        IntRect::new(x2, y1, r, ch),
+        IntRect::new(x0, y2, l, b),
+        IntRect::new(x1, y2, cw, b),
+        IntRect::new(x2, y2, r, b),
+    ]
+}
+
 /// Backend-agnostic UI draw primitive consumed by Tier-1 overlays and Tier-2 MSDF/9-slice passes.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub enum UiDrawShape {
@@ -182,6 +246,25 @@ pub enum UiDrawShape {
         corner_radius_px: u32,
         /// Optional 9-slice inset hint in pixels.
         nine_slice_px: Option<u32>,
+        /// True when the owning widget currently holds focus.
+        focused: bool,
+    },
+    /// Nine-slice panel with independent `[top, right, bottom, left]` border insets.
+    NineSlice {
+        /// Outer pixel bounds.
+        rect: IntRect,
+        /// Border slice widths `[top, right, bottom, left]` in pixels.
+        border_px: [u32; 4],
+        /// Precomputed `[TL, T, TR, L, C, R, BL, B, BR]` sub-rectangles.
+        patches: [IntRect; 9],
+        /// Optional texture/sprite asset ID.
+        texture: Option<String>,
+        /// True when the center patch should repeat rather than stretch.
+        tile_center: bool,
+        /// Center fill color.
+        fill: Rgba8,
+        /// Optional border / edge tint color.
+        border: Option<Rgba8>,
         /// True when the owning widget currently holds focus.
         focused: bool,
     },
@@ -219,6 +302,25 @@ pub enum UiDrawShape {
         /// Horizontal alignment.
         align: UiTextAlign,
         /// True when measured text overflows `bounds`.
+        clipped: bool,
+    },
+    /// Single-line inline rich text run with colored/bold spans and icon tags.
+    RichText {
+        /// Anchor left X pixel coordinate of the run.
+        x: i32,
+        /// Anchor top Y pixel coordinate of the run.
+        y: i32,
+        /// Clipping / widget bounds rectangle.
+        bounds: IntRect,
+        /// Parsed inline spans.
+        spans: Vec<RichTextSpan>,
+        /// Requested font size in pixels.
+        font_size_px: u32,
+        /// Default text color for spans without an explicit color override.
+        default_color: Rgba8,
+        /// Horizontal alignment.
+        align: UiTextAlign,
+        /// True when measured content overflows `bounds`.
         clipped: bool,
     },
     /// Sprite / asset icon quad.
@@ -394,6 +496,67 @@ impl UiLayout {
                         });
                     }
                 }
+                UiDrawShape::NineSlice {
+                    rect,
+                    patches,
+                    fill,
+                    border,
+                    focused,
+                    ..
+                } => {
+                    // Draw center fill and edge/corner strips so Tier-1 renders crisp nine-slice frames.
+                    let center = patches[4];
+                    if center.is_non_empty() {
+                        out.push(DrawCmd {
+                            layer: DrawLayer::Ids,
+                            z_order,
+                            entity_id: None,
+                            seq: next_seq(),
+                            shape: DrawShape::FillRect {
+                                rect: center.to_rect_f32(),
+                                color: *fill,
+                            },
+                        });
+                    }
+                    let frame_color = if *focused {
+                        DEFAULT_FOCUS_COLOR
+                    } else {
+                        border.unwrap_or(fill.with_alpha(fill.a.saturating_add(24)))
+                    };
+                    for (idx, patch) in patches.iter().enumerate() {
+                        if idx == 4 || !patch.is_non_empty() {
+                            continue;
+                        }
+                        let is_corner = matches!(idx, 0 | 2 | 6 | 8);
+                        out.push(DrawCmd {
+                            layer: DrawLayer::Ids,
+                            z_order: z_order.saturating_add(1),
+                            entity_id: None,
+                            seq: next_seq(),
+                            shape: DrawShape::FillRect {
+                                rect: patch.to_rect_f32(),
+                                color: if is_corner {
+                                    frame_color
+                                } else {
+                                    fill.with_alpha(frame_color.a.min(fill.a.saturating_add(16)))
+                                },
+                            },
+                        });
+                    }
+                    if *focused || border.is_some() {
+                        out.push(DrawCmd {
+                            layer: DrawLayer::Ids,
+                            z_order: z_order.saturating_add(2),
+                            entity_id: None,
+                            seq: next_seq(),
+                            shape: DrawShape::StrokeRect {
+                                rect: rect.to_rect_f32(),
+                                color: frame_color,
+                                width: if *focused { 2.0 } else { 1.0 },
+                            },
+                        });
+                    }
+                }
                 UiDrawShape::Bar {
                     rect,
                     fill_rect,
@@ -458,6 +621,105 @@ impl UiLayout {
                                 bg: None,
                             },
                         });
+                    }
+                }
+                UiDrawShape::RichText {
+                    x,
+                    y,
+                    spans,
+                    font_size_px,
+                    default_color,
+                    ..
+                } => {
+                    let mut cursor_x = *x;
+                    for span in spans {
+                        match span {
+                            RichTextSpan::Text { text, color, bold } => {
+                                if text.is_empty() {
+                                    continue;
+                                }
+                                let c = color.unwrap_or(*default_color);
+                                out.push(DrawCmd {
+                                    layer: DrawLayer::Ids,
+                                    z_order: z_order.saturating_add(3),
+                                    entity_id: None,
+                                    seq: next_seq(),
+                                    shape: DrawShape::Label {
+                                        x: cursor_x as f32,
+                                        y: *y as f32,
+                                        text: text.clone(),
+                                        color: c,
+                                        bg: None,
+                                    },
+                                });
+                                if *bold {
+                                    // Deterministic +1px faux-bold pass for Tier-1 rasterizers.
+                                    out.push(DrawCmd {
+                                        layer: DrawLayer::Ids,
+                                        z_order: z_order.saturating_add(4),
+                                        entity_id: None,
+                                        seq: next_seq(),
+                                        shape: DrawShape::Label {
+                                            x: (cursor_x.saturating_add(1)) as f32,
+                                            y: *y as f32,
+                                            text: text.clone(),
+                                            color: c,
+                                            bg: None,
+                                        },
+                                    });
+                                }
+                                let (sw, _) = measure_text_px_scaled(text, *font_size_px);
+                                cursor_x = cursor_x.saturating_add(sw as i32);
+                                if *bold {
+                                    cursor_x = cursor_x.saturating_add(1);
+                                }
+                            }
+                            RichTextSpan::Icon { icon_id, tint } => {
+                                let icon_sz = (*font_size_px).max(1) as i32;
+                                let icon_rect = IntRect::new(cursor_x, *y, icon_sz, icon_sz);
+                                let c = tint.unwrap_or(*default_color);
+                                out.push(DrawCmd {
+                                    layer: DrawLayer::Ids,
+                                    z_order: z_order.saturating_add(3),
+                                    entity_id: None,
+                                    seq: next_seq(),
+                                    shape: DrawShape::FillRect {
+                                        rect: icon_rect.to_rect_f32(),
+                                        color: c.with_alpha(96),
+                                    },
+                                });
+                                out.push(DrawCmd {
+                                    layer: DrawLayer::Ids,
+                                    z_order: z_order.saturating_add(4),
+                                    entity_id: None,
+                                    seq: next_seq(),
+                                    shape: DrawShape::StrokeRect {
+                                        rect: icon_rect.to_rect_f32(),
+                                        color: c,
+                                        width: 1.0,
+                                    },
+                                });
+                                if !icon_id.is_empty() {
+                                    let glyph: String = icon_id.chars().take(1).collect();
+                                    out.push(DrawCmd {
+                                        layer: DrawLayer::Ids,
+                                        z_order: z_order.saturating_add(5),
+                                        entity_id: None,
+                                        seq: next_seq(),
+                                        shape: DrawShape::Label {
+                                            x: (icon_rect.x.saturating_add(1)) as f32,
+                                            y: (icon_rect.y.saturating_add(1)) as f32,
+                                            text: glyph,
+                                            color: Rgba8::WHITE,
+                                            bg: None,
+                                        },
+                                    });
+                                }
+                                cursor_x = cursor_x
+                                    .saturating_add(icon_sz)
+                                    .saturating_add(RICH_TEXT_ICON_GAP_PX as i32);
+                            }
+                        }
                     }
                 }
                 UiDrawShape::Icon {
@@ -620,6 +882,14 @@ fn resolve_widget_text(widget: &UiWidgetDef, opts: &LayoutOptions<'_>) -> Option
     widget.text.clone()
 }
 
+fn measure_widget_text(widget: &UiWidgetDef, text: &str, font_size_px: u32) -> (u32, u32) {
+    if widget.rich_text {
+        parse_rich_text(text).measure_px(font_size_px)
+    } else {
+        measure_text_px_scaled(text, font_size_px)
+    }
+}
+
 fn infer_widget_size(
     widget: &UiWidgetDef,
     resolved_text: Option<&str>,
@@ -634,17 +904,17 @@ fn infer_widget_size(
         UiWidgetKind::Icon => DEFAULT_ICON_SIZE,
         UiWidgetKind::Label => {
             let (tw, th) = resolved_text
-                .map(|t| measure_text_px_scaled(t, font_size_px))
+                .map(|t| measure_widget_text(widget, t, font_size_px))
                 .unwrap_or((0, font_size_px));
-            let pad = widget.padding_px.max(0).saturating_mul(2);
+            let [pt, pr, pb, pl] = widget.effective_padding_sides();
             [
-                (tw as i32).saturating_add(pad),
-                (th as i32).saturating_add(pad),
+                (tw as i32).saturating_add(pl).saturating_add(pr),
+                (th as i32).saturating_add(pt).saturating_add(pb),
             ]
         }
         UiWidgetKind::Button => {
             let (tw, th) = resolved_text
-                .map(|t| measure_text_px_scaled(t, font_size_px))
+                .map(|t| measure_widget_text(widget, t, font_size_px))
                 .unwrap_or((48, font_size_px));
             let pad_x = widget.padding_px.max(8).saturating_mul(2);
             let pad_y = widget.padding_px.max(4).saturating_mul(2);
@@ -732,12 +1002,438 @@ fn compute_visibility(
     true
 }
 
+fn apply_flex_or_grid_layout(
+    spec: &UiScreenSpec,
+    defs_by_id: &BTreeMap<&str, (usize, &UiWidgetDef)>,
+    resolved_rects: &mut BTreeMap<String, IntRect>,
+    widgets_out: &mut BTreeMap<String, UiWidgetLayout>,
+) {
+    // Collect direct children per container in deterministic `(decl_order, id)` order.
+    let mut children_by_parent: BTreeMap<&str, Vec<(usize, &UiWidgetDef)>> = BTreeMap::new();
+    for (idx, w) in spec.widget.iter().enumerate() {
+        if let Some(pid) = w.parent.as_deref()
+            && let Some((_, pdef)) = defs_by_id.get(pid)
+            && matches!(
+                pdef.container,
+                Some(
+                    UiContainerKind::FlexRow | UiContainerKind::FlexColumn | UiContainerKind::Grid
+                )
+            )
+        {
+            children_by_parent
+                .entry(pid)
+                .or_default()
+                .push((idx, w));
+        }
+    }
+    if children_by_parent.is_empty() {
+        return;
+    }
+
+    // Solve containers top-down by ancestor depth so nested Flex/Grid containers compose cleanly.
+    let max_d = spec.widget.len().saturating_add(1);
+    let mut ordered_parents: Vec<(usize, &str)> = children_by_parent
+        .keys()
+        .map(|&pid| {
+            let mut cur = pid;
+            let mut depth = 0usize;
+            while depth < max_d {
+                let Some(&(_, def)) = defs_by_id.get(cur) else {
+                    break;
+                };
+                let Some(next_pid) = def.parent.as_deref() else {
+                    break;
+                };
+                cur = next_pid;
+                depth += 1;
+            }
+            (depth, pid)
+        })
+        .collect();
+    ordered_parents.sort();
+
+    for (_, pid) in ordered_parents {
+        let Some(&(_, pdef)) = defs_by_id.get(pid) else {
+            continue;
+        };
+        let Some(outer) = resolved_rects.get(pid).copied() else {
+            continue;
+        };
+        let inner = outer.inset_sides(pdef.effective_padding_sides());
+        let mode = pdef.container.unwrap_or(UiContainerKind::Anchor);
+        let justify = pdef.justify.unwrap_or(UiJustifyContent::Start);
+        let align = pdef.align.unwrap_or(UiAlignItems::Start);
+
+        let mut visible_children: Vec<(usize, &UiWidgetDef)> = children_by_parent
+            .get(pid)
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(_, cw)| {
+                widgets_out
+                    .get(&cw.id)
+                    .is_some_and(|wl| wl.visible)
+            })
+            .collect();
+        visible_children.sort_by_key(|(idx, cw)| (*idx, cw.id.as_str()));
+
+        let count = visible_children.len();
+        if count == 0 {
+            continue;
+        }
+
+        match mode {
+            UiContainerKind::FlexRow | UiContainerKind::FlexColumn => {
+                let is_row = mode == UiContainerKind::FlexRow;
+                let base_gap = pdef.gap_px.max(0);
+                let main_avail = if is_row { inner.w } else { inner.h }.max(0);
+                let cross_avail = if is_row { inner.h } else { inner.w }.max(0);
+
+                let mut base_sizes: Vec<(i32, i32)> = visible_children
+                    .iter()
+                    .map(|(_, cw)| {
+                        let r = resolved_rects.get(&cw.id).copied().unwrap_or_default();
+                        if is_row { (r.w, r.h) } else { (r.h, r.w) }
+                    })
+                    .collect();
+
+                let total_gap = base_gap.saturating_mul((count.saturating_sub(1)) as i32);
+                let total_base: i32 = base_sizes.iter().map(|(m, _)| (*m).max(0)).sum();
+                let mut free_space = main_avail
+                    .saturating_sub(total_base)
+                    .saturating_sub(total_gap);
+
+                // Distribute remaining main-axis space across children with flex_grow > 0.
+                let total_grow: u64 = visible_children
+                    .iter()
+                    .map(|(_, cw)| u64::from(cw.flex_grow))
+                    .sum();
+                if free_space > 0 && total_grow > 0 {
+                    let mut distributed = 0i32;
+                    let mut grow_indices: Vec<usize> = visible_children
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, (_, cw))| cw.flex_grow > 0)
+                        .map(|(i, _)| i)
+                        .collect();
+                    for &i in &grow_indices {
+                        let weight = u64::from(visible_children[i].1.flex_grow);
+                        let share =
+                            ((u64::from(free_space as u32).saturating_mul(weight)) / total_grow)
+                                as i32;
+                        base_sizes[i].0 = base_sizes[i].0.saturating_add(share);
+                        distributed = distributed.saturating_add(share);
+                    }
+                    let mut rem = free_space.saturating_sub(distributed);
+                    grow_indices.sort_unstable();
+                    for &i in &grow_indices {
+                        if rem <= 0 {
+                            break;
+                        }
+                        base_sizes[i].0 = base_sizes[i].0.saturating_add(1);
+                        rem -= 1;
+                    }
+                    free_space = 0;
+                }
+
+                let (mut main_cursor, step_gap, extra_rem) = if free_space > 0 {
+                    match justify {
+                        UiJustifyContent::Start => (0, base_gap, 0),
+                        UiJustifyContent::Center => (free_space / 2, base_gap, 0),
+                        UiJustifyContent::End => (free_space, base_gap, 0),
+                        UiJustifyContent::SpaceBetween if count > 1 => {
+                            let slots = (count - 1) as i32;
+                            (0, base_gap.saturating_add(free_space / slots), free_space % slots)
+                        }
+                        UiJustifyContent::SpaceBetween => (0, base_gap, 0),
+                        UiJustifyContent::SpaceAround => {
+                            let slot = free_space / (count as i32);
+                            let rem = free_space % (count as i32);
+                            (slot / 2, base_gap.saturating_add(slot), rem)
+                        }
+                    }
+                } else {
+                    (0, base_gap, 0)
+                };
+
+                let mut rem_left = extra_rem;
+                for (idx, (_, cw)) in visible_children.iter().enumerate() {
+                    let (mut main_sz, mut cross_sz) = base_sizes[idx];
+                    main_sz = main_sz.max(0);
+                    cross_sz = match align {
+                        UiAlignItems::Stretch => cross_avail,
+                        _ => cross_sz.max(0),
+                    };
+                    let cross_off = match align {
+                        UiAlignItems::Start | UiAlignItems::Stretch => 0,
+                        UiAlignItems::Center => cross_avail.saturating_sub(cross_sz) / 2,
+                        UiAlignItems::End => cross_avail.saturating_sub(cross_sz),
+                    };
+                    let new_rect = if is_row {
+                        IntRect::new(
+                            inner.x.saturating_add(main_cursor).saturating_add(cw.offset[0]),
+                            inner.y.saturating_add(cross_off).saturating_add(cw.offset[1]),
+                            main_sz,
+                            cross_sz,
+                        )
+                    } else {
+                        IntRect::new(
+                            inner.x.saturating_add(cross_off).saturating_add(cw.offset[0]),
+                            inner.y.saturating_add(main_cursor).saturating_add(cw.offset[1]),
+                            cross_sz,
+                            main_sz,
+                        )
+                    };
+                    resolved_rects.insert(cw.id.clone(), new_rect);
+                    if let Some(wl) = widgets_out.get_mut(&cw.id) {
+                        wl.rect = new_rect;
+                        update_text_clipped(cw, wl);
+                    }
+                    let bonus = if rem_left > 0 {
+                        rem_left -= 1;
+                        1
+                    } else {
+                        0
+                    };
+                    main_cursor = main_cursor
+                        .saturating_add(main_sz)
+                        .saturating_add(step_gap)
+                        .saturating_add(bonus);
+                }
+            }
+            UiContainerKind::Grid => {
+                let cols = pdef
+                    .grid_columns
+                    .or(pdef.columns)
+                    .unwrap_or(count as u32)
+                    .max(1) as usize;
+                let rows = pdef
+                    .grid_rows
+                    .or(pdef.rows)
+                    .map(|r| r.max(1) as usize)
+                    .unwrap_or_else(|| count.div_ceil(cols))
+                    .max(1);
+                let [col_gap, row_gap] = pdef
+                    .grid_gap_px
+                    .map(|[cg, rg]| [cg.max(0), rg.max(0)])
+                    .unwrap_or([pdef.gap_px.max(0), pdef.gap_px.max(0)]);
+
+                let total_col_gap = col_gap.saturating_mul((cols.saturating_sub(1)) as i32);
+                let total_row_gap = row_gap.saturating_mul((rows.saturating_sub(1)) as i32);
+                let avail_w = inner.w.saturating_sub(total_col_gap).max(0);
+                let avail_h = inner.h.saturating_sub(total_row_gap).max(0);
+                let base_cw = avail_w / (cols as i32);
+                let rem_cw = avail_w % (cols as i32);
+                let base_ch = avail_h / (rows as i32);
+                let rem_ch = avail_h % (rows as i32);
+
+                let mut col_x = vec![inner.x; cols];
+                let mut col_w = vec![base_cw; cols];
+                let mut cx = inner.x;
+                for c in 0..cols {
+                    let w = base_cw.saturating_add(i32::from((c as i32) < rem_cw));
+                    col_x[c] = cx;
+                    col_w[c] = w;
+                    cx = cx.saturating_add(w).saturating_add(col_gap);
+                }
+
+                let mut row_y = vec![inner.y; rows];
+                let mut row_h = vec![base_ch; rows];
+                let mut ry = inner.y;
+                for r in 0..rows {
+                    let h = base_ch.saturating_add(i32::from((r as i32) < rem_ch));
+                    row_y[r] = ry;
+                    row_h[r] = h;
+                    ry = ry.saturating_add(h).saturating_add(row_gap);
+                }
+
+                for (idx, (_, cw)) in visible_children.iter().enumerate() {
+                    let r = idx / cols;
+                    let c = idx % cols;
+                    if r >= rows {
+                        break;
+                    }
+                    let cell = IntRect::new(col_x[c], row_y[r], col_w[c], row_h[r]);
+                    let old_rect = resolved_rects.get(&cw.id).copied().unwrap_or_default();
+                    let w = if cw.size.is_some() {
+                        old_rect.w.max(0)
+                    } else if align == UiAlignItems::Stretch {
+                        cell.w
+                    } else {
+                        old_rect.w.max(0).min(cell.w)
+                    };
+                    let h = if align == UiAlignItems::Stretch {
+                        cell.h
+                    } else {
+                        old_rect.h.max(0).min(cell.h)
+                    };
+                    let ox = match justify {
+                        UiJustifyContent::Start | UiJustifyContent::SpaceBetween => 0,
+                        UiJustifyContent::Center | UiJustifyContent::SpaceAround => {
+                            cell.w.saturating_sub(w) / 2
+                        }
+                        UiJustifyContent::End => cell.w.saturating_sub(w),
+                    };
+                    let oy = match align {
+                        UiAlignItems::Start | UiAlignItems::Stretch => 0,
+                        UiAlignItems::Center => cell.h.saturating_sub(h) / 2,
+                        UiAlignItems::End => cell.h.saturating_sub(h),
+                    };
+                    let new_rect = IntRect::new(
+                        cell.x.saturating_add(ox).saturating_add(cw.offset[0]),
+                        cell.y.saturating_add(oy).saturating_add(cw.offset[1]),
+                        w,
+                        h,
+                    );
+                    resolved_rects.insert(cw.id.clone(), new_rect);
+                    if let Some(wl) = widgets_out.get_mut(&cw.id) {
+                        wl.rect = new_rect;
+                        update_text_clipped(cw, wl);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn update_text_clipped(widget: &UiWidgetDef, wl: &mut UiWidgetLayout) {
+    let text_avail = match widget.kind {
+        UiWidgetKind::Label | UiWidgetKind::Button => wl.rect.inset_sides(widget.effective_padding_sides()),
+        _ => wl.rect,
+    };
+    wl.text_clipped = wl.resolved_text.is_some()
+        && (wl.measured_text_px.0 as i32 > text_avail.w
+            || (widget.kind != UiWidgetKind::Bar
+                && wl.measured_text_px.1 as i32 > text_avail.h));
+}
+
+fn apply_tween_to_shape(shape: &mut UiDrawShape, rect_sample: crate::tween::UiTweenSample) {
+    let alpha = rect_sample.alpha_bp;
+    match shape {
+        UiDrawShape::Panel {
+            rect, fill, border, ..
+        } => {
+            *rect = apply_tween_to_rect(*rect, rect_sample);
+            *fill = apply_tween_to_color(*fill, alpha);
+            if let Some(b) = border {
+                *b = apply_tween_to_color(*b, alpha);
+            }
+        }
+        UiDrawShape::NineSlice {
+            rect,
+            border_px,
+            patches,
+            fill,
+            border,
+            ..
+        } => {
+            *rect = apply_tween_to_rect(*rect, rect_sample);
+            *patches = compute_nine_slice_patches(*rect, *border_px);
+            *fill = apply_tween_to_color(*fill, alpha);
+            if let Some(b) = border {
+                *b = apply_tween_to_color(*b, alpha);
+            }
+        }
+        UiDrawShape::Bar {
+            rect,
+            fill_rect,
+            fg,
+            bg,
+            border,
+            ratio_bp,
+            ..
+        } => {
+            *rect = apply_tween_to_rect(*rect, rect_sample);
+            let inner_w = rect.w.max(0) as u64;
+            let fill_w = ((inner_w.saturating_mul(u64::from(*ratio_bp))) / 10_000) as i32;
+            *fill_rect = IntRect::new(rect.x, rect.y, fill_w, rect.h);
+            *fg = apply_tween_to_color(*fg, alpha);
+            *bg = apply_tween_to_color(*bg, alpha);
+            if let Some(b) = border {
+                *b = apply_tween_to_color(*b, alpha);
+            }
+        }
+        UiDrawShape::Text {
+            x,
+            y,
+            bounds,
+            color,
+            ..
+        } => {
+            *x = x.saturating_add(rect_sample.offset_px[0]);
+            *y = y.saturating_add(rect_sample.offset_px[1]);
+            *bounds = apply_tween_to_rect(*bounds, rect_sample);
+            *color = apply_tween_to_color(*color, alpha);
+        }
+        UiDrawShape::RichText {
+            x,
+            y,
+            bounds,
+            spans,
+            default_color,
+            ..
+        } => {
+            *x = x.saturating_add(rect_sample.offset_px[0]);
+            *y = y.saturating_add(rect_sample.offset_px[1]);
+            *bounds = apply_tween_to_rect(*bounds, rect_sample);
+            *default_color = apply_tween_to_color(*default_color, alpha);
+            for span in spans {
+                match span {
+                    RichTextSpan::Text {
+                        color: Some(c), ..
+                    } => *c = apply_tween_to_color(*c, alpha),
+                    RichTextSpan::Icon {
+                        tint: Some(c), ..
+                    } => *c = apply_tween_to_color(*c, alpha),
+                    _ => {}
+                }
+            }
+        }
+        UiDrawShape::Icon { rect, tint, .. } => {
+            *rect = apply_tween_to_rect(*rect, rect_sample);
+            *tint = apply_tween_to_color(*tint, alpha);
+        }
+        UiDrawShape::Slot {
+            rect, bg, border, ..
+        } => {
+            *rect = apply_tween_to_rect(*rect, rect_sample);
+            *bg = apply_tween_to_color(*bg, alpha);
+            if let Some(b) = border {
+                *b = apply_tween_to_color(*b, alpha);
+            }
+        }
+    }
+}
+
 /// Deterministically solves widget rectangles and emits backend-agnostic [`UiDrawCmd`]s.
 pub fn solve_layout(
     spec: &UiScreenSpec,
     viewport_w: u32,
     viewport_h: u32,
     opts: LayoutOptions<'_>,
+) -> UiLayout {
+    solve_layout_inner(spec, viewport_w, viewport_h, opts, None)
+}
+
+/// Deterministically solves widget rectangles and applies tick-based `tweens` evaluated at
+/// `elapsed_ticks` past screen open.
+pub fn solve_layout_at_tick(
+    spec: &UiScreenSpec,
+    viewport_w: u32,
+    viewport_h: u32,
+    opts: LayoutOptions<'_>,
+    elapsed_ticks: u64,
+) -> UiLayout {
+    solve_layout_inner(spec, viewport_w, viewport_h, opts, Some(elapsed_ticks))
+}
+
+fn solve_layout_inner(
+    spec: &UiScreenSpec,
+    viewport_w: u32,
+    viewport_h: u32,
+    opts: LayoutOptions<'_>,
+    elapsed_ticks: Option<u64>,
 ) -> UiLayout {
     let viewport = IntRect::new(0, 0, viewport_w as i32, viewport_h as i32);
     let safe_rect = viewport.inset(spec.screen.safe_margin_px.max(0));
@@ -785,7 +1481,7 @@ pub fn solve_layout(
                     let (_, pdef) = defs_by_id.get(pid)?;
                     let pv = resolved_vis.get(pid).copied().unwrap_or(true);
                     Some((
-                        pr.inset(pdef.padding_px.max(0)),
+                        pr.inset_sides(pdef.effective_padding_sides()),
                         pdef.container.unwrap_or(UiContainerKind::Anchor),
                         pdef.gap_px.max(0),
                         pv,
@@ -826,11 +1522,12 @@ pub fn solve_layout(
             let visible = compute_visibility(widget, parent_vis, opts.data);
             let measured_text_px = resolved_text
                 .as_deref()
-                .map(|t| measure_text_px_scaled(t, font_size_px))
+                .map(|t| measure_widget_text(widget, t, font_size_px))
                 .unwrap_or((0, 0));
             let text_avail = match widget.kind {
-                UiWidgetKind::Label => rect.inset(widget.padding_px.max(0)),
-                UiWidgetKind::Button => rect.inset(widget.padding_px.max(0)),
+                UiWidgetKind::Label | UiWidgetKind::Button => {
+                    rect.inset_sides(widget.effective_padding_sides())
+                }
                 _ => rect,
             };
             let text_clipped = resolved_text.is_some()
@@ -879,6 +1576,9 @@ pub fn solve_layout(
         }
     }
 
+    // Two-phase layout refinement for FlexRow, FlexColumn, and Grid containers.
+    apply_flex_or_grid_layout(spec, &defs_by_id, &mut resolved_rects, &mut widgets_out);
+
     // Emit commands in deterministic `(z_index, decl_order)` order.
     let mut emit_order: Vec<&UiWidgetDef> = spec.widget.iter().collect();
     let decl_map: BTreeMap<&str, usize> = widgets_out
@@ -895,7 +1595,14 @@ pub fn solve_layout(
 
     let mut commands = Vec::new();
     let mut seq: u64 = 0;
-    let mut push_cmd = |widget: &UiWidgetDef, shape: UiDrawShape| {
+    let mut tween_rect_updates: Vec<(String, IntRect)> = Vec::new();
+    let mut push_cmd = |widget: &UiWidgetDef, mut shape: UiDrawShape| {
+        if let Some(ticks) = elapsed_ticks
+            && !widget.tweens.is_empty()
+        {
+            let sample = evaluate_tweens(&widget.tweens, ticks);
+            apply_tween_to_shape(&mut shape, sample);
+        }
         commands.push(UiDrawCmd {
             widget_id: widget.id.clone(),
             layer: spec.screen.layer,
@@ -915,6 +1622,12 @@ pub fn solve_layout(
         }
         let is_focused = opts.focused_widget == Some(widget.id.as_str());
         let rect = layout.rect;
+        if let Some(ticks) = elapsed_ticks
+            && !widget.tweens.is_empty()
+        {
+            let sample = evaluate_tweens(&widget.tweens, ticks);
+            tween_rect_updates.push((widget.id.clone(), apply_tween_to_rect(rect, sample)));
+        }
 
         match widget.kind {
             UiWidgetKind::Panel => {
@@ -928,18 +1641,34 @@ pub fn solve_layout(
                     } else {
                         None
                     });
-                push_cmd(
-                    widget,
-                    UiDrawShape::Panel {
-                        rect,
-                        fill,
-                        border,
-                        border_px: widget.border_px,
-                        corner_radius_px: widget.corner_radius_px,
-                        nine_slice_px: widget.nine_slice_px,
-                        focused: is_focused,
-                    },
-                );
+                if let Some(ns) = &widget.nine_slice {
+                    push_cmd(
+                        widget,
+                        UiDrawShape::NineSlice {
+                            rect,
+                            border_px: ns.border_px,
+                            patches: compute_nine_slice_patches(rect, ns.border_px),
+                            texture: ns.texture.clone(),
+                            tile_center: ns.tile_center,
+                            fill,
+                            border,
+                            focused: is_focused,
+                        },
+                    );
+                } else {
+                    push_cmd(
+                        widget,
+                        UiDrawShape::Panel {
+                            rect,
+                            fill,
+                            border,
+                            border_px: widget.border_px,
+                            corner_radius_px: widget.corner_radius_px,
+                            nine_slice_px: widget.nine_slice_px,
+                            focused: is_focused,
+                        },
+                    );
+                }
                 if let Some(text) = &layout.resolved_text {
                     let (tx, ty) = aligned_text_pos(
                         rect,
@@ -948,19 +1677,36 @@ pub fn solve_layout(
                         layout.measured_text_px.1,
                         widget.text_align,
                     );
-                    push_cmd(
-                        widget,
-                        UiDrawShape::Text {
-                            x: tx,
-                            y: ty,
-                            bounds: rect,
-                            text: text.clone(),
-                            font_size_px: layout.font_size_px,
-                            color: color_or(widget.fg_hex.as_deref(), DEFAULT_TEXT_COLOR),
-                            align: widget.text_align,
-                            clipped: layout.text_clipped,
-                        },
-                    );
+                    let default_color = color_or(widget.fg_hex.as_deref(), DEFAULT_TEXT_COLOR);
+                    if widget.rich_text {
+                        push_cmd(
+                            widget,
+                            UiDrawShape::RichText {
+                                x: tx,
+                                y: ty,
+                                bounds: rect,
+                                spans: parse_rich_text(text).spans,
+                                font_size_px: layout.font_size_px,
+                                default_color,
+                                align: widget.text_align,
+                                clipped: layout.text_clipped,
+                            },
+                        );
+                    } else {
+                        push_cmd(
+                            widget,
+                            UiDrawShape::Text {
+                                x: tx,
+                                y: ty,
+                                bounds: rect,
+                                text: text.clone(),
+                                font_size_px: layout.font_size_px,
+                                color: default_color,
+                                align: widget.text_align,
+                                clipped: layout.text_clipped,
+                            },
+                        );
+                    }
                 }
             }
             UiWidgetKind::Label => {
@@ -972,19 +1718,36 @@ pub fn solve_layout(
                         layout.measured_text_px.1,
                         widget.text_align,
                     );
-                    push_cmd(
-                        widget,
-                        UiDrawShape::Text {
-                            x: tx,
-                            y: ty,
-                            bounds: rect,
-                            text: text.clone(),
-                            font_size_px: layout.font_size_px,
-                            color: color_or(widget.fg_hex.as_deref(), DEFAULT_TEXT_COLOR),
-                            align: widget.text_align,
-                            clipped: layout.text_clipped,
-                        },
-                    );
+                    let default_color = color_or(widget.fg_hex.as_deref(), DEFAULT_TEXT_COLOR);
+                    if widget.rich_text {
+                        push_cmd(
+                            widget,
+                            UiDrawShape::RichText {
+                                x: tx,
+                                y: ty,
+                                bounds: rect,
+                                spans: parse_rich_text(text).spans,
+                                font_size_px: layout.font_size_px,
+                                default_color,
+                                align: widget.text_align,
+                                clipped: layout.text_clipped,
+                            },
+                        );
+                    } else {
+                        push_cmd(
+                            widget,
+                            UiDrawShape::Text {
+                                x: tx,
+                                y: ty,
+                                bounds: rect,
+                                text: text.clone(),
+                                font_size_px: layout.font_size_px,
+                                color: default_color,
+                                align: widget.text_align,
+                                clipped: layout.text_clipped,
+                            },
+                        );
+                    }
                 }
             }
             UiWidgetKind::Bar => {
@@ -1144,6 +1907,12 @@ pub fn solve_layout(
                     }
                 }
             }
+        }
+    }
+
+    for (id, rect) in tween_rect_updates {
+        if let Some(wl) = widgets_out.get_mut(&id) {
+            wl.rect = rect;
         }
     }
 

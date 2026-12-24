@@ -1,0 +1,14 @@
+# Calibrated game-feel healthy bands for Skybound Platformer (ADR-0011 §4).
+[feel]
+max_input_to_cue_latency_ticks = 2.0
+ttk_p50_min_ticks = 0.0
+ttk_p50_max_ticks = 360.0
+min_hitstop_shake_density = 0.0
+max_hitstop_shake_density = 90.0
+min_movement_coverage_pct = 5.0
+max_stuck_time_ratio = 0.35
+min_contrast_wcag_hud = 4.5
+min_contrast_wcag_actor = 3.0
+rolling_window_ticks = 600
+sample_stride_ticks = 60
+stuck_displacement_epsilon = 0.1

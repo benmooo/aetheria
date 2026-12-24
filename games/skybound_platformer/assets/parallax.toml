@@ -1,0 +1,47 @@
+# Parallax backdrop and ambient presentation cue metadata for Skybound Platformer.
+[[layer]]
+id = "dawn_horizon"
+parallax_x = 0.08
+parallax_y = 0.05
+tint_hex = "#0B132B"
+opacity = 1.0
+repeat_x = true
+
+[[layer]]
+id = "cloud_ridge_far"
+parallax_x = 0.22
+parallax_y = 0.15
+tint_hex = "#1C2541"
+opacity = 0.85
+scroll_vx = 3.0
+repeat_x = true
+
+[[layer]]
+id = "citadel_spires_mid"
+parallax_x = 0.45
+parallax_y = 0.30
+tint_hex = "#3A506B"
+opacity = 0.65
+repeat_x = true
+
+[[layer]]
+id = "mist_ribbons_near"
+parallax_x = 0.70
+parallax_y = 0.50
+tint_hex = "#5BC0BE"
+opacity = 0.22
+scroll_vx = 10.0
+repeat_x = true
+
+[[ambient_cue]]
+id = "sky_wind_audio"
+kind = "audio_loop"
+cue_ref = "sfx_ambient_wind"
+gain = 0.35
+
+[[ambient_cue]]
+id = "sky_shard_glint"
+kind = "particle_drift"
+color_hex = "#6FFFE9"
+density = 16
+drift_vy = -8.0

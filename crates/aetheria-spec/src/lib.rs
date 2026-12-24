@@ -8,6 +8,7 @@ pub mod autotile;
 pub mod compiler;
 pub mod diagnostic;
 pub mod guardrails;
+pub mod importers;
 pub mod ingest;
 pub mod input_map;
 pub mod invariants;
@@ -23,6 +24,8 @@ mod tests;
 mod tests_guardrails;
 #[cfg(test)]
 mod tests_h4;
+#[cfg(test)]
+mod tests_importers;
 #[cfg(test)]
 mod tests_ingest;
 
@@ -44,6 +47,11 @@ pub use diagnostic::{
 pub use guardrails::{
     AutoAabb, AutoCollider, GuardrailConfig, GuardrailReport, IntPoint, Rgb8, RgbaImage,
     check_palette_coherence, decode_png_rgba, generate_auto_collider, run_content_guardrails,
+};
+pub use importers::{
+    ImportError, ImportOptions, ImportSourceFormat, ImportedEntitySpawn, ImportedLevelBundle,
+    ImportedParallaxLayer, MAX_IMPORT_CELLS, MAX_IMPORT_GRID_DIM, MAX_TILED_GROUP_DEPTH,
+    import_ldtk_level, import_ldtk_project, import_tiled_tmj,
 };
 pub use ingest::{
     AudioNormMode, AudioStats, DitherMode, FrameCollider, FrameSlice, IngestConfig, IngestError,

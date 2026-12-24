@@ -67,6 +67,15 @@ min_interval_ms = 300
 max_voices = 1
 spatial_falloff_radius = 0.0
 
+[cue.sfx_ambient_wind]
+asset = "audio_ambient_wind"
+bus = "bgm"
+gain = 0.35
+pitch_jitter = 0.02
+min_interval_ms = 500
+max_voices = 1
+spatial_falloff_radius = 0.0
+
 [bgm.skybound_theme]
 asset = "audio_bgm_skybound"
 bus = "bgm"

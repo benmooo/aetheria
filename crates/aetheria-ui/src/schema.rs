@@ -7,6 +7,8 @@ use schemars::{JsonSchema, schema_for};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::tween::UiTweenDef;
+
 /// Errors returned when parsing declarative UI screens or localization tables.
 #[derive(Debug, Error)]
 pub enum UiError {
@@ -149,6 +151,58 @@ pub enum UiContainerKind {
     Column,
     /// Children layered directly over the container content rect.
     Stack,
+    /// Flex horizontal row supporting `justify`, `align`, `gap_px`, and `flex_grow`.
+    FlexRow,
+    /// Flex vertical column supporting `justify`, `align`, `gap_px`, and `flex_grow`.
+    FlexColumn,
+    /// Equal-column grid container supporting `grid_columns`, `grid_gap_px`, `justify`, and `align`.
+    Grid,
+}
+
+/// Main-axis distribution inside `flex_row`, `flex_column`, or `grid` cell containers.
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum UiJustifyContent {
+    /// Pack items at the start of the main axis.
+    #[default]
+    Start,
+    /// Center items along the main axis.
+    Center,
+    /// Pack items at the end of the main axis.
+    End,
+    /// Distribute remaining space evenly between items.
+    SpaceBetween,
+    /// Distribute remaining space evenly around items.
+    SpaceAround,
+}
+
+/// Cross-axis alignment inside `flex_row`, `flex_column`, or `grid` cell containers.
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum UiAlignItems {
+    /// Align items to the cross-axis start edge.
+    #[default]
+    Start,
+    /// Center items along the cross axis.
+    Center,
+    /// Align items to the cross-axis end edge.
+    End,
+    /// Stretch items to fill the container cross-axis extent.
+    Stretch,
+}
+
+/// Nine-slice panel specification with independent `[top, right, bottom, left]` border insets.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NineSliceDef {
+    /// Border slice widths `[top, right, bottom, left]` in pixels.
+    pub border_px: [u32; 4],
+    /// Optional sprite/texture asset ID backing the nine-slice frame.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub texture: Option<String>,
+    /// When `true`, repeat the center patch rather than stretching it.
+    #[serde(default)]
+    pub tile_center: bool,
 }
 
 /// Horizontal text alignment inside widget bounds.
@@ -280,6 +334,36 @@ pub struct UiWidgetDef {
     /// Optional 9-slice border inset in pixels (metadata for Tier-2 panels).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nine_slice_px: Option<u32>,
+    /// Optional full 9-slice panel definition with `[top, right, bottom, left]` border insets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nine_slice: Option<NineSliceDef>,
+    /// Main-axis distribution for `flex_row`, `flex_column`, or `grid` containers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub justify: Option<UiJustifyContent>,
+    /// Cross-axis alignment for `flex_row`, `flex_column`, or `grid` containers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub align: Option<UiAlignItems>,
+    /// Number of columns for a `grid` container (falls back to `columns` when unset).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid_columns: Option<u32>,
+    /// Optional explicit row count for a `grid` container.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid_rows: Option<u32>,
+    /// Optional `[col_gap_px, row_gap_px]` spacing for a `grid` container.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid_gap_px: Option<[i32; 2]>,
+    /// Optional per-side padding `[top, right, bottom, left]` overriding scalar `padding_px`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub padding_sides_px: Option<[i32; 4]>,
+    /// Optional flex grow weight inside a `flex_row` or `flex_column` parent.
+    #[serde(default)]
+    pub flex_grow: u32,
+    /// Optional deterministic tick-based tweens (fade, slide, scale-pop).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tweens: Vec<UiTweenDef>,
+    /// When `true`, parse inline rich text markup (`[color=#HEX]`, `[b]`, `[icon=ID]`).
+    #[serde(default)]
+    pub rich_text: bool,
     /// Optional icon / sprite asset ID.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
@@ -314,6 +398,28 @@ impl UiWidgetDef {
     #[inline]
     pub fn is_interactive_button(&self) -> bool {
         self.kind == UiWidgetKind::Button && self.enabled && self.visible
+    }
+
+    /// Returns resolved `[top, right, bottom, left]` padding in non-negative pixels.
+    #[inline]
+    pub fn effective_padding_sides(&self) -> [i32; 4] {
+        match self.padding_sides_px {
+            Some([t, r, b, l]) => [t.max(0), r.max(0), b.max(0), l.max(0)],
+            None => {
+                let p = self.padding_px.max(0);
+                [p, p, p, p]
+            }
+        }
+    }
+
+    /// Returns `[top, right, bottom, left]` nine-slice border insets when configured via either
+    /// `nine_slice` or legacy scalar `nine_slice_px`.
+    #[inline]
+    pub fn effective_nine_slice_border(&self) -> Option<[u32; 4]> {
+        self.nine_slice
+            .as_ref()
+            .map(|ns| ns.border_px)
+            .or_else(|| self.nine_slice_px.map(|p| [p, p, p, p]))
     }
 }
 

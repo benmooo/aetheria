@@ -328,6 +328,10 @@ pub fn compile_project(
         if !path.starts_with(&invariants_prefix) || !path.ends_with(".toml") {
             continue;
         }
+        // `invariants/feel.toml` holds FeelBands ([feel]/[bands]) consumed by aetheria-verify.
+        if path.ends_with("/feel.toml") {
+            continue;
+        }
         match toml::from_str::<InvariantFile>(src) {
             Ok(mut inv_file) => {
                 validate_invariants(path, src, &mut inv_file.invariant, &mut diagnostics);
