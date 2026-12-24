@@ -2,13 +2,16 @@ use aetheria_ecs::EntityId;
 use aetheria_math::Tick;
 use aetheria_perception::{DrawCmd, DrawLayer, DrawList, DrawShape, RectF32, Rgba8};
 use aetheria_render::{
-    Camera2D, CueEvent, DEFAULT_MAX_CATCHUP_TICKS, FrameClock, GpuBackendKind, GpuCameraUniform,
-    GpuPrimitiveInstance, ParticleRingBuffer, PostFxConfig, PresentationState, PrimitiveKind,
-    ProjectionMode, RenderBackend, RenderError, RenderGraphBuilder, RenderScene,
+    AnimCondition, AnimParam, AnimStateDef, AnimStateMachine, AnimTransition, BlendMode, Camera2D,
+    CameraRailBounds, CameraRig, CueEvent, DEFAULT_MAX_CATCHUP_TICKS, EaseCurve, FrameClock,
+    FrameEventHook, GpuBackendKind, GpuCameraUniform, GpuPrimitiveInstance, MaterialEffect,
+    ParallaxLayer, ParallaxStack, ParticleRingBuffer, PostFxConfig, PresentationState,
+    PrimitiveKind, ProjectionMode, RenderBackend, RenderError, RenderGraphBuilder, RenderScene,
     RenderTargetConfig, SoftwareDrawListBackend, SoftwareRasterizerHint, SpriteAtlas,
-    TextureFormatHint, TonemapOperator, WgpuConfig, build_canonical_render_graph, crate_name,
-    eval_clip_uv_at_tick, eval_sprite_frame_uv, interpolate_draw_lists, load_atlas_from_manifest,
-    load_png_atlas_verified, slice_sprite_sheet_atlas,
+    TextureFormatHint, TonemapOperator, TrailEmitter, TrailStyle, Tween, WgpuConfig,
+    build_canonical_render_graph, crate_name, eval_clip_uv_at_tick, eval_sprite_frame_uv,
+    interpolate_draw_lists, load_atlas_from_manifest, load_png_atlas_verified,
+    slice_sprite_sheet_atlas,
 };
 use aetheria_sim::PresentationCue;
 use aetheria_spec::{
@@ -727,4 +730,379 @@ fn frame_clock_fixed_timestep_accumulator_and_catchup_cap() {
 
     clock.reset();
     assert_eq!(clock.accumulator_ns, 0);
+}
+
+#[test]
+fn material_effect_pack_unpack_round_trip_and_default_zero() {
+    let def = MaterialEffect::default();
+    assert!(def.is_default());
+    assert_eq!(def.pack_meta(), (0, 0));
+
+    let fx = MaterialEffect::default()
+        .with_hit_flash(0.75)
+        .with_pixel_outline(2)
+        .with_dissolve(0.4)
+        .with_water_ripple(0.6)
+        .with_rim_light(0.85)
+        .with_blend_mode(BlendMode::Additive);
+    assert!(!fx.is_default());
+
+    let (flags, params) = fx.pack_meta();
+    let unpacked = MaterialEffect::unpack_meta(flags, params);
+    assert!(unpacked.pixel_outline);
+    assert_eq!(unpacked.outline_width_px, 2);
+    assert_eq!(unpacked.blend_mode, BlendMode::Additive);
+    assert!((unpacked.hit_flash - 0.75).abs() < 0.01);
+    assert!((unpacked.dissolve - 0.4).abs() < 0.01);
+    assert!((unpacked.water_ripple - 0.6).abs() < 0.01);
+    assert!((unpacked.rim_light - 0.85).abs() < 0.01);
+
+    // Instance helper preserves 112-byte size and round-trips Multiply blend mode.
+    let mut inst = GpuPrimitiveInstance::default();
+    let mul = MaterialEffect::default().with_blend_mode(BlendMode::Multiply);
+    inst.apply_material_effect(&mul);
+    assert_eq!(inst.blend_mode(), BlendMode::Multiply);
+    assert_eq!(inst.material_effect().blend_mode, BlendMode::Multiply);
+    assert_eq!(size_of::<GpuPrimitiveInstance>(), 112);
+
+    // Non-finite inputs clamp deterministically to zero.
+    let bad = MaterialEffect::default()
+        .with_hit_flash(f32::NAN)
+        .with_dissolve(f32::NEG_INFINITY)
+        .with_water_ripple(f32::INFINITY)
+        .with_rim_light(-1.0);
+    assert!(bad.is_default());
+
+    // RenderScene helper applies effect in place and rejects out-of-bounds indices.
+    let dl = sample_draw_list(32.0, None);
+    let mut scene = RenderScene::from_draw_list(&dl, None, true);
+    assert!(scene.apply_material_effect(0, &fx));
+    assert_eq!(scene.scene_instances[0].blend_mode(), BlendMode::Additive);
+    assert!(!scene.apply_material_effect(9999, &fx));
+}
+
+#[test]
+fn parallax_stack_sorts_deterministically_and_wraps_seamlessly() {
+    let cam_a = Camera2D::from_viewport(RectF32::new(0.0, 0.0, 320.0, 240.0));
+    let mut cam_b = cam_a;
+    cam_b.center_x += 120.0;
+
+    let sky = ParallaxLayer::new("sky", [0.1, 0.0], [128.0, 128.0])
+        .with_wrap(true, true)
+        .with_z_depth(-10.0)
+        .with_tint([0.6, 0.7, 1.0, 1.0]);
+    let fog = ParallaxLayer::new("fog", [0.5, 0.2], [128.0, 128.0])
+        .with_wrap(true, false)
+        .with_z_depth(-2.0)
+        .with_tint([0.9, 0.9, 1.0, 0.4]);
+    let fore = ParallaxLayer::new("canopy", [1.2, 1.0], [200.0, 120.0])
+        .with_z_depth(5.0)
+        .with_tint([0.2, 0.3, 0.2, 0.8]);
+
+    let mut stack = ParallaxStack::new();
+    // Insert out of order to verify deterministic z_depth sorting.
+    stack.push(fore);
+    stack.push(sky.clone());
+    stack.push(fog);
+
+    let names: Vec<&str> = stack
+        .sorted_layers()
+        .iter()
+        .map(|l| l.name.as_str())
+        .collect();
+    assert_eq!(names, vec!["sky", "fog", "canopy"]);
+
+    let insts_a = stack.emit_instances(&cam_a);
+    let insts_b = stack.emit_instances(&cam_b);
+    assert!(!insts_a.is_empty());
+    assert_eq!(insts_a.len(), stack.emit_instances(&cam_a).len());
+    assert_ne!(insts_a, insts_b);
+
+    // Wrapped origin stays strictly inside [min_x - tile_w, min_x].
+    let (ox, oy) = sky.sample_origin(&cam_b);
+    let (min_x, min_y, _, _) = cam_b.visible_bounds();
+    assert!(ox <= min_x && ox > min_x - 128.0);
+    assert!(oy <= min_y && oy > min_y - 128.0);
+}
+
+#[test]
+fn camera_rig_spring_deadzone_look_ahead_rails_and_trauma_shake() {
+    let base_cam = Camera2D::from_viewport(RectF32::new(0.0, 0.0, 160.0, 120.0));
+    let rails = CameraRailBounds::new(0.0, 0.0, 640.0, 360.0);
+
+    let mut rig = CameraRig::new(base_cam)
+        .with_spring(120.0, 1.0)
+        .with_deadzone(16.0, 12.0)
+        .with_look_ahead(0.25, 40.0, 20.0)
+        .with_rail_bounds(rails)
+        .with_shake_config(10.0, 2.0);
+    rig.snap_to(200.0, 150.0);
+    let start_x = rig.camera.center_x;
+
+    // Small target move inside deadzone leaves camera stationary.
+    for _ in 0..10 {
+        rig.step(208.0, 155.0, 0.0, 0.0, 1.0 / 60.0);
+    }
+    assert!((rig.camera.center_x - start_x).abs() < 1e-3);
+
+    // Moving far right pulls camera smoothly with look-ahead, clamped inside rails.
+    for _ in 0..60 {
+        rig.step(1000.0, -200.0, 400.0, -200.0, 1.0 / 60.0);
+    }
+    let (min_x, min_y, max_x, max_y) = rig.camera.visible_bounds();
+    assert!(min_x >= -1e-3 && max_x <= 640.0 + 1e-3);
+    assert!(min_y >= -1e-3 && max_y <= 360.0 + 1e-3);
+
+    // Trauma-squared shake produces non-zero offset and decays cleanly to exact zero.
+    rig.add_trauma(0.5);
+    assert!((rig.shake_intensity() - 0.25).abs() < 1e-4);
+    let shook = rig.step(300.0, 150.0, 0.0, 0.0, 1.0 / 60.0);
+    assert!(shook.shake_offset_x.abs() > 0.0 || shook.shake_offset_y.abs() > 0.0);
+    for _ in 0..40 {
+        rig.step(300.0, 150.0, 0.0, 0.0, 1.0 / 60.0);
+    }
+    assert_eq!(rig.trauma, 0.0);
+    assert_eq!(rig.camera.shake_offset_x, 0.0);
+    assert_eq!(rig.camera.shake_offset_y, 0.0);
+
+    // Determinism: two rigs fed identical inputs produce bit-identical cameras.
+    let mut a = CameraRig::new(base_cam).with_spring(80.0, 0.65);
+    let mut b = CameraRig::new(base_cam).with_spring(80.0, 0.65);
+    a.add_trauma(0.8);
+    b.add_trauma(0.8);
+    for i in 0..30 {
+        let tx = i as f32 * 4.0;
+        assert_eq!(
+            a.step(tx, 50.0, 240.0, 0.0, 1.0 / 60.0),
+            b.step(tx, 50.0, 240.0, 0.0, 1.0 / 60.0)
+        );
+    }
+}
+
+#[test]
+fn trail_emitter_ribbon_quads_and_afterimages_wrap_and_expire() {
+    let fx = MaterialEffect::default().with_blend_mode(BlendMode::Additive);
+    let mut ribbon = TrailEmitter::new(4, 0.4, 8.0)
+        .with_min_sample_dist(2.0)
+        .with_style(TrailStyle::Ribbon)
+        .with_effect(fx);
+
+    assert!(ribbon.push_sample(0.0, 0.0, [1.0, 0.4, 0.2, 1.0]));
+    // Too close -> ignored.
+    assert!(!ribbon.push_sample(0.5, 0.5, [1.0, 0.4, 0.2, 1.0]));
+    assert!(ribbon.push_sample(10.0, 0.0, [1.0, 0.6, 0.2, 1.0]));
+    assert!(ribbon.push_sample(20.0, 5.0, [1.0, 0.8, 0.3, 1.0]));
+    assert!(ribbon.push_sample(30.0, 10.0, [1.0, 1.0, 0.5, 1.0]));
+    // Overflow overwrites oldest point; capacity stays bounded at 4.
+    assert!(ribbon.push_sample(40.0, 10.0, [1.0, 1.0, 1.0, 1.0]));
+    assert_eq!(ribbon.len(), 4);
+    assert_eq!(ribbon.ordered_points()[0].x, 10.0);
+
+    let quads = ribbon.to_ribbon_quads();
+    assert_eq!(quads.len(), 3);
+    assert_eq!(quads[0].u0, 0.0);
+    assert_eq!(quads[2].u1, 1.0);
+
+    let insts = ribbon.to_instances(2);
+    assert_eq!(insts.len(), 3);
+    assert_eq!(insts[0].blend_mode(), BlendMode::Additive);
+
+    // Aging expires all samples cleanly.
+    ribbon.advance(0.25);
+    assert_eq!(ribbon.len(), 4);
+    ribbon.advance(0.20);
+    assert_eq!(ribbon.len(), 0);
+
+    // Afterimage style emits fading RoundedRect ghosts.
+    let mut after = TrailEmitter::new(4, 0.5, 10.0).with_style(TrailStyle::Afterimage);
+    after.push_sample(0.0, 0.0, [0.4, 0.8, 1.0, 0.9]);
+    after.push_sample(12.0, 0.0, [0.4, 0.8, 1.0, 0.9]);
+    let ghosts = after.to_instances(3);
+    assert_eq!(ghosts.len(), 2);
+    assert_eq!(ghosts[0].meta[0], PrimitiveKind::RoundedRect as u32);
+}
+
+#[test]
+fn easing_curves_tweens_and_anim_state_machine_fire_hooks_and_transitions() {
+    for curve in [
+        EaseCurve::Linear,
+        EaseCurve::EaseInOutCubic,
+        EaseCurve::EaseOutBack,
+        EaseCurve::EaseOutElastic,
+    ] {
+        assert!((curve.eval(0.0)).abs() < 1e-4);
+        assert!((curve.eval(1.0) - 1.0).abs() < 1e-4);
+        assert_eq!(curve.eval(f32::NAN), 0.0);
+        assert_eq!(curve.eval(2.0), 1.0);
+    }
+    // EaseOutBack overshoots > 1.0 near t = 0.7.
+    assert!(EaseCurve::EaseOutBack.eval(0.7) > 1.0);
+    // EaseOutElastic oscillates > 1.0 early.
+    assert!(EaseCurve::EaseOutElastic.eval(0.2) > 1.0);
+
+    let mut tween = Tween::new(10.0, 50.0, 1.0, EaseCurve::EaseInOutCubic);
+    assert_eq!(tween.advance(0.5), 30.0);
+    assert!(!tween.is_finished());
+    assert_eq!(tween.advance(0.5), 50.0);
+    assert!(tween.is_finished());
+    tween.reset();
+    assert_eq!(tween.value(), 10.0);
+
+    // State machine: idle -> run (float speed > 1.0), * -> attack (trigger), attack -> idle (finished).
+    let mut sm = AnimStateMachine::new("idle");
+    sm.add_state(AnimStateDef {
+        name: "idle".to_string(),
+        clip_id: "hero_idle".to_string(),
+        frame_count: 2,
+        fps: 4.0,
+        looping: true,
+        frame_events: vec![FrameEventHook {
+            frame: 0,
+            event_id: "idle_enter".to_string(),
+        }],
+    });
+    sm.add_state(AnimStateDef {
+        name: "run".to_string(),
+        clip_id: "hero_run".to_string(),
+        frame_count: 4,
+        fps: 10.0,
+        looping: true,
+        frame_events: vec![
+            FrameEventHook {
+                frame: 1,
+                event_id: "footstep_l".to_string(),
+            },
+            FrameEventHook {
+                frame: 3,
+                event_id: "footstep_r".to_string(),
+            },
+        ],
+    });
+    sm.add_state(AnimStateDef {
+        name: "attack".to_string(),
+        clip_id: "hero_slash".to_string(),
+        frame_count: 3,
+        fps: 10.0,
+        looping: false,
+        frame_events: vec![FrameEventHook {
+            frame: 1,
+            event_id: "slash_hit".to_string(),
+        }],
+    });
+    sm.add_transition(AnimTransition {
+        from: "idle".to_string(),
+        to: "run".to_string(),
+        condition: AnimCondition::FloatGreater {
+            name: "speed".to_string(),
+            threshold: 1.0,
+        },
+        priority: 1,
+    });
+    sm.add_transition(AnimTransition {
+        from: "*".to_string(),
+        to: "attack".to_string(),
+        condition: AnimCondition::Trigger {
+            name: "atk".to_string(),
+        },
+        priority: 10,
+    });
+    sm.add_transition(AnimTransition {
+        from: "attack".to_string(),
+        to: "idle".to_string(),
+        condition: AnimCondition::StateFinished,
+        priority: 5,
+    });
+
+    // Entry fires idle_enter on first step; speed param transitions to run.
+    sm.set_float("speed", 5.0);
+    let ev0 = sm.step(0.05);
+    assert_eq!(ev0.len(), 1);
+    assert_eq!(ev0[0].event_id, "idle_enter");
+    assert_eq!(sm.current_state(), "run");
+
+    // Advance through run clip to hit footstep hooks.
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        for ev in sm.step(0.1) {
+            seen.push(ev.event_id);
+        }
+    }
+    assert!(seen.contains(&"footstep_l".to_string()));
+    assert!(seen.contains(&"footstep_r".to_string()));
+
+    // Higher-priority trigger overrides run -> attack and is consumed.
+    sm.set_bool("grounded", true);
+    let _ = AnimCondition::ParamEquals {
+        name: "grounded".to_string(),
+        value: AnimParam::Bool(true),
+    };
+    sm.fire_trigger("atk");
+    let _ = sm.step(0.01);
+    assert_eq!(sm.current_state(), "attack");
+    let mut atk_events = Vec::new();
+    for _ in 0..5 {
+        for ev in sm.step(0.1) {
+            atk_events.push(ev.event_id);
+        }
+    }
+    assert!(atk_events.contains(&"slash_hit".to_string()));
+    // Attack finished and returned to idle (or immediately to run since speed is still 5.0).
+    assert_ne!(sm.current_state(), "attack");
+}
+
+#[cfg(feature = "wgpu-backend")]
+#[test]
+fn wgpu_backend_renders_material_effects_and_blend_modes() {
+    use aetheria_render::WgpuRenderBackend;
+
+    let cfg = RenderTargetConfig {
+        width: 160,
+        height: 120,
+        vsync: false,
+        software_fallback: true,
+    };
+    let mut gpu = match WgpuRenderBackend::new_headless(cfg) {
+        Ok(g) => g,
+        Err(err) => {
+            eprintln!("skipping real GPU material-effects test (no adapter): {err}");
+            return;
+        }
+    };
+    let mut fx_cfg = PostFxConfig::cinematic_dungeon();
+    fx_cfg.film_grain = 0.0;
+    gpu.set_postfx(fx_cfg);
+
+    let list = sample_draw_list(48.0, None);
+    let base_scene = RenderScene::from_draw_list(&list, None, true);
+    let out_base = gpu.render_scene(&base_scene).unwrap();
+
+    // Verify hit-flash, outline, dissolve, water ripple, rim light, and Additive/Multiply blend modes.
+    for effect in [
+        MaterialEffect::default().with_hit_flash(1.0),
+        MaterialEffect::default().with_pixel_outline(2),
+        MaterialEffect::default().with_dissolve(0.6),
+        MaterialEffect::default().with_water_ripple(0.8),
+        MaterialEffect::default().with_rim_light(1.0),
+        MaterialEffect::default().with_blend_mode(BlendMode::Additive),
+        MaterialEffect::default().with_blend_mode(BlendMode::Multiply),
+    ] {
+        let mut s = base_scene.clone();
+        s.push_scene_instance_with_effect(
+            GpuPrimitiveInstance {
+                center_half: [64.0, 48.0, 20.0, 18.0],
+                geom: [64.0, 48.0, 18.0, 0.0],
+                color: [0.3, 0.65, 0.9, 0.9],
+                emissive: [0.0; 4],
+                uv_rect: [0.0, 0.0, 1.0, 1.0],
+                params: [0.0, 3.0, 0.0, 1.0],
+                meta: [PrimitiveKind::RoundedRect as u32, 1, 0, 0],
+            },
+            &effect,
+        );
+        let out_fx = gpu.render_scene(&s).unwrap();
+        assert_ne!(
+            out_base.rgba, out_fx.rgba,
+            "material effect {effect:?} must visibly affect rendered frame"
+        );
+    }
 }

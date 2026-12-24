@@ -25,7 +25,7 @@ use crate::postfx::PostFxConfig;
 use crate::presenter::{PresentStats, SurfacePresenter};
 use crate::profile::{Profiler, RenderProfiler};
 use crate::scene::{GpuLight2D, GpuOccluder2D, LightingConfig, RenderScene, SpriteAtlas};
-use crate::types::{RenderError, RenderOutput, RenderStats, RenderTargetConfig};
+use crate::types::{BlendMode, RenderError, RenderOutput, RenderStats, RenderTargetConfig};
 
 const SDF_SHADER_WGSL: &str = include_str!("../shaders/sdf_primitives.wgsl");
 const LIGHTING_SHADER_WGSL: &str = include_str!("../shaders/lighting_2d.wgsl");
@@ -35,6 +35,120 @@ const SURFACE_BLIT_SHADER_WGSL: &str = include_str!("../shaders/surface_blit.wgs
 
 /// Neutral tangent-space flat normal `(0.5, 0.5, 1.0, 1.0)` encoded in `Rgba8Unorm`.
 const NEUTRAL_NORMAL_RGBA8: [u8; 4] = [128, 128, 255, 255];
+
+fn blend_states_for_mode(mode: BlendMode) -> (wgpu::BlendState, wgpu::BlendState, wgpu::BlendState) {
+    let keep_dst = wgpu::BlendState {
+        color: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::Zero,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        },
+        alpha: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::Zero,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        },
+    };
+    match mode {
+        BlendMode::Alpha => (
+            wgpu::BlendState::ALPHA_BLENDING,
+            wgpu::BlendState::ALPHA_BLENDING,
+            wgpu::BlendState::ALPHA_BLENDING,
+        ),
+        BlendMode::Additive => {
+            let add = wgpu::BlendState {
+                color: wgpu::BlendComponent {
+                    src_factor: wgpu::BlendFactor::SrcAlpha,
+                    dst_factor: wgpu::BlendFactor::One,
+                    operation: wgpu::BlendOperation::Add,
+                },
+                alpha: wgpu::BlendComponent {
+                    src_factor: wgpu::BlendFactor::One,
+                    dst_factor: wgpu::BlendFactor::One,
+                    operation: wgpu::BlendOperation::Add,
+                },
+            };
+            (add, add, keep_dst)
+        }
+        BlendMode::Multiply => {
+            // Shader outputs `mix(vec3(1.0), rgb, alpha)` for exact straight-alpha multiply.
+            let mul = wgpu::BlendState {
+                color: wgpu::BlendComponent {
+                    src_factor: wgpu::BlendFactor::Dst,
+                    dst_factor: wgpu::BlendFactor::Zero,
+                    operation: wgpu::BlendOperation::Add,
+                },
+                alpha: wgpu::BlendComponent {
+                    src_factor: wgpu::BlendFactor::Zero,
+                    dst_factor: wgpu::BlendFactor::One,
+                    operation: wgpu::BlendOperation::Add,
+                },
+            };
+            (mul, keep_dst, keep_dst)
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn make_scene_mrt_pipeline(
+    device: &wgpu::Device,
+    label: &str,
+    layout: &wgpu::PipelineLayout,
+    module: &wgpu::ShaderModule,
+    entry_point: &str,
+    instance_layout: &wgpu::VertexBufferLayout<'_>,
+    with_normal: bool,
+    blend_mode: BlendMode,
+) -> wgpu::RenderPipeline {
+    let (color_blend, emissive_blend, normal_blend) = blend_states_for_mode(blend_mode);
+    let targets_2 = [
+        Some(wgpu::ColorTargetState {
+            format: wgpu::TextureFormat::Rgba16Float,
+            blend: Some(color_blend),
+            write_mask: wgpu::ColorWrites::ALL,
+        }),
+        Some(wgpu::ColorTargetState {
+            format: wgpu::TextureFormat::Rgba16Float,
+            blend: Some(emissive_blend),
+            write_mask: wgpu::ColorWrites::ALL,
+        }),
+    ];
+    let targets_3 = [
+        targets_2[0].clone(),
+        targets_2[1].clone(),
+        Some(wgpu::ColorTargetState {
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            blend: Some(normal_blend),
+            write_mask: wgpu::ColorWrites::ALL,
+        }),
+    ];
+    let targets: &[Option<wgpu::ColorTargetState>] = if with_normal {
+        &targets_3
+    } else {
+        &targets_2
+    };
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module,
+            entry_point: Some("vs_main"),
+            buffers: &[Some(instance_layout.clone())],
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        fragment: Some(wgpu::FragmentState {
+            module,
+            entry_point: Some(entry_point),
+            targets,
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
 const NEUTRAL_NORMAL_CLEAR: wgpu::Color = wgpu::Color {
     r: 128.0 / 255.0,
     g: 128.0 / 255.0,
@@ -258,8 +372,8 @@ pub struct WgpuRenderBackend {
     lighting_bgl: wgpu::BindGroupLayout,
     bloom_bgl: wgpu::BindGroupLayout,
     post_bgl: wgpu::BindGroupLayout,
-    scene_pipeline: wgpu::RenderPipeline,
-    scene_normal_pipeline: wgpu::RenderPipeline,
+    scene_pipelines: [wgpu::RenderPipeline; 3],
+    scene_normal_pipelines: [wgpu::RenderPipeline; 3],
     overlay_pipeline: wgpu::RenderPipeline,
     lighting_pipeline: wgpu::RenderPipeline,
     bloom_down_pipeline: wgpu::RenderPipeline,
@@ -350,7 +464,7 @@ impl WgpuRenderBackend {
         let sdf_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("sdf_bgl"),
             entries: &[
-                uniform_entry(0, wgpu::ShaderStages::VERTEX),
+                uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
                 tex_entry(1, wgpu::ShaderStages::FRAGMENT),
                 samp_entry(2, wgpu::ShaderStages::FRAGMENT),
                 tex_entry(3, wgpu::ShaderStages::FRAGMENT),
@@ -409,77 +523,71 @@ impl WgpuRenderBackend {
             attributes: &instance_attrs,
         };
 
-        let scene_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("scene_hdr_pipeline"),
-            layout: Some(&sdf_layout),
-            vertex: wgpu::VertexState {
-                module: &sdf_mod,
-                entry_point: Some("vs_main"),
-                buffers: &[Some(instance_layout.clone())],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &sdf_mod,
-                entry_point: Some("fs_scene_mrt"),
-                targets: &[
-                    Some(wgpu::ColorTargetState {
-                        format: wgpu::TextureFormat::Rgba16Float,
-                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    }),
-                    Some(wgpu::ColorTargetState {
-                        format: wgpu::TextureFormat::Rgba16Float,
-                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    }),
-                ],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        let scene_pipelines = [
+            make_scene_mrt_pipeline(
+                &device,
+                "scene_hdr_pipeline_alpha",
+                &sdf_layout,
+                &sdf_mod,
+                "fs_scene_mrt",
+                &instance_layout,
+                false,
+                BlendMode::Alpha,
+            ),
+            make_scene_mrt_pipeline(
+                &device,
+                "scene_hdr_pipeline_additive",
+                &sdf_layout,
+                &sdf_mod,
+                "fs_scene_mrt",
+                &instance_layout,
+                false,
+                BlendMode::Additive,
+            ),
+            make_scene_mrt_pipeline(
+                &device,
+                "scene_hdr_pipeline_multiply",
+                &sdf_layout,
+                &sdf_mod,
+                "fs_scene_mrt",
+                &instance_layout,
+                false,
+                BlendMode::Multiply,
+            ),
+        ];
 
-        let scene_normal_pipeline =
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("scene_hdr_normal_pipeline"),
-                layout: Some(&sdf_layout),
-                vertex: wgpu::VertexState {
-                    module: &sdf_mod,
-                    entry_point: Some("vs_main"),
-                    buffers: &[Some(instance_layout.clone())],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                },
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &sdf_mod,
-                    entry_point: Some("fs_scene_mrt_normal"),
-                    targets: &[
-                        Some(wgpu::ColorTargetState {
-                            format: wgpu::TextureFormat::Rgba16Float,
-                            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                            write_mask: wgpu::ColorWrites::ALL,
-                        }),
-                        Some(wgpu::ColorTargetState {
-                            format: wgpu::TextureFormat::Rgba16Float,
-                            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                            write_mask: wgpu::ColorWrites::ALL,
-                        }),
-                        Some(wgpu::ColorTargetState {
-                            format: wgpu::TextureFormat::Rgba8Unorm,
-                            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                            write_mask: wgpu::ColorWrites::ALL,
-                        }),
-                    ],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                }),
-                multiview_mask: None,
-                cache: None,
-            });
+        let scene_normal_pipelines = [
+            make_scene_mrt_pipeline(
+                &device,
+                "scene_hdr_normal_pipeline_alpha",
+                &sdf_layout,
+                &sdf_mod,
+                "fs_scene_mrt_normal",
+                &instance_layout,
+                true,
+                BlendMode::Alpha,
+            ),
+            make_scene_mrt_pipeline(
+                &device,
+                "scene_hdr_normal_pipeline_additive",
+                &sdf_layout,
+                &sdf_mod,
+                "fs_scene_mrt_normal",
+                &instance_layout,
+                true,
+                BlendMode::Additive,
+            ),
+            make_scene_mrt_pipeline(
+                &device,
+                "scene_hdr_normal_pipeline_multiply",
+                &sdf_layout,
+                &sdf_mod,
+                "fs_scene_mrt_normal",
+                &instance_layout,
+                true,
+                BlendMode::Multiply,
+            ),
+        ];
 
         let overlay_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("overlay_pipeline"),
@@ -569,8 +677,8 @@ impl WgpuRenderBackend {
             lighting_bgl,
             bloom_bgl,
             post_bgl,
-            scene_pipeline,
-            scene_normal_pipeline,
+            scene_pipelines,
+            scene_normal_pipelines,
             overlay_pipeline,
             lighting_pipeline,
             bloom_down_pipeline,
@@ -868,16 +976,26 @@ impl WgpuRenderBackend {
                 multiview_mask: None,
             });
             if let Some(ref buf) = scene_buf {
-                let pipe = if self.postfx.enable_normal_maps {
-                    &self.scene_normal_pipeline
+                let pipes = if self.postfx.enable_normal_maps {
+                    &self.scene_normal_pipelines
                 } else {
-                    &self.scene_pipeline
+                    &self.scene_pipelines
                 };
-                rpass.set_pipeline(pipe);
                 rpass.set_bind_group(0, &scene_sdf_bg, &[]);
                 rpass.set_vertex_buffer(0, buf.slice(..));
-                rpass.draw(0..6, 0..scene.scene_instances.len() as u32);
-                draw_calls += 1;
+                let instances = &scene.scene_instances;
+                let mut run_start = 0usize;
+                while run_start < instances.len() {
+                    let mode = instances[run_start].blend_mode();
+                    let mut run_end = run_start + 1;
+                    while run_end < instances.len() && instances[run_end].blend_mode() == mode {
+                        run_end += 1;
+                    }
+                    rpass.set_pipeline(&pipes[mode.id() as usize]);
+                    rpass.draw(0..6, run_start as u32..run_end as u32);
+                    draw_calls += 1;
+                    run_start = run_end;
+                }
             }
             drop(rpass);
             self.profiler

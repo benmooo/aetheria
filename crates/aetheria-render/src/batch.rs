@@ -2,6 +2,8 @@
 
 use aetheria_perception::Rgba8;
 
+use crate::types::{BlendMode, MaterialEffect};
+
 /// Analytical SDF / atlas primitive discriminants consumed by `sdf_primitives.wgsl`.
 #[repr(u32)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
@@ -70,6 +72,35 @@ impl GpuPrimitiveInstance {
             params: [0.0, 0.0, 0.0, px_range.max(1.0)],
             meta: [PrimitiveKind::MsdfGlyph as u32, layer_id, 0, 0],
         }
+    }
+
+    /// Returns a copy with per-instance [`MaterialEffect`] flags and parameters packed into `meta[2..4]`.
+    #[must_use]
+    pub fn with_material_effect(mut self, effect: &MaterialEffect) -> Self {
+        let (flags, packed_params) = effect.pack_meta();
+        self.meta[2] = flags;
+        self.meta[3] = packed_params;
+        self
+    }
+
+    /// Mutates `meta[2..4]` to apply `effect`.
+    pub fn apply_material_effect(&mut self, effect: &MaterialEffect) {
+        let (flags, packed_params) = effect.pack_meta();
+        self.meta[2] = flags;
+        self.meta[3] = packed_params;
+    }
+
+    /// Unpacks the [`MaterialEffect`] stored in `meta[2..4]`.
+    #[must_use]
+    pub fn material_effect(&self) -> MaterialEffect {
+        MaterialEffect::unpack_meta(self.meta[2], self.meta[3])
+    }
+
+    /// Returns the [`BlendMode`] encoded in `meta[2]`.
+    #[inline]
+    #[must_use]
+    pub const fn blend_mode(&self) -> BlendMode {
+        MaterialEffect::blend_mode_from_flags(self.meta[2])
     }
 }
 

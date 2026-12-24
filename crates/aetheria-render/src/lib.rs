@@ -8,12 +8,14 @@
 //! Strictly read-only over immutable [`aetheria_perception::DrawList`] IR — zero
 //! simulation write-back paths exist in this crate (ADR-0005 §6, ADR-0008, ADR-0009).
 
+mod anim;
 mod atlas;
 mod backend;
 mod batch;
 mod camera;
 mod graph;
 mod interpolate;
+mod parallax;
 mod particles;
 mod postfx;
 mod presentation;
@@ -21,21 +23,27 @@ mod presenter;
 mod profile;
 mod scene;
 mod types;
+mod vfx;
 #[cfg(feature = "wgpu-backend")]
 mod wgpu_backend;
 
+pub use anim::{
+    AnimCondition, AnimEvent, AnimParam, AnimStateDef, AnimStateMachine, AnimTransition, EaseCurve,
+    FrameEventHook, Tween,
+};
 pub use atlas::{
     LoadedTexture, SpriteFrameEval, decode_png_to_rgba, eval_clip_uv_at_tick, eval_sprite_frame_uv,
     load_atlas_from_manifest, load_png_atlas_verified, slice_sprite_sheet_atlas,
 };
 pub use backend::{RenderBackend, SoftwareDrawListBackend};
 pub use batch::{GpuPrimitiveInstance, PrimitiveKind, rgba8_to_f32};
-pub use camera::{Camera2D, GpuCameraUniform, ProjectionMode};
+pub use camera::{Camera2D, CameraRailBounds, CameraRig, GpuCameraUniform, ProjectionMode};
 pub use graph::{
     CompiledGraph, PassNode, RenderGraphBuilder, ResourceId, TextureDesc, TextureFormatHint,
     TransientTextureSpec, build_canonical_render_graph,
 };
 pub use interpolate::interpolate_draw_lists;
+pub use parallax::{ParallaxLayer, ParallaxStack};
 pub use particles::{DEFAULT_PARTICLE_CAPACITY, Particle, ParticleRingBuffer};
 pub use postfx::{BloomConfig, PostFxConfig, TonemapOperator};
 pub use presentation::{ActiveParticle, CueEvent, PresentationState};
@@ -52,9 +60,12 @@ pub use scene::{
     RenderScene, SceneLight2D, ShadowOccluder2D, SpriteAtlas,
 };
 pub use types::{
-    GpuBackendKind, RenderError, RenderOutput, RenderStats, RenderTargetConfig,
-    SoftwareRasterizerHint, WgpuConfig,
+    BLEND_MODE_MASK, BLEND_MODE_SHIFT, BlendMode, EFFECT_FLAG_HIT_FLASH,
+    EFFECT_FLAG_NOISE_DISSOLVE, EFFECT_FLAG_PIXEL_OUTLINE, EFFECT_FLAG_RIM_LIGHT,
+    EFFECT_FLAG_WATER_RIPPLE, GpuBackendKind, MaterialEffect, OUTLINE_PX_MASK, OUTLINE_PX_SHIFT,
+    RenderError, RenderOutput, RenderStats, RenderTargetConfig, SoftwareRasterizerHint, WgpuConfig,
 };
+pub use vfx::{RibbonQuad, TrailEmitter, TrailPoint, TrailStyle};
 #[cfg(feature = "wgpu-backend")]
 pub use wgpu_backend::{GpuAdapterInfo, Tier2Backend, WgpuRenderBackend, WgpuSurfacePresenter};
 

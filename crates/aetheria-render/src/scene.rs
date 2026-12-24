@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::batch::{GpuPrimitiveInstance, PrimitiveKind, rgba8_to_f32};
 use crate::camera::Camera2D;
 use crate::presentation::PresentationState;
+use crate::types::MaterialEffect;
 
 /// Width in pixels of the embedded deterministic 5×7 ASCII bitmap font atlas (`16 × 6`).
 pub const FONT_ATLAS_WIDTH: u32 = 16 * 6;
@@ -372,6 +373,25 @@ impl RenderScene {
             lighting: LightingConfig::default(),
             shake_magnitude: canonicalize_f32(shake_amp),
         }
+    }
+
+    /// Applies a [`MaterialEffect`] to a scene instance by index. Returns `false` if out of bounds.
+    pub fn apply_material_effect(&mut self, index: usize, effect: &MaterialEffect) -> bool {
+        if let Some(inst) = self.scene_instances.get_mut(index) {
+            inst.apply_material_effect(effect);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Appends a scene instance with `effect` packed into its `meta[2..4]` fields.
+    pub fn push_scene_instance_with_effect(
+        &mut self,
+        inst: GpuPrimitiveInstance,
+        effect: &MaterialEffect,
+    ) {
+        self.scene_instances.push(inst.with_material_effect(effect));
     }
 }
 
