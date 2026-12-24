@@ -18,6 +18,7 @@ members = [
     "crates/aetheria-ui",
     "crates/aetheria-player",
     "crates/aetheria-gameplay",
+    "crates/aetheria-net",
 ]
 
 [workspace.package]
@@ -42,6 +43,7 @@ aetheria-audio = { path = "crates/aetheria-audio" }
 aetheria-ui = { path = "crates/aetheria-ui" }
 aetheria-player = { path = "crates/aetheria-player" }
 aetheria-gameplay = { path = "crates/aetheria-gameplay" }
+aetheria-net = { path = "crates/aetheria-net" }
 
 # Canonical Horizon 1 shared dependencies (ADR-0001 / ADR-0002)
 serde = { version = "1", features = ["derive"] }

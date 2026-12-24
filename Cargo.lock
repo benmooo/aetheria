@@ -113,6 +113,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "aetheria-net"
+version = "0.1.0"
+dependencies = [
+ "aetheria-ecs",
+ "aetheria-math",
+ "aetheria-sim",
+ "blake3",
+ "postcard",
+ "rand_chacha",
+ "rand_core",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "aetheria-perception"
 version = "0.1.0"
 dependencies = [
