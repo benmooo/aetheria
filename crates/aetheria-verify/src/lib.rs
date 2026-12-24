@@ -9,6 +9,7 @@ pub mod farm;
 pub mod feel;
 pub mod invariants;
 pub mod minimizer;
+pub mod net_fuzz;
 pub mod playtest;
 pub mod reachability;
 pub mod sweep;
@@ -44,6 +45,13 @@ pub use invariants::{
 pub use minimizer::{
     CRASH_CLUSTER_DOMAIN, CrashCluster, DEFAULT_MAX_MINIMIZE_ATTEMPTS, FailureSignature,
     MinimizationReport, RecordedFailure, cluster_failures, minimize_input_script,
+};
+pub use net_fuzz::{
+    DEFAULT_FUZZ_SPEC_HASH, DEFAULT_NET_FUZZ_MINIMIZE_ATTEMPTS, DEFAULT_NET_FUZZ_PEER_TICKS,
+    DesyncInjection, FuzzSim, NET_FUZZ_INPUT_DOMAIN, NetFuzzConfig, NetFuzzDesync,
+    NetFuzzFailureKind, NetFuzzPreset, NetFuzzReport, NetReproMinimization,
+    generate_input_schedule, minimize_net_repro_bundle, run_net_fuzz, run_net_fuzz_with,
+    run_net_fuzz_with_injection, seeded_input_frame, write_repro_bundles,
 };
 pub use playtest::{
     BOT_SEED_DOMAIN, BotClass, BotPolicy, CoverageBucket, PlaytestConfig, PlaytestReport,

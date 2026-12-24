@@ -9,6 +9,7 @@ license.workspace = true
 aetheria-blueprint = { workspace = true }
 aetheria-ecs = { workspace = true }
 aetheria-math = { workspace = true }
+aetheria-net = { workspace = true }
 aetheria-physics = { workspace = true }
 aetheria-script = { workspace = true }
 aetheria-sim = { workspace = true }
