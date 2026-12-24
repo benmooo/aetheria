@@ -23,6 +23,7 @@ use crate::camera::GpuCameraUniform;
 use crate::graph::{CompiledGraph, build_canonical_render_graph};
 use crate::postfx::PostFxConfig;
 use crate::presenter::{PresentStats, SurfacePresenter};
+use crate::profile::{Profiler, RenderProfiler};
 use crate::scene::{GpuLight2D, GpuOccluder2D, LightingConfig, RenderScene, SpriteAtlas};
 use crate::types::{RenderError, RenderOutput, RenderStats, RenderTargetConfig};
 
@@ -268,6 +269,7 @@ pub struct WgpuRenderBackend {
     targets: TargetSet,
     graph: CompiledGraph,
     stats: RenderStats,
+    profiler: RenderProfiler,
 }
 
 impl WgpuRenderBackend {
@@ -578,7 +580,36 @@ impl WgpuRenderBackend {
             targets,
             graph,
             stats: RenderStats::default(),
+            profiler: RenderProfiler::disabled(),
         })
+    }
+
+    /// Attaches or replaces the opt-in [`RenderProfiler`] for CPU-side DAG pass spans.
+    pub fn set_profiler(&mut self, profiler: RenderProfiler) {
+        self.profiler = profiler;
+    }
+
+    /// Enables opt-in profiling with an existing [`Profiler`] instance.
+    pub fn enable_profiler(&mut self, profiler: Profiler) {
+        self.profiler = RenderProfiler::from_profiler(profiler);
+    }
+
+    /// Disables profiling and returns the detached [`Profiler`], if any.
+    pub fn disable_profiler(&mut self) -> Option<Profiler> {
+        self.profiler.take_profiler()
+    }
+
+    /// Returns a shared reference to the attached [`RenderProfiler`].
+    #[inline]
+    #[must_use]
+    pub const fn profiler(&self) -> &RenderProfiler {
+        &self.profiler
+    }
+
+    /// Returns a mutable reference to the attached [`RenderProfiler`].
+    #[inline]
+    pub fn profiler_mut(&mut self) -> &mut RenderProfiler {
+        &mut self.profiler
     }
 
     /// Uploads a custom sprite albedo atlas for `TexturedQuad` draws in `scene_hdr_pass`
@@ -781,9 +812,11 @@ impl WgpuRenderBackend {
             });
 
         let mut draw_calls = 0u64;
+        let frame_index = self.stats.frame_index;
 
         // Pass 1: scene_hdr_pass (MRT: HdrScene + EmissiveMask + optional Normal2D).
         {
+            let prof_start = self.profiler.begin_pass();
             let bg = scene.background;
             let hdr_att = Some(wgpu::RenderPassColorAttachment {
                 view: &self.targets.hdr_scene,
@@ -846,10 +879,14 @@ impl WgpuRenderBackend {
                 rpass.draw(0..6, 0..scene.scene_instances.len() as u32);
                 draw_calls += 1;
             }
+            drop(rpass);
+            self.profiler
+                .end_pass("scene_hdr_pass", frame_index, prof_start);
         }
 
         // Pass 2: lighting_2d_pass (optional, culled when !enable_lighting).
         let lit_view = if self.postfx.enable_lighting {
+            let prof_start = self.profiler.begin_pass();
             let lcfg = self.lighting_override.unwrap_or(scene.lighting);
             let lights_gpu: Vec<GpuLight2D> = if scene.lights.is_empty() {
                 vec![GpuLight2D::default()]
@@ -952,6 +989,8 @@ impl WgpuRenderBackend {
                 &l_bg,
             );
             draw_calls += 1;
+            self.profiler
+                .end_pass("lighting_2d_pass", frame_index, prof_start);
             &self.targets.hdr_lit
         } else {
             &self.targets.hdr_scene
@@ -963,6 +1002,7 @@ impl WgpuRenderBackend {
             let (bw2, bh2) = self.targets.bloom_size_quarter;
             let (bw3, bh3) = self.targets.bloom_size_eighth;
 
+            let prof_down = self.profiler.begin_pass();
             self.record_bloom_step(
                 &mut encoder,
                 "bloom_down_half",
@@ -993,6 +1033,10 @@ impl WgpuRenderBackend {
                 bh2,
                 false,
             );
+            self.profiler
+                .end_pass("bloom_downsample_pass", frame_index, prof_down);
+
+            let prof_up = self.profiler.begin_pass();
             self.record_bloom_step(
                 &mut encoder,
                 "bloom_up_quarter",
@@ -1013,6 +1057,8 @@ impl WgpuRenderBackend {
                 bh2,
                 false,
             );
+            self.profiler
+                .end_pass("bloom_upsample_pass", frame_index, prof_up);
             draw_calls += 5;
             &self.targets.bloom_half_b
         } else {
@@ -1037,6 +1083,7 @@ impl WgpuRenderBackend {
         };
 
         // Pass 5: post_tonemap_pass (AgX / ACES Filmic / Reinhard / Linear).
+        let prof_post = self.profiler.begin_pass();
         let fx_uni = PostFxUniform {
             curves: [
                 self.postfx.exposure,
@@ -1098,9 +1145,12 @@ impl WgpuRenderBackend {
             &post_bg,
         );
         draw_calls += 1;
+        self.profiler
+            .end_pass("post_tonemap_pass", frame_index, prof_post);
 
         // Pass 6: particle_pass (presentation-only ring buffer particles, culled when disabled).
         if let Some(ref buf) = particle_buf {
+            let prof_start = self.profiler.begin_pass();
             let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("particle_pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -1122,10 +1172,14 @@ impl WgpuRenderBackend {
             rpass.set_vertex_buffer(0, buf.slice(..));
             rpass.draw(0..6, 0..scene.particle_instances.len() as u32);
             draw_calls += 1;
+            drop(rpass);
+            self.profiler
+                .end_pass("particle_pass", frame_index, prof_start);
         }
 
         // Pass 7: overlay_debug_pass (crisp post-tonemap semantic overlays + 5x7 & MSDF glyphs).
         if let Some(ref buf) = overlay_buf {
+            let prof_start = self.profiler.begin_pass();
             let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("overlay_debug_pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -1147,6 +1201,9 @@ impl WgpuRenderBackend {
             rpass.set_vertex_buffer(0, buf.slice(..));
             rpass.draw(0..6, 0..scene.overlay_instances.len() as u32);
             draw_calls += 1;
+            drop(rpass);
+            self.profiler
+                .end_pass("overlay_debug_pass", frame_index, prof_start);
         }
 
         (encoder, draw_calls)

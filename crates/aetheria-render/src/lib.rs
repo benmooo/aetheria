@@ -18,6 +18,7 @@ mod particles;
 mod postfx;
 mod presentation;
 mod presenter;
+mod profile;
 mod scene;
 mod types;
 #[cfg(feature = "wgpu-backend")]
@@ -40,6 +41,11 @@ pub use postfx::{BloomConfig, PostFxConfig, TonemapOperator};
 pub use presentation::{ActiveParticle, CueEvent, PresentationState};
 pub use presenter::{
     DEFAULT_MAX_CATCHUP_TICKS, DEFAULT_TICK_HZ, FrameClock, PresentStats, SurfacePresenter,
+};
+pub use profile::{
+    CANONICAL_RENDER_PASSES, CANONICAL_TICK_PHASES, ChromeTrace, ChromeTraceEvent,
+    DEFAULT_TRACE_PID, PhasePercentiles, ProfileCategory, ProfileCounter, ProfileSpan,
+    ProfileSummary, Profiler, RenderProfiler, percentile_sorted_us, tick_phase_name,
 };
 pub use scene::{
     AtlasRegion, FONT_ATLAS_HEIGHT, FONT_ATLAS_WIDTH, GpuLight2D, GpuOccluder2D, LightingConfig,
