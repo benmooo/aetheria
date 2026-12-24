@@ -6,11 +6,18 @@
 //! Zero Director Console debug chrome is emitted by this crate. Default features
 //! remain 100% offline and `wasm32-unknown-unknown`-clean for `--lib`.
 
+pub mod host;
 pub mod input;
+pub mod project;
 pub mod runtime;
 pub mod save;
 
+pub use host::{
+    AudioOutputSink, DEFAULT_PAUSE_MUFFLE_CUTOFF_HZ, InteractivePlayerSession, NullWindowHost,
+    RecordingAudioSink, WindowHost,
+};
 pub use input::{GamepadAxis, GamepadButton, InputMapper, MouseButton, RawInputEvent};
+pub use project::{GameGenre, LoadedGameProject, ProjectLoadError, detect_genre};
 pub use runtime::{
     PlayerConfig, PlayerError, PlayerRuntime, PlayerTelemetry, RenderBackendChoice,
     RenderedPlayerFrame, default_audio_table, default_hud_screen, default_locale_catalog,

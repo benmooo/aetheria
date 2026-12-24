@@ -1,19 +1,29 @@
 //! Data-driven, presentation-only audio abstraction, planner, schema validator,
-//! and pure-Rust WAV header parser.
+//! pure-Rust WAV header parser, DSP effects, adaptive music controller, and stereo
+//! software mixer.
 //!
 //! Strictly downstream of `aetheria-sim`: consumes read-only [`aetheria_sim::PresentationCue`]
 //! values and never mutates simulation state or `BLAKE3` state hashes. Default builds have
 //! zero audio-driver dependencies and compile cleanly for `wasm32-unknown-unknown`.
 
+pub mod adaptive;
 pub mod backend;
+pub mod dsp;
+pub mod mixer;
 pub mod planner;
 pub mod schema;
 pub mod wav;
 
+pub use adaptive::{
+    ADAPTIVE_LAYER_COUNT, AdaptiveLayerState, AdaptiveMusicConfig, AdaptiveMusicController,
+    LayeringMode, MusicIntensity,
+};
 pub use backend::{
     AudioBackend, AudioBus, AudioError, AudioPlayRequest, NullAudioBackend, RecordedAudioEvent,
     VoiceHandle,
 };
+pub use dsp::{BiquadFilter, BiquadFilterKind, SchroederReverb, SidechainDucker, StereoBiquadFilter, soft_limit};
+pub use mixer::{DEFAULT_MIXER_MAX_VOICES, DEFAULT_SAMPLE_RATE, SoftwareMixerBackend};
 pub use planner::{
     AudioPlanner, DEFAULT_GLOBAL_MAX_VOICES, DEFAULT_PRESENTATION_SEED, DEFAULT_VOICE_DURATION_MS,
     DropReason, PlanOutcome, PlannerStats,

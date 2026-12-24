@@ -5,7 +5,9 @@ mod cli {
     use std::path::PathBuf;
 
     use aetheria_blueprint::BENCHMARK_SEED;
-    use aetheria_player::{MetaSave, PlayerConfig, PlayerRuntime, RenderBackendChoice, SaveStore};
+    use aetheria_player::{
+        LoadedGameProject, MetaSave, PlayerConfig, PlayerRuntime, RenderBackendChoice, SaveStore,
+    };
     use aetheria_render::PostFxConfig;
     use clap::{Parser, ValueEnum};
 
@@ -31,9 +33,13 @@ mod cli {
         about = "Thin Aetheria player runtime shell (zero Director Console chrome)"
     )]
     struct Args {
-        /// Starting level identifier inside the blueprint project.
-        #[arg(long, default_value = "floor_01_hub")]
-        level: String,
+        /// Optional external game project directory (e.g., `games/crypt_roguelike` or `games/skybound_platformer`).
+        #[arg(long)]
+        project: Option<PathBuf>,
+
+        /// Starting level identifier inside the project (defaults to project's primary level).
+        #[arg(long)]
+        level: Option<String>,
 
         /// Deterministic simulation RNG seed.
         #[arg(long, default_value_t = BENCHMARK_SEED)]
@@ -74,7 +80,19 @@ mod cli {
 
     pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         let args = Args::parse();
-        let game_id = "crypt_roguelike";
+        let loaded_project = if let Some(project_dir) = &args.project {
+            Some(LoadedGameProject::from_dir(project_dir)?)
+        } else {
+            None
+        };
+        let game_id = loaded_project
+            .as_ref()
+            .map_or("crypt_roguelike", |p| p.game_id.as_str());
+        let level_id = args.level.clone().unwrap_or_else(|| {
+            loaded_project
+                .as_ref()
+                .map_or_else(|| "floor_01_hub".to_string(), |p| p.default_level_id.clone())
+        });
 
         let meta_save = if let Some(save_path) = &args.save {
             let store = SaveStore::new(save_path)?;
@@ -94,7 +112,7 @@ mod cli {
         };
 
         let cfg = PlayerConfig {
-            level_id: args.level,
+            level_id,
             seed: args.seed,
             width: args.width,
             height: args.height,
@@ -104,7 +122,10 @@ mod cli {
             ..PlayerConfig::default()
         };
 
-        let mut runtime = PlayerRuntime::new(cfg, meta_save)?;
+        let mut runtime = match loaded_project {
+            Some(loaded) => PlayerRuntime::from_loaded_project(cfg, loaded, meta_save)?,
+            None => PlayerRuntime::new(cfg, meta_save)?,
+        };
         let frame = runtime.run_ticks(args.ticks)?;
 
         if let Some(png_path) = &args.dump_png {

@@ -9,8 +9,8 @@ use std::collections::BTreeMap;
 
 use aetheria_audio::{
     AudioBackend, AudioBus, AudioBusesSpec, AudioCueDef, AudioError, AudioPlanner,
-    AudioPlayRequest, AudioTableSpec, BgmTrackDef, DEFAULT_PRESENTATION_SEED, NullAudioBackend,
-    VoiceHandle,
+    AudioPlayRequest, AudioTableSpec, BgmTrackDef, DEFAULT_PRESENTATION_SEED, MusicIntensity,
+    NullAudioBackend, SoftwareMixerBackend, VoiceHandle,
 };
 use aetheria_blueprint::{
     BENCHMARK_SEED, BlueprintError, Health, Inventory, Stamina, Tags, build_blueprint_sim,
@@ -40,6 +40,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::input::{InputMapper, RawInputEvent};
+use crate::project::{GameGenre, LoadedGameProject, ProjectLoadError};
 use crate::save::MetaSave;
 
 /// Preferred rendering backend for [`PlayerRuntime`].
@@ -122,6 +123,9 @@ pub enum PlayerError {
     /// Invalid player configuration (e.g., zero dimensions).
     #[error("invalid player configuration: {0}")]
     InvalidConfig(String),
+    /// Multi-game project loading or compilation failed.
+    #[error("project load error: {0}")]
+    ProjectLoad(#[from] ProjectLoadError),
 }
 
 /// Per-frame telemetry emitted by [`PlayerRuntime`] (strictly read-only).
@@ -178,32 +182,61 @@ pub struct RenderedPlayerFrame {
     pub telemetry: PlayerTelemetry,
 }
 
-/// Adapter letting a `Box<dyn AudioBackend>` satisfy `AudioPlanner::dispatch_cues<B: AudioBackend>`.
-struct BoxedAudioBackend(Box<dyn AudioBackend>);
+/// Audio sink backing [`PlayerRuntime`], giving direct DSP/mixer access when using
+/// [`SoftwareMixerBackend`] while remaining open to any custom [`AudioBackend`].
+enum PlayerAudioSink {
+    Null(NullAudioBackend),
+    Software(Box<SoftwareMixerBackend>),
+    Custom(Box<dyn AudioBackend>),
+}
 
-impl AudioBackend for BoxedAudioBackend {
+impl AudioBackend for PlayerAudioSink {
     fn load_asset(&mut self, id: &str, bytes: &[u8]) -> Result<(), AudioError> {
-        self.0.load_asset(id, bytes)
+        match self {
+            Self::Null(b) => b.load_asset(id, bytes),
+            Self::Software(b) => b.load_asset(id, bytes),
+            Self::Custom(b) => b.load_asset(id, bytes),
+        }
     }
 
     fn play_sfx(&mut self, cue: &AudioPlayRequest) -> Result<VoiceHandle, AudioError> {
-        self.0.play_sfx(cue)
+        match self {
+            Self::Null(b) => b.play_sfx(cue),
+            Self::Software(b) => b.play_sfx(cue),
+            Self::Custom(b) => b.play_sfx(cue),
+        }
     }
 
     fn set_bgm(&mut self, track_id: &str, crossfade_ms: u32) -> Result<(), AudioError> {
-        self.0.set_bgm(track_id, crossfade_ms)
+        match self {
+            Self::Null(b) => b.set_bgm(track_id, crossfade_ms),
+            Self::Software(b) => b.set_bgm(track_id, crossfade_ms),
+            Self::Custom(b) => b.set_bgm(track_id, crossfade_ms),
+        }
     }
 
     fn set_bus_gain(&mut self, bus: AudioBus, gain: f32) {
-        self.0.set_bus_gain(bus, gain);
+        match self {
+            Self::Null(b) => b.set_bus_gain(bus, gain),
+            Self::Software(b) => b.set_bus_gain(bus, gain),
+            Self::Custom(b) => b.set_bus_gain(bus, gain),
+        }
     }
 
     fn update_listener(&mut self, x: f32, y: f32) {
-        self.0.update_listener(x, y);
+        match self {
+            Self::Null(b) => b.update_listener(x, y),
+            Self::Software(b) => b.update_listener(x, y),
+            Self::Custom(b) => b.update_listener(x, y),
+        }
     }
 
     fn stop_all(&mut self) {
-        self.0.stop_all();
+        match self {
+            Self::Null(b) => b.stop_all(),
+            Self::Software(b) => b.stop_all(),
+            Self::Custom(b) => b.stop_all(),
+        }
     }
 }
 
@@ -308,13 +341,16 @@ impl PlayerRenderSink {
 /// Thin playable shell binding simulation, clock, input, audio, UI, meta save, and renderer.
 pub struct PlayerRuntime {
     config: PlayerConfig,
+    game_id: String,
+    genre: GameGenre,
     sim: SimWorld,
     clock: FrameClock,
     input: InputMapper,
     presentation: PresentationState,
     particles: ParticleRingBuffer,
     audio_planner: AudioPlanner,
-    audio_backend: BoxedAudioBackend,
+    audio_backend: PlayerAudioSink,
+    active_music_intensity: MusicIntensity,
     meta_save: MetaSave,
     ui_screen: Option<UiScreenSpec>,
     ui_locales: LocaleCatalog,
@@ -351,13 +387,15 @@ impl PlayerRuntime {
         let presentation = PresentationState::new();
         let particles = ParticleRingBuffer::new(512, config.presentation_seed);
         let audio_planner = AudioPlanner::new(default_audio_table(), config.presentation_seed);
-        let audio_backend = BoxedAudioBackend(Box::new(NullAudioBackend::new()));
+        let audio_backend = PlayerAudioSink::Null(NullAudioBackend::new());
         let ui_screen = Some(default_hud_screen());
         let ui_locales = default_locale_catalog();
         let renderer = PlayerRenderSink::new(&config);
 
         let mut runtime = Self {
             config,
+            game_id: "crypt_roguelike".to_string(),
+            genre: GameGenre::Roguelike,
             sim,
             clock,
             input,
@@ -365,6 +403,7 @@ impl PlayerRuntime {
             particles,
             audio_planner,
             audio_backend,
+            active_music_intensity: MusicIntensity::Explore,
             meta_save,
             ui_screen,
             ui_locales,
@@ -389,11 +428,101 @@ impl PlayerRuntime {
         Ok(runtime)
     }
 
+    /// Initializes a [`PlayerRuntime`] from a pre-loaded multi-game [`LoadedGameProject`].
+    ///
+    /// Supports both top-down roguelike (`games/crypt_roguelike`) and 2D precision platformer
+    /// (`games/skybound_platformer`) projects identically.
+    pub fn from_loaded_project(
+        mut config: PlayerConfig,
+        loaded: LoadedGameProject,
+        meta_save: MetaSave,
+    ) -> Result<Self, PlayerError> {
+        if config.width == 0 || config.height == 0 {
+            return Err(PlayerError::InvalidConfig(format!(
+                "viewport dimensions must be non-zero, got {}x{}",
+                config.width, config.height
+            )));
+        }
+        if !loaded.project.levels.contains_key(&config.level_id) {
+            config.level_id = loaded.default_level_id.clone();
+        }
+
+        let sim = loaded.build_sim(&config.level_id, config.seed, 60, 8)?;
+        let last_sim_hash = sim.last_hash();
+        let clock =
+            FrameClock::new(DEFAULT_TICK_HZ).with_max_catchup_ticks(config.max_catchup_ticks);
+        let input = InputMapper::new(0, loaded.input_map.clone())
+            .with_bindings_override(meta_save.settings.bindings_override.clone());
+        let presentation = PresentationState::new();
+        let particles = ParticleRingBuffer::new(512, config.presentation_seed);
+        let audio_planner = AudioPlanner::new(loaded.audio_table, config.presentation_seed);
+        let audio_backend = PlayerAudioSink::Null(NullAudioBackend::new());
+        let ui_screen = Some(loaded.hud_screen);
+        let ui_locales = loaded.locales;
+        let renderer = PlayerRenderSink::new(&config);
+
+        let mut runtime = Self {
+            config,
+            game_id: loaded.game_id,
+            genre: loaded.genre,
+            sim,
+            clock,
+            input,
+            presentation,
+            particles,
+            audio_planner,
+            audio_backend,
+            active_music_intensity: MusicIntensity::Explore,
+            meta_save,
+            ui_screen,
+            ui_locales,
+            ui_focus: UiFocusState::new(),
+            renderer,
+            last_step_events: Vec::new(),
+            last_violations: Vec::new(),
+            last_alpha: 0.0,
+            rendered_frames: 0,
+            last_sim_hash,
+            prev_tick_draw_list: None,
+            curr_tick_draw_list: None,
+            last_input_v2: InputFrameV2::neutral(0),
+            audio_clock_ms: 0,
+        };
+
+        runtime.apply_save_settings();
+        let initial_list = runtime.build_gameplay_draw_list();
+        runtime.curr_tick_draw_list = Some(initial_list.clone());
+        runtime.prev_tick_draw_list = Some(initial_list);
+        runtime.ensure_ui_focus();
+        Ok(runtime)
+    }
+
+    /// Loads an external game project directory (e.g., `games/crypt_roguelike` or
+    /// `games/skybound_platformer`) and builds a ready-to-run [`PlayerRuntime`].
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn from_project_dir(
+        config: PlayerConfig,
+        dir: &std::path::Path,
+        meta_save: MetaSave,
+    ) -> Result<Self, PlayerError> {
+        let loaded = LoadedGameProject::from_dir(dir)?;
+        Self::from_loaded_project(config, loaded, meta_save)
+    }
+
+    /// Attaches a pure-Rust [`SoftwareMixerBackend`] enabling DSP effects, pause low-pass
+    /// muffle, 4-layer adaptive music, and stereo `f32` PCM rendering.
+    #[must_use]
+    pub fn with_software_mixer(mut self, mixer: SoftwareMixerBackend) -> Self {
+        self.audio_backend = PlayerAudioSink::Software(Box::new(mixer));
+        self.apply_save_settings();
+        self
+    }
+
     /// Replaces the active audio backend (e.g., for testing or connecting a native driver)
     /// and re-applies mixer bus gains from `MetaSave.settings`.
     #[must_use]
     pub fn with_audio_backend(mut self, backend: Box<dyn AudioBackend>) -> Self {
-        self.audio_backend = BoxedAudioBackend(backend);
+        self.audio_backend = PlayerAudioSink::Custom(backend);
         self.apply_save_settings();
         self
     }
@@ -506,6 +635,85 @@ impl PlayerRuntime {
     #[must_use]
     pub const fn audio_planner(&self) -> &AudioPlanner {
         &self.audio_planner
+    }
+
+    /// Returns the active project `game_id`.
+    #[must_use]
+    pub fn game_id(&self) -> &str {
+        &self.game_id
+    }
+
+    /// Returns the active project gameplay genre.
+    #[must_use]
+    pub const fn genre(&self) -> GameGenre {
+        self.genre
+    }
+
+    /// Returns a read-only reference to the underlying ECS [`aetheria_ecs::World`].
+    #[must_use]
+    pub fn sim_world(&self) -> &aetheria_ecs::World {
+        self.sim.world()
+    }
+
+    /// Returns simulation events emitted during the most recent fixed tick.
+    #[must_use]
+    pub fn last_step_events(&self) -> &[SimEvent] {
+        &self.last_step_events
+    }
+
+    /// Returns a shared reference to the attached [`SoftwareMixerBackend`], if any.
+    #[must_use]
+    pub fn mixer(&self) -> Option<&SoftwareMixerBackend> {
+        match &self.audio_backend {
+            PlayerAudioSink::Software(mixer) => Some(mixer),
+            _ => None,
+        }
+    }
+
+    /// Returns a mutable reference to the attached [`SoftwareMixerBackend`], if any.
+    pub fn mixer_mut(&mut self) -> Option<&mut SoftwareMixerBackend> {
+        match &mut self.audio_backend {
+            PlayerAudioSink::Software(mixer) => Some(mixer),
+            _ => None,
+        }
+    }
+
+    /// Engages or bypasses a master low-pass audio muffle filter (no-op unless a
+    /// [`SoftwareMixerBackend`] is attached).
+    pub fn set_master_low_pass(&mut self, cutoff_hz: Option<f32>) {
+        if let PlayerAudioSink::Software(mixer) = &mut self.audio_backend {
+            mixer.set_master_low_pass(cutoff_hz);
+        }
+    }
+
+    /// Returns `true` when the attached [`SoftwareMixerBackend`] master filter is engaged.
+    #[must_use]
+    pub fn is_audio_muffled(&self) -> bool {
+        self.mixer()
+            .is_some_and(SoftwareMixerBackend::is_master_filter_enabled)
+    }
+
+    /// Routes an adaptive music intensity tier to the attached [`SoftwareMixerBackend`].
+    pub fn set_music_intensity(&mut self, intensity: MusicIntensity) {
+        self.active_music_intensity = intensity;
+        if let PlayerAudioSink::Software(mixer) = &mut self.audio_backend {
+            mixer.set_music_intensity(intensity);
+        }
+    }
+
+    /// Returns the most recently routed adaptive music intensity tier.
+    #[must_use]
+    pub const fn active_music_intensity(&self) -> MusicIntensity {
+        self.active_music_intensity
+    }
+
+    /// Renders `frames` interleaved stereo `f32` PCM frames when a [`SoftwareMixerBackend`]
+    /// is attached.
+    pub fn render_audio_frames(&mut self, frames: usize) -> Option<Vec<f32>> {
+        match &mut self.audio_backend {
+            PlayerAudioSink::Software(mixer) => Some(mixer.render_stereo(frames)),
+            _ => None,
+        }
     }
 
     /// Returns a shared reference to the presentation [`ParticleRingBuffer`].
