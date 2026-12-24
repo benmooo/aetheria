@@ -57,7 +57,7 @@ flowchart TD
 
 ## Status
 
-> **Phase:** Implementation Complete — Horizons 1 through 7 delivered (2026-12-25; legacy WebGL v0 prototype purged on 2026-12-21).
+> **Phase:** Implementation Complete — Horizons 1 through 7 + Path 1 Standalone 2D Engine delivered (2026-12-25; legacy WebGL v0 prototype purged on 2026-12-21).
 
 Delivered baseline:
 - Deterministic Rust workspace targeting native and `wasm32-unknown-unknown`, with a 10,000-tick cross-architecture determinism gate (`x86_64`, `ARM64`, `wasm32`).
@@ -65,6 +65,12 @@ Delivered baseline:
 - Tier-0 semantic perception, Tier-1 `tiny-skia` rendering, Tier-2 `wgpu` live surface & six-pass render graph with headless readback, `Normal2D` G-buffer, `aetheria-player`, `aetheria-audio`, and `aetheria-ui`.
 - Invariant monitors, reachability solvers, synthetic playtests, counterexample minimization, parameter sweeps, distributed bot-farm sharding, worktree contracts, 12-task `bench.agent` suite, and `verify.feel` telemetry.
 - Engine/game decoupling (`aetheria-gameplay`, `games/crypt_roguelike/`, `games/skybound_platformer/`), Wasmtime/WIT `aetheria:sim@0.2.0` cross-target scripting, `aetheria-net` rollback netcode with `net_fuzz`, `aetheria build` release packaging, opt-in profiling, and the TS/React Director Console.
+
+Path 1 standalone 2D engine additions (on top of H1–H7):
+- **Rendering & Motion (`aetheria-render`):** per-material WGSL effects, multi-layer parallax & camera rig (deadzone, lookahead, trauma shake, zoom), trail VFX, easing tweens, and sprite animation state machine.
+- **Live WebGPU & WebAudio (`aetheria-wasm`, `viewer/`):** live 6-pass WebGPU canvas presenter driven by WASM render-scene exports, plus WebAudio DSP and adaptive music backend.
+- **Pure-Rust Audio & Multi-Game Player (`aetheria-audio`, `aetheria-player`):** pure-Rust DSP mixer and adaptive music engine, plus multi-game `aetheria-player --project` shell.
+- **Rich UI, Level Importers & Showcases (`aetheria-ui`, `aetheria-spec`, `games/`):** nine-slice panels, flex layout, UI tweens, rich text, LDtk/Tiled JSON level importers, and showcase polish across `games/crypt_roguelike` and `games/skybound_platformer` (parallax configs, feel invariants, and upgraded HUDs).
 
 - **Documentation Hub:** [docs/README.md](docs/README.md)
 - **RFCs:**
