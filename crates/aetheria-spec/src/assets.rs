@@ -59,7 +59,44 @@ pub struct AssetEntry {
     pub bytes: u64,
 }
 
-fn is_valid_hex_color(s: &str) -> bool {
+impl AssetManifest {
+    /// Looks up an [`AssetEntry`] by its stable `id`.
+    #[must_use]
+    pub fn find_by_id(&self, id: &str) -> Option<&AssetEntry> {
+        self.asset.iter().find(|entry| entry.id == id)
+    }
+
+    /// Looks up an [`AssetEntry`] by its project-relative `path`.
+    #[must_use]
+    pub fn find_by_path(&self, path: &str) -> Option<&AssetEntry> {
+        self.asset.iter().find(|entry| entry.path == path)
+    }
+
+    /// Inserts or replaces an [`AssetEntry`] matched by `id`, then keeps entries sorted canonically.
+    pub fn upsert_entry(&mut self, entry: AssetEntry) {
+        if let Some(existing) = self.asset.iter_mut().find(|e| e.id == entry.id) {
+            *existing = entry;
+        } else {
+            self.asset.push(entry);
+        }
+        self.sort_canonical();
+    }
+
+    /// Sorts `asset` entries deterministically by `(id, path)`.
+    pub fn sort_canonical(&mut self) {
+        self.asset
+            .sort_by(|a, b| a.id.cmp(&b.id).then_with(|| a.path.cmp(&b.path)));
+    }
+
+    /// Serializes this manifest into deterministic canonical TOML (`LF` line endings, sorted entries).
+    pub fn to_canonical_toml(&self) -> Result<String, toml::ser::Error> {
+        let mut canonical = self.clone();
+        canonical.sort_canonical();
+        toml::to_string_pretty(&canonical)
+    }
+}
+
+pub(crate) fn is_valid_hex_color(s: &str) -> bool {
     let Some(hex) = s.strip_prefix('#') else {
         return false;
     };

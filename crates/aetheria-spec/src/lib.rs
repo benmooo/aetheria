@@ -8,6 +8,7 @@ pub mod autotile;
 pub mod compiler;
 pub mod diagnostic;
 pub mod guardrails;
+pub mod ingest;
 pub mod input_map;
 pub mod invariants;
 pub mod levels;
@@ -22,6 +23,8 @@ mod tests;
 mod tests_guardrails;
 #[cfg(test)]
 mod tests_h4;
+#[cfg(test)]
+mod tests_ingest;
 
 pub use assets::{
     AssetEntry, AssetManifest, PaletteDef, validate_asset_manifest, verify_asset_bytes,
@@ -42,6 +45,16 @@ pub use guardrails::{
     AutoAabb, AutoCollider, GuardrailConfig, GuardrailReport, IntPoint, Rgb8, RgbaImage,
     check_palette_coherence, decode_png_rgba, generate_auto_collider, run_content_guardrails,
 };
+pub use ingest::{
+    AudioNormMode, AudioStats, DitherMode, FrameCollider, FrameSlice, IngestConfig, IngestError,
+    IngestInputFile, IngestOutput, LabColor, NormalHeightMode, PaletteCheckStats, PaletteMode,
+    ProcessedAsset, SpriteNormalLink, TrimmedSheet, WavData, alpha_trim_and_slice,
+    check_or_quantize_palette, cie76_delta_e, cie76_delta_e_sq, decode_wav, encode_png_rgba,
+    encode_wav_pcm16, extract_frame_colliders, ingest_assets, process_wav, rgb_to_lab,
+    synthesize_normal_map,
+};
+#[cfg(not(target_arch = "wasm32"))]
+pub use ingest::{canonicalize_under_root, commit_ingest_outputs_atomic, write_file_atomic};
 pub use input_map::{
     InputActionDef, InputActionMapSpec, MAX_ACTION_BITS, SUPPORTED_INPUT_MAP_VERSION,
     parse_input_action_map, validate_input_action_map,
