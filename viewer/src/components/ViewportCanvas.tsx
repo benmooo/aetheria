@@ -5,6 +5,7 @@ import {
   type FramePresenter,
   type PresenterBackend,
   type PresenterPreference,
+  type RenderScene,
 } from '../engine/presenter';
 import { Buttons, type InputSnapshot } from '../engine/types';
 
@@ -12,6 +13,7 @@ export interface ViewportCanvasProps {
   width: number;
   height: number;
   rgba?: Uint8Array | null;
+  scene?: RenderScene | null;
   pngBase64?: string | null;
   shakeAmplitude?: number;
   inputRef?: React.MutableRefObject<InputSnapshot>;
@@ -25,6 +27,7 @@ export function ViewportCanvas({
   width,
   height,
   rgba,
+  scene,
   pngBase64,
   shakeAmplitude = 0,
   inputRef,
@@ -36,9 +39,11 @@ export function ViewportCanvas({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const presenterRef = useRef<FramePresenter | null>(null);
   const latestRgbaRef = useRef<Uint8Array | null>(rgba ?? null);
+  const latestSceneRef = useRef<RenderScene | null>(scene ?? null);
   const [activeBackend, setActiveBackend] = useState<PresenterBackend>('cpu');
 
   latestRgbaRef.current = rgba ?? null;
+  latestSceneRef.current = scene ?? null;
 
   // Recreate the live GPU/CPU presenter whenever the canvas element remounts
   // (keyed on `presenterPreference` so HTMLCanvasElement never mixes WebGPU/WebGL2/2D contexts).
@@ -60,9 +65,12 @@ export function ViewportCanvas({
       setActiveBackend(result.backend);
       onBackendChange?.(result.backend, result.badge);
 
-      const pending = latestRgbaRef.current;
-      if (pending && pending.byteLength === width * height * 4) {
-        result.presenter.presentRgba(pending, width, height);
+      const pendingScene = latestSceneRef.current;
+      const pendingRgba = latestRgbaRef.current;
+      if (pendingScene && result.presenter.presentScene) {
+        result.presenter.presentScene(pendingScene);
+      } else if (pendingRgba && pendingRgba.byteLength === width * height * 4) {
+        result.presenter.presentRgba(pendingRgba, width, height);
       }
     });
 
@@ -74,9 +82,15 @@ export function ViewportCanvas({
   }, [presenterPreference, pngBase64, width, height, onBackendChange]);
 
   useEffect(() => {
-    if (pngBase64 || !rgba || rgba.byteLength !== width * height * 4) return;
-    presenterRef.current?.presentRgba(rgba, width, height);
-  }, [rgba, width, height, pngBase64]);
+    if (pngBase64) return;
+    const presenter = presenterRef.current;
+    if (!presenter) return;
+    if (scene && presenter.presentScene) {
+      presenter.presentScene(scene);
+    } else if (rgba && rgba.byteLength === width * height * 4) {
+      presenter.presentRgba(rgba, width, height);
+    }
+  }, [scene, rgba, width, height, pngBase64]);
 
   const handleMouseMove = (e: React.MouseEvent<HTMLElement>) => {
     if (!inputRef) return;

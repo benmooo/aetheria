@@ -14,7 +14,11 @@ import {
   type SweepReport,
   type WorktreeAuditReport,
 } from './engine/daemonClient';
-import { type PresenterBackend, type PresenterPreference } from './engine/presenter';
+import {
+  type PresenterBackend,
+  type PresenterPreference,
+  type RenderScene,
+} from './engine/presenter';
 import { SaveStore } from './engine/saveStore';
 import {
   Buttons,
@@ -83,6 +87,7 @@ export function App() {
   const [checkpoints, setCheckpoints] = useState<number[]>([]);
   const [violations, setViolations] = useState<ViolationRecord[]>([]);
   const [rgba, setRgba] = useState<Uint8Array | null>(null);
+  const [renderScene, setRenderScene] = useState<RenderScene | null>(null);
   const [pngBase64, setPngBase64] = useState<string | null>(null);
   const [shakeAmp, setShakeAmp] = useState(0);
   const [digest, setDigest] = useState<SemanticDigest | null>(null);
@@ -207,6 +212,7 @@ export function App() {
         const h = handleRef.current;
         if (!h) return;
         setRgba(client.renderRgba(h, RENDER_W, RENDER_H, mask));
+        setRenderScene(client.exportRenderScene(h, RENDER_W, RENDER_H, mask));
         setDigest(client.getDigest(h, 600));
       }
     },
@@ -236,6 +242,7 @@ export function App() {
           const frame = await daemonRef.current.frame(loaded.world_id, RENDER_W, RENDER_H, layerMask);
           setPngBase64(frame.png_base64 ?? null);
           setRgba(null);
+          setRenderScene(null);
           const dig = await daemonRef.current.digest(loaded.world_id, 600);
           setDigest(dig.digest);
           setKnobs([]);
@@ -308,6 +315,7 @@ export function App() {
           setViolations(initial.violations ?? []);
           setKnobs(client.getKnobs(h));
           setRgba(client.renderRgba(h, RENDER_W, RENDER_H, layerMask));
+          setRenderScene(client.exportRenderScene(h, RENDER_W, RENDER_H, layerMask));
           setPngBase64(null);
           setDigest(client.getDigest(h, 600));
         }
@@ -426,6 +434,7 @@ export function App() {
         setViolations((prev) => [...prev, ...res.violations]);
       }
       setRgba(client.renderRgba(h, RENDER_W, RENDER_H, layerMask));
+      setRenderScene(client.exportRenderScene(h, RENDER_W, RENDER_H, layerMask));
       if (ticks > 1 || res.tick % 6 === 0) {
         setDigest(client.getDigest(h, 600));
       }
@@ -502,6 +511,9 @@ export function App() {
             setTick(rew.tick);
             setStateHash(rew.hash);
             setRgba(wasmRef.current.renderRgba(handleRef.current, RENDER_W, RENDER_H, layerMask));
+            setRenderScene(
+              wasmRef.current.exportRenderScene(handleRef.current, RENDER_W, RENDER_H, layerMask),
+            );
             setDigest(wasmRef.current.getDigest(handleRef.current, 600));
           }
         }
@@ -711,6 +723,7 @@ export function App() {
                 width={RENDER_W}
                 height={RENDER_H}
                 rgba={rgba}
+                scene={mode === 'wasm' ? renderScene : null}
                 pngBase64={pngBase64}
                 shakeAmplitude={shakeAmp}
                 inputRef={inputRef}

@@ -1394,6 +1394,53 @@ fn horizon6_and_horizon7_protocol_commands_round_trip() {
     let _ = std::fs::remove_dir_all(&tmp_base);
 }
 
+#[test]
+fn spec_validate_loads_disk_project_directories_and_rejects_traversal() {
+    let mut mgr = SessionManager::new();
+    let caps = CapabilitySet::read_only();
+    let manifest_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let repo_root = manifest_dir
+        .parent()
+        .and_then(|p| p.parent())
+        .expect("workspace root");
+
+    for rel in ["games/crypt_roguelike", "games/skybound_platformer"] {
+        let proj = repo_root.join(rel);
+        let resp = mgr.dispatch(
+            &JsonRpcRequest::new(
+                json!(101),
+                "spec.validate",
+                json!({ "project_path": proj.to_str().unwrap() }),
+            ),
+            &caps,
+        );
+        assert!(
+            resp.error.is_none(),
+            "spec.validate failed for {rel}: {:?}",
+            resp.error
+        );
+        let result = resp.result.unwrap();
+        assert_eq!(result["ok"], true, "diagnostics for {rel}: {result}");
+        assert!(
+            result["spec_hash"]
+                .as_str()
+                .is_some_and(|h| h.len() == 64)
+        );
+    }
+
+    let trav = mgr.dispatch(
+        &JsonRpcRequest::new(
+            json!(102),
+            "spec.validate",
+            json!({ "project_path": "../games/crypt_roguelike" }),
+        ),
+        &caps,
+    );
+    let err = trav.error.expect("parent traversal must be rejected");
+    assert_eq!(err.data.code, ErrorCode::ErrPathEscape);
+    assert_eq!(err.data.cli_exit_code, 5);
+}
+
 fn encode_base64_test(input: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(input.len().div_ceil(3) * 4);

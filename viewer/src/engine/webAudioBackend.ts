@@ -884,6 +884,25 @@ export class WebAudioBackend {
     this.currentBgmTrack = null;
   }
 
+  /** Disconnects reverb/DSP nodes and clears active voices for teardown. */
+  dispose(): void {
+    this.stopAll();
+    try {
+      this.reverbConvolver?.disconnect();
+    } catch {
+      // Ignore already-disconnected nodes.
+    }
+    try {
+      this.reverbReturnNode?.disconnect();
+    } catch {
+      // Ignore already-disconnected nodes.
+    }
+    this.reverbConvolver = null;
+    this.reverbReturnNode = null;
+    this.reverbSendSfxNode = null;
+    this.reverbSendBgmNode = null;
+  }
+
   private ensureContext(allowWhenMuted: boolean): AudioContext | null {
     if ((!allowWhenMuted && this.muted) || typeof window === 'undefined') {
       return this.ctx;

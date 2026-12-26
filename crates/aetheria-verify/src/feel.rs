@@ -1053,11 +1053,20 @@ pub fn evaluate_roguelike_project_feel(
         let mut enemy_first_dmg: BTreeMap<u32, u64> = BTreeMap::new();
         let mut prev_pos: Option<(f32, f32)> = None;
         let mut prev_vel: Option<(f32, f32)> = None;
+        let mut stuck_streak: u32 = 0;
+        let mut evade_ticks: u32 = 0;
+        let mut evade_dir: (i8, i8) = (0, 0);
+        let mut evade_count: u32 = 0;
 
         for _ in 0..config.max_ticks {
             let tick = sim.tick();
             let mut rng = RngStream::new(seed, RngSubsystem::Ai, tick);
-            let frame = choose_feel_roguelike_input(&sim, tick.as_u64(), &mut rng);
+            let mut frame = choose_feel_roguelike_input(&sim, tick.as_u64(), &mut rng);
+            if evade_ticks > 0 {
+                frame.move_x = evade_dir.0;
+                frame.move_y = evade_dir.1;
+                evade_ticks -= 1;
+            }
 
             let (p_before, v_before) = find_player_kinematics(&sim);
             if prev_pos.is_none() {
@@ -1082,6 +1091,36 @@ pub fn evaluate_roguelike_project_feel(
             };
             prev_pos = p_after;
             prev_vel = v_after;
+
+            let movement_held = frame.move_x != 0 || frame.move_y != 0;
+            if movement_held && displacement < bands.stuck_displacement_epsilon {
+                stuck_streak = stuck_streak.saturating_add(1);
+                if stuck_streak >= 4 {
+                    const ESCAPE_DIRS: [(i8, i8); 8] = [
+                        (0, 1),
+                        (-1, 1),
+                        (-1, 0),
+                        (-1, -1),
+                        (0, -1),
+                        (1, -1),
+                        (1, 0),
+                        (1, 1),
+                    ];
+                    let base_idx =
+                        (worker_idx as usize + evade_count as usize + (tick.as_u64() as usize / 16))
+                            % ESCAPE_DIRS.len();
+                    let mut chosen = ESCAPE_DIRS[base_idx];
+                    if chosen == (frame.move_x, frame.move_y) {
+                        chosen = ESCAPE_DIRS[(base_idx + 2) % ESCAPE_DIRS.len()];
+                    }
+                    evade_dir = chosen;
+                    evade_ticks = 18;
+                    evade_count = evade_count.saturating_add(1);
+                    stuck_streak = 0;
+                }
+            } else {
+                stuck_streak = 0;
+            }
 
             let visited_tile = p_after.map(|(px, py)| {
                 (

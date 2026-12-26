@@ -603,9 +603,28 @@ impl SessionManager {
             Some(f) => f,
             None if p.project_path == EMBEDDED_BLUEPRINT_URI => default_project_files(),
             None => {
-                return Err(ProtocolError::invalid_params(
-                    "Pass `files` map or project_path = \"embedded://blueprint\"",
-                ));
+                if Path::new(&p.project_path)
+                    .components()
+                    .any(|c| matches!(c, std::path::Component::ParentDir))
+                {
+                    return Err(ProtocolError::path_escape(format!(
+                        "Path traversal (`..`) rejected in project_path: `{}`",
+                        p.project_path
+                    )));
+                }
+                let root = resolve_optional_project_root(Some(&p.project_path))?.ok_or_else(
+                    || {
+                        ProtocolError::invalid_params(
+                            "Pass `files` map, a disk project directory, or project_path = \"embedded://blueprint\"",
+                        )
+                    },
+                )?;
+                aetheria_verify::feel::load_project_toml_files(&root).map_err(|err| {
+                    ProtocolError::new(
+                        ErrorCode::ErrInvalidParams,
+                        format!("failed to load project files from `{}`: {err}", root.display()),
+                    )
+                })?
             }
         };
         let reg = blueprint_schema_registry();

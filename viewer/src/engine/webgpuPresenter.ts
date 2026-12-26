@@ -278,14 +278,14 @@ function writeInstance(
 }
 
 export interface PackedSceneBuffers {
-  alphaInstances: Float32Array;
+  alphaInstances: Float32Array<ArrayBuffer>;
   alphaCount: number;
-  additiveInstances: Float32Array;
+  additiveInstances: Float32Array<ArrayBuffer>;
   additiveCount: number;
-  lightUniforms: Float32Array;
+  lightUniforms: Float32Array<ArrayBuffer>;
   lightCount: number;
-  cameraUniforms: Float32Array;
-  postFxUniforms: Float32Array;
+  cameraUniforms: Float32Array<ArrayBuffer>;
+  postFxUniforms: Float32Array<ArrayBuffer>;
 }
 
 /**
