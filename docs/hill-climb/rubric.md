@@ -37,9 +37,9 @@ Sub-scores:
 
 ---
 
-## Rubric v2 (100 Points — Active Engine Craft & AI-Native Superpowers)
+## Rubric v2 (100 Points — Completed at 100.00 / 100.00 in Spin 7)
 
-Promoted once Rubric v1 reached `100.00 / 100.00` via `node scripts/hill_climb_audit.mjs --promote-v2`. Evaluates strict `<= 600` LOC modularity, modern 2D engine primitives, presentation/audio parity, AI-native observability and batching, WIT query/event parity, and deterministic WASM budget gates.
+Promoted once Rubric v1 reached `100.00 / 100.00` via `node scripts/hill_climb_audit.mjs --promote-v2`. Evaluates strict `<= 600` LOC modularity, modern 2D engine primitives, presentation/audio parity, AI-native observability and batching, WIT query/event parity, and deterministic WASM budget gates. Completed at **`100.00 / 100.00`** in **Spin 7** (`2026-12-26T16:29:50.939Z`) and remains runnable via `node scripts/hill_climb_audit.mjs --rubric 2`.
 
 | Pillar | Weight | Checks & Automated Evidence Targets |
 | :--- | ---: | :--- |
@@ -49,6 +49,21 @@ Promoted once Rubric v1 reached `100.00 / 100.00` via `node scripts/hill_climb_a
 | **P4. AI-Native Superpowers & Agent Ergonomics** | **25 pts** | `ai2.causal_tick_trace` (`7.0` pts: `CausalTrace` + `TickTraceReport` in `aetheria-sim` + `world.trace` in `aetheria-protocol`), `ai2.spatial_nav_perception` (`6.0` pts: `SpatialNavHint` + `compute_spatial_nav_hints` in `aetheria-perception`), `ai2.invariant_bisector` (`6.0` pts: `bisect_first_violation` + `BisectReport` in `aetheria-verify`), `ai2.mcp_batch_atomic` (`6.0` pts: `world.batch` + `BatchCommandResult` atomic multi-command transaction/dry-run in `aetheria-protocol`) |
 | **P5. Cross-Target Determinism & Netcode** | **10 pts** | `xtarget2.wit_queries_events` (`5.0` pts: `query_raycast`, `query_shapecast`, and `read_bus_events` across `aetheria-script` and `viewer`), `xtarget2.net_telemetry` (`5.0` pts: `NetTelemetry` + `frame_checksum_delta` in `aetheria-net`) |
 | **P6. Continuous Verification & Docs Sync** | **10 pts** | `ci2.wasm_budget_gate` (`5.0` pts: `MAX_WASM_GZIP_BYTES` deterministic WASM gzip size gate in `scripts/verify_wasm_determinism.mjs` + `wasm-budget` recipe in `justfile`), `ci2.rubric_v2_docs` (`5.0` pts: `docs/hill-climb/rubric.md` documents `Rubric v2` and `docs/specs/protocol-and-cli.md` documents `world.trace` and `world.batch`) |
+
+---
+
+## Rubric v3 (100 Points — Active Deeper Engine Craft, Autonomous Debugging & Release Hygiene)
+
+Promoted once Rubric v1 and Rubric v2 both reached `100.00 / 100.00` via `node scripts/hill_climb_audit.mjs --promote-v3`. Extends strict `<= 600` LOC discipline to `scripts/**/*.mjs`, adds native `qa.audit`, deepens core 2D engine systems (Query3/Schedule, prefab inheritance, sensor volumes/layer matrices, timers/HSM), presentation/animation/audio craft (Z/Y-sort batcher, color grading/transitions, animation tracks, mixer snapshots), AI-native debugging (`spec.diff`, `world.query_filtered`, annotated visual diffs, counterfactual replay branch compare), cross-target script KV store, spectator catch-up netcode, and perf/snapshot budget CI gates.
+
+| Pillar | Weight | Checks & Automated Evidence Targets |
+| :--- | ---: | :--- |
+| **P1. Strict Craft Across Rust, TS & Scripts** | **15 pts** | `qa3.scripts_modular` (`5.0` pts: all Rust prod, TS prod & `scripts/**/*.mjs` `<= 600` LOC), `qa3.v2_clean` (`5.0` pts: 0 boundary violations, 0 unused ws deps, crate `//!` docs on all 18 crates, 0 prod `> 600` LOC), `qa3.protocol_qa_audit` (`5.0` pts: `qa.audit` exposed across `aetheria-protocol` & `aetheria-cli`) |
+| **P2. Modern 2D Engine Core Systems** | **20 pts** | `core3.ecs_query3_and_schedule` (`5.0` pts: `World::query3`/`Query3` + deterministic `SystemSchedule`/`SystemStage` DAG), `core3.prefab_inheritance` (`5.0` pts: `extends` + `resolve_prefab_inheritance` with cycle detection), `core3.trigger_volumes_and_layers` (`5.0` pts: `CollisionLayerMatrix` + `SensorZone` enter/stay/exit tracker), `core3.fixed_timer_and_hsm` (`5.0` pts: `SimTimer`/`CooldownBank` + `Hsm`/`HsmState`) |
+| **P3. Modern 2D Presentation, Animation & Audio Craft** | **20 pts** | `pres3.sprite_batch_sort` (`5.0` pts: `RenderSortKey` + `sort_and_batch_draws`), `pres3.postfx_pipeline_parity` (`5.0` pts: `ColorGradingConfig` + `ScreenTransition` parity across Rust & `viewer`), `pres3.animation_tracks` (`5.0` pts: `AnimationTrack` + `Keyframe` + `TimelinePlayer`), `pres3.audio_snapshots` (`5.0` pts: `MixerSnapshot` + `AudioBusSnapshotBlend`) |
+| **P4. AI-Native Superpowers & Autonomous Debugging** | **25 pts** | `ai3.hot_reload_diff` (`7.0` pts: `SpecHotReloader`/`SpecDiffReport` + `spec.diff`), `ai3.state_query_dsl` (`6.0` pts: `WorldQueryFilter` + `world.query_filtered`), `ai3.visual_diff_annotated` (`6.0` pts: `VisualDiffReport` + `diff_frames_with_regions`), `ai3.replay_branch_compare` (`6.0` pts: `ReplayBranchReport` + `compare_replay_branches`) |
+| **P5. Cross-Target Scripting & Rollback Robustness** | **10 pts** | `xtarget3.script_kv_store` (`5.0` pts: bounded `ScriptKvStore` `script_kv_get`/`script_kv_set` across Rust & JS bridge), `xtarget3.net_spectator_catchup` (`5.0` pts: `SpectatorSession` + `SnapshotCatchupFrame` in `aetheria-net`) |
+| **P6. Release Hygiene, Perf Budgets & CI Gates** | **10 pts** | `ci3.rubric_v3_docs_and_ci` (`5.0` pts: `rubric.md` v3, `protocol-and-cli.md` docs for `qa.audit`/`spec.diff`/`world.query_filtered`, CI runs `--rubric 3 --strict-boundaries`), `ci3.perf_budget_gate` (`5.0` pts: `SNAPSHOT_MAX_BYTES` perf_budget test in `aetheria-blueprint` + `perf-budget` recipe in `justfile`) |
 
 ---
 

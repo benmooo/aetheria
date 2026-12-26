@@ -1,5 +1,5 @@
 {
-  "rubric_version": 2,
+  "rubric_version": 3,
   "max_score": 100,
   "spins": [
     {
@@ -474,6 +474,68 @@
           "id": 6,
           "name": "Continuous Verification & Docs Sync",
           "earned": 10,
+          "max": 10
+        }
+      ],
+      "qa": {
+        "totalProdFiles": 357,
+        "overTargetCount": 0,
+        "severeCount": 0,
+        "overWarnCount": 0,
+        "excessLoc": 0,
+        "singleFileMonolithCount": 0,
+        "boundaryViolationCount": 0,
+        "unusedWsDepCount": 0,
+        "worstFile": {
+          "path": "crates/aetheria-audio/src/mixer/mixer_impl.rs",
+          "crate": "aetheria-audio",
+          "loc": 599
+        }
+      }
+    },
+    {
+      "spin": 8,
+      "rubricVersion": 3,
+      "timestamp": "2026-12-26T17:05:08.512Z",
+      "summary": "Spin 8: promote Rubric v3 and modularize hill_climb_audit scripts into <=356 LOC modules",
+      "score": 10,
+      "maxScore": 100,
+      "delta": 0,
+      "pillars": [
+        {
+          "id": 1,
+          "name": "Strict Craft Across Rust, TS & Scripts",
+          "earned": 10,
+          "max": 15
+        },
+        {
+          "id": 2,
+          "name": "Modern 2D Engine Core Systems",
+          "earned": 0,
+          "max": 20
+        },
+        {
+          "id": 3,
+          "name": "Modern 2D Presentation, Animation & Audio Craft",
+          "earned": 0,
+          "max": 20
+        },
+        {
+          "id": 4,
+          "name": "AI-Native Superpowers & Autonomous Debugging",
+          "earned": 0,
+          "max": 25
+        },
+        {
+          "id": 5,
+          "name": "Cross-Target Scripting & Rollback Robustness",
+          "earned": 0,
+          "max": 10
+        },
+        {
+          "id": 6,
+          "name": "Release Hygiene, Perf Budgets & CI Gates",
+          "earned": 0,
           "max": 10
         }
       ],
