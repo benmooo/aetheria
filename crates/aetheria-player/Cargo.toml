@@ -7,7 +7,11 @@ license.workspace = true
 
 [features]
 default = []
-wgpu-backend = ["aetheria-render/wgpu-backend"]
+wgpu-backend = ["aetheria-render/wgpu-backend", "dep:wgpu"]
+native-audio = ["dep:cpal", "aetheria-audio/audio-codecs"]
+native-window = ["wgpu-backend", "dep:winit"]
+gamepad = ["dep:gilrs"]
+native-desktop = ["native-window", "native-audio", "gamepad"]
 
 [lib]
 name = "aetheria_player"
@@ -33,9 +37,14 @@ schemars = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+toml = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 clap = { workspace = true }
+cpal = { workspace = true, optional = true }
+gilrs = { workspace = true, optional = true }
+wgpu = { workspace = true, optional = true }
+winit = { workspace = true, optional = true }
 
 [lints]
 workspace = true

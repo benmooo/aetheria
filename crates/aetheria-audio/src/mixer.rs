@@ -274,6 +274,21 @@ impl SoftwareMixerBackend {
         );
     }
 
+    /// Decodes an OGG/Vorbis, MP3, FLAC, or WAV payload via `symphonia` (`audio-codecs`) and
+    /// registers the normalized interleaved stereo `f32` PCM buffer under `asset_id`.
+    #[cfg(feature = "audio-codecs")]
+    pub fn register_audio_bytes(
+        &mut self,
+        asset_id: impl Into<String>,
+        bytes: &[u8],
+        hint_ext: Option<&str>,
+    ) -> Result<(), AudioError> {
+        let decoded = crate::codecs::decode_audio_bytes(bytes, hint_ext)?;
+        let id = asset_id.into();
+        self.register_stereo_pcm(&id, decoded.sample_rate, decoded.stereo_f32);
+        Ok(())
+    }
+
     /// Returns `true` if `id` is loaded in this mixer.
     #[must_use]
     pub fn has_asset(&self, id: &str) -> bool {

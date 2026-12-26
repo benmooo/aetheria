@@ -71,6 +71,18 @@ Path 1 standalone 2D engine additions (on top of H1–H7):
 - **Live WebGPU & WebAudio (`aetheria-wasm`, `viewer/`):** live 6-pass WebGPU canvas presenter driven by WASM render-scene exports, plus WebAudio DSP and adaptive music backend.
 - **Pure-Rust Audio & Multi-Game Player (`aetheria-audio`, `aetheria-player`):** pure-Rust DSP mixer and adaptive music engine, plus multi-game `aetheria-player --project` shell.
 - **Rich UI, Level Importers & Showcases (`aetheria-ui`, `aetheria-spec`, `games/`):** nine-slice panels, flex layout, UI tweens, rich text, LDtk/Tiled JSON level importers, and showcase polish across `games/crypt_roguelike` and `games/skybound_platformer` (parallax configs, feel invariants, and upgraded HUDs).
+- **Native Desktop Player & Real Audio (`aetheria-player`, `aetheria-audio`):** cross-platform windowed `winit` + `wgpu::Surface` player (`--features native-desktop`), `cpal` stereo output sink, `symphonia` OGG/Vorbis/MP3/FLAC/WAV codec decoding (`--features audio-codecs`), and `gilrs` gamepad polling.
+
+## Quickstart
+
+```bash
+# Browser Director Console (Live WebGPU 6-pass canvas + WebAudio DSP)
+cd viewer && bun install && bun run sync-wasm && bun run dev
+
+# Native Windowed Desktop Player (macOS / Windows / Linux, live wgpu + cpal + gilrs)
+cargo run -p aetheria-player --features native-desktop -- --project games/skybound_platformer --windowed
+cargo run -p aetheria-player --features native-desktop -- --project games/crypt_roguelike --windowed
+```
 
 - **Documentation Hub:** [docs/README.md](docs/README.md)
 - **RFCs:**

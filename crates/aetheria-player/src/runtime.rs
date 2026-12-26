@@ -555,6 +555,24 @@ impl PlayerRuntime {
         self.renderer.set_postfx(postfx);
     }
 
+    /// Returns the active [`PostFxConfig`].
+    #[must_use]
+    pub const fn postfx(&self) -> PostFxConfig {
+        self.config.postfx
+    }
+
+    /// Returns the active viewport size `(width_px, height_px)`.
+    #[must_use]
+    pub const fn viewport_size(&self) -> (u32, u32) {
+        (self.config.width, self.config.height)
+    }
+
+    /// Updates the logical/physical viewport size used for UI composition and camera framing.
+    pub fn set_viewport_size(&mut self, width: u32, height: u32) {
+        self.config.width = width.max(1);
+        self.config.height = height.max(1);
+    }
+
     /// Synchronizes non-authoritative preferences from [`MetaSave::settings`] to audio,
     /// input bindings, and UI locale without mutating simulation state.
     pub fn apply_save_settings(&mut self) {
@@ -785,10 +803,10 @@ impl PlayerRuntime {
         Ok(report)
     }
 
-    /// Advances the decoupled [`FrameClock`] by `frame_dt_ns`, executes `0..=max_catchup_ticks`
-    /// fixed ticks, updates downstream presentation/particles, composites the active UI overlay,
-    /// and renders one player frame.
-    pub fn advance_frame(&mut self, frame_dt_ns: u64) -> Result<RenderedPlayerFrame, PlayerError> {
+    /// Advances the decoupled [`FrameClock`], fixed 60 Hz simulation ticks, presentation state,
+    /// and particles WITHOUT running software RGBA/PNG rasterization (ideal for live GPU
+    /// `WgpuSurfacePresenter` loops).
+    pub fn step_simulation_frame(&mut self, frame_dt_ns: u64) -> Result<(u32, f32), PlayerError> {
         let (ticks_to_step, alpha) = self.clock.advance(frame_dt_ns);
         self.last_alpha = alpha;
 
@@ -801,6 +819,77 @@ impl PlayerRuntime {
         self.presentation.advance_frame(target_x, target_y);
         self.particles.advance(dt_secs);
 
+        Ok((ticks_to_step, alpha))
+    }
+
+    /// Builds an immutable [`RenderScene`] combining the interpolated gameplay `DrawList`,
+    /// composited declarative UI overlay, dynamic lights, and cosmetic particles for direct
+    /// swapchain presentation via [`aetheria_render::WgpuSurfacePresenter`].
+    #[cfg(feature = "wgpu-backend")]
+    #[must_use]
+    pub fn build_live_render_scene(&self, interpolation_alpha: f32) -> RenderScene {
+        let alpha = if interpolation_alpha.is_finite() {
+            interpolation_alpha.clamp(0.0, 1.0)
+        } else {
+            self.last_alpha
+        };
+        let mut frame_list = match (&self.prev_tick_draw_list, &self.curr_tick_draw_list) {
+            (Some(prev), Some(curr)) => interpolate_draw_lists(prev, curr, alpha),
+            (None, Some(curr)) => curr.clone(),
+            _ => self.build_gameplay_draw_list(),
+        };
+
+        if let Some(screen) = &self.ui_screen {
+            let data = self.build_ui_data_context();
+            let layout = solve_layout(
+                screen,
+                self.config.width,
+                self.config.height,
+                LayoutOptions {
+                    locale: self.ui_locales.primary(),
+                    fallback_locale: self.ui_locales.fallback(),
+                    data: Some(&data),
+                    focused_widget: self.ui_focus.focused_id.as_deref(),
+                    focused_slot: self.ui_focus.focused_slot,
+                },
+            );
+            let start_seq = frame_list
+                .commands
+                .last()
+                .map_or(0, |cmd| cmd.seq.saturating_add(1));
+            let ui_cmds = layout.to_perception_draw_cmds(start_seq);
+            let sx = if self.config.width > 0 {
+                frame_list.viewport.w / (self.config.width as f32)
+            } else {
+                1.0
+            };
+            let sy = if self.config.height > 0 {
+                frame_list.viewport.h / (self.config.height as f32)
+            } else {
+                1.0
+            };
+            for mut cmd in ui_cmds {
+                scale_ui_cmd_to_world(&mut cmd, &frame_list.viewport, sx, sy);
+                frame_list.commands.push(cmd);
+            }
+        }
+
+        let mut scene = RenderScene::from_draw_list(
+            &frame_list,
+            Some(&self.presentation),
+            self.config.postfx.enable_lighting,
+        );
+        if self.config.postfx.enable_particles {
+            scene.particle_instances = self.particles.to_instances(DrawLayer::Sprites as u32);
+        }
+        scene
+    }
+
+    /// Advances the decoupled [`FrameClock`] by `frame_dt_ns`, executes `0..=max_catchup_ticks`
+    /// fixed ticks, updates downstream presentation/particles, composites the active UI overlay,
+    /// and renders one player frame.
+    pub fn advance_frame(&mut self, frame_dt_ns: u64) -> Result<RenderedPlayerFrame, PlayerError> {
+        let _ = self.step_simulation_frame(frame_dt_ns)?;
         self.render_current_frame()
     }
 

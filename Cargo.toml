@@ -72,6 +72,11 @@ wat = "1"
 wgpu = "31"
 bytemuck = { version = "1", features = ["derive"] }
 pollster = "0.4"
+# Optional native desktop window, audio device, codec, and gamepad dependencies (feature-gated).
+cpal = "0.18"
+symphonia = { version = "0.5", default-features = false, features = ["ogg", "vorbis", "mp3", "flac", "pcm", "wav"] }
+winit = "0.30"
+gilrs = "0.11"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

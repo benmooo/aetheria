@@ -339,3 +339,48 @@ fn software_mixer_decodes_wav_pans_ducks_muffles_and_renders_deterministically()
     let mut boxed: Box<dyn AudioBackend> = Box::new(m_a);
     boxed.stop_all();
 }
+
+#[cfg(feature = "audio-codecs")]
+#[test]
+fn symphonia_audio_codecs_decode_wav_and_reject_corrupt_bytes() {
+    use aetheria_audio::decode_audio_bytes;
+
+    let sr = 44_100u32;
+    let tone = sine_mono(sr as f32, 440.0, 2_048, 0.5);
+    let wav = build_pcm16_wav(1, sr, &tone);
+
+    let decoded = decode_audio_bytes(&wav, Some("wav")).expect("symphonia should decode WAV");
+    assert_eq!(decoded.sample_rate, sr);
+    assert_eq!(decoded.source_channels, 1);
+    assert_eq!(decoded.frame_count(), 2_048);
+    assert_eq!(decoded.stereo_f32.len(), 4_096);
+    for pair in decoded.stereo_f32.as_chunks::<2>().0 {
+        assert!((pair[0] - pair[1]).abs() < 1e-6);
+        assert!(pair[0].is_finite() && pair[0].abs() <= 1.0);
+    }
+
+    let mut mixer = SoftwareMixerBackend::new(sr);
+    mixer
+        .register_audio_bytes("tone_symph", &wav, Some("wav"))
+        .expect("mixer registers decoded symphonia bytes");
+    assert!(mixer.has_asset("tone_symph"));
+    mixer
+        .play_sfx(&AudioPlayRequest {
+            cue_id: "symph_cue".to_string(),
+            asset_id: "tone_symph".to_string(),
+            bus: AudioBus::Sfx,
+            gain: 0.9,
+            pitch: 1.0,
+            pan: 0.0,
+            looping: false,
+            now_ms: 0,
+            tick: None,
+            world_pos: None,
+        })
+        .expect("play symphonia-loaded asset");
+    let pcm = mixer.render_stereo(1_024);
+    assert!(rms(&pcm) > 0.05, "expected audible energy from symphonia asset");
+
+    assert!(decode_audio_bytes(b"", Some("wav")).is_err());
+    assert!(decode_audio_bytes(b"not valid audio data at all", Some("ogg")).is_err());
+}

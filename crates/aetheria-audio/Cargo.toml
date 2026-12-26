@@ -7,6 +7,7 @@ license.workspace = true
 
 [features]
 default = []
+audio-codecs = ["dep:symphonia"]
 
 [dependencies]
 aetheria-math.workspace = true
@@ -14,6 +15,7 @@ aetheria-sim.workspace = true
 aetheria-spec.workspace = true
 schemars.workspace = true
 serde.workspace = true
+symphonia = { workspace = true, optional = true }
 thiserror.workspace = true
 toml.workspace = true
 

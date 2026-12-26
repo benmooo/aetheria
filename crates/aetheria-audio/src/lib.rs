@@ -8,6 +8,8 @@
 
 pub mod adaptive;
 pub mod backend;
+#[cfg(feature = "audio-codecs")]
+pub mod codecs;
 pub mod dsp;
 pub mod mixer;
 pub mod planner;
@@ -22,6 +24,8 @@ pub use backend::{
     AudioBackend, AudioBus, AudioError, AudioPlayRequest, NullAudioBackend, RecordedAudioEvent,
     VoiceHandle,
 };
+#[cfg(feature = "audio-codecs")]
+pub use codecs::{DecodedAudioPcm, decode_audio_bytes};
 pub use dsp::{BiquadFilter, BiquadFilterKind, SchroederReverb, SidechainDucker, StereoBiquadFilter, soft_limit};
 pub use mixer::{DEFAULT_MIXER_MAX_VOICES, DEFAULT_SAMPLE_RATE, SoftwareMixerBackend};
 pub use planner::{
