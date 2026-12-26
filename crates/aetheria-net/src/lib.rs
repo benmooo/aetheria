@@ -8,6 +8,7 @@ mod error;
 mod protocol;
 mod repro;
 mod session;
+mod spectator;
 mod telemetry;
 mod transport;
 
@@ -23,6 +24,10 @@ pub use protocol::{
 };
 pub use repro::{NETREPRO_FORMAT_VERSION, NetReproBundle, NetReproVerifyReport, verify_net_repro};
 pub use session::{RollbackEvent, RollbackSession, RollbackStats};
+pub use spectator::{
+    CATCHUP_FRAME_MAGIC, CATCHUP_FRAME_VERSION, ConfirmedTickInputs, MAX_SNAPSHOT_BYTES,
+    MAX_SPECTATOR_BUFFERED_TICKS, SnapshotCatchupFrame, SpectatorSession, SpectatorStatus,
+};
 pub use telemetry::{
     ChecksumDeltaRecord, DEFAULT_MAX_CHECKSUM_DELTAS, NetTelemetry, NetTelemetrySnapshot,
 };

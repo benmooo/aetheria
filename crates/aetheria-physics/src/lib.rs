@@ -6,12 +6,16 @@ mod backend;
 mod char_controller;
 mod joint_types;
 mod rapier2d_backend;
+mod sensors;
 mod types;
 
 pub use backend::PhysicsBackend;
 pub use char_controller::{KinematicCharacterController2D, MoveAndSlideConfig, MoveAndSlideResult};
 pub use joint_types::{JointDesc, JointId, JointMotorDesc, ShapeCastHit};
 pub use rapier2d_backend::{Rapier2dBackend, SNAPSHOT_MAGIC, SNAPSHOT_VERSION};
+pub use sensors::{
+    CollisionLayerMatrix, LayerError, MAX_COLLISION_LAYERS, SensorEvent, SensorVolume, SensorZone,
+};
 pub use types::{
     BodyDesc, BodyKind, BodyState, ColliderDesc, ColliderShape, CollisionEventKind,
     CollisionFilter, EntityKey, OverlapHit, PhysicsError, PhysicsEvent, RayHit,

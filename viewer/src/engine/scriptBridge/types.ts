@@ -367,3 +367,15 @@ export interface RunScriptModuleOptions {
   limits?: Partial<ScriptLimits>;
   importOverrides?: WebAssembly.Imports;
 }
+
+export {
+  KV_CANONICAL_MAGIC,
+  MAX_KV_ENTRIES,
+  MAX_KV_KEY_BYTES,
+  MAX_KV_TOTAL_BYTES,
+  MAX_KV_VALUE_BYTES,
+  ScriptKvError,
+  ScriptKvStore,
+  type ScriptKvErrorCode,
+  type ScriptKvErrorDetails,
+} from './kvStore';

@@ -15,6 +15,7 @@ pub mod mixer;
 pub mod planner;
 pub mod priority;
 pub mod schema;
+pub mod snapshots;
 pub mod wav;
 
 pub use adaptive::{
@@ -45,6 +46,7 @@ pub use schema::{
     AudioBusesSpec, AudioCueDef, AudioTableSpec, BgmTrackDef, audio_table_json_schema,
     parse_audio_table, validate_audio_table, validate_audio_table_with_manifest,
 };
+pub use snapshots::{AudioBusSnapshotBlend, MixerSnapshot};
 pub use wav::{WavError, WavFormat, WavInfo, parse_wav_header, wav_pcm_bytes};
 
 /// Returns this crate's canonical workspace name.

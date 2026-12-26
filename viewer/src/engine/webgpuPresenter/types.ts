@@ -267,3 +267,13 @@ export const INSTANCE_FLOATS = 24;
 export const INSTANCE_BYTE_STRIDE = INSTANCE_FLOATS * 4;
 export const INITIAL_INSTANCE_CAPACITY = 256;
 export const LIGHT_UNIFORM_FLOATS = 12 + MAX_SCENE_LIGHTS * 12; // 3 vec4 header + 32 * 3 vec4 lights
+
+export {
+  DEFAULT_COLOR_GRADING,
+  applyColorGradingRgb,
+  evaluateScreenTransitionAlpha,
+  sanitizeColorGrading,
+  type ColorGradingConfig,
+  type ScreenTransition,
+  type ScreenTransitionKind,
+} from './grading';

@@ -13,6 +13,7 @@ mod atlas;
 mod backend;
 mod batch;
 mod camera;
+mod grading;
 mod graph;
 mod interpolate;
 mod lighting2d;
@@ -23,7 +24,9 @@ mod presentation;
 mod presenter;
 mod profile;
 mod scene;
+mod sort_batch;
 mod tilemap;
+mod tracks;
 mod types;
 mod vfx;
 #[cfg(feature = "wgpu-backend")]
@@ -40,6 +43,7 @@ pub use atlas::{
 pub use backend::{RenderBackend, SoftwareDrawListBackend};
 pub use batch::{GpuPrimitiveInstance, PrimitiveKind, rgba8_to_f32};
 pub use camera::{Camera2D, CameraRailBounds, CameraRig, GpuCameraUniform, ProjectionMode};
+pub use grading::{ColorGradingConfig, ScreenTransition, ScreenTransitionKind};
 pub use graph::{
     CompiledGraph, PassNode, RenderGraphBuilder, ResourceId, TextureDesc, TextureFormatHint,
     TransientTextureSpec, build_canonical_render_graph,
@@ -67,9 +71,13 @@ pub use scene::{
     AtlasRegion, FONT_ATLAS_HEIGHT, FONT_ATLAS_WIDTH, GpuLight2D, GpuOccluder2D, LightingConfig,
     RenderScene, SceneLight2D, ShadowOccluder2D, SpriteAtlas,
 };
+pub use sort_batch::{
+    BatchSortReport, DrawBatch, RenderSortKey, SortableDrawItem, sort_and_batch_draws,
+};
 pub use tilemap::{
     TileBatch, TileCell, TileChunk, TilemapBatcher, cull_tile_chunks, cull_tile_chunks_for_camera,
 };
+pub use tracks::{AnimationTrack, Keyframe, TimelinePlayer, TrackInterp};
 pub use types::{
     BLEND_MODE_MASK, BLEND_MODE_SHIFT, BlendMode, EFFECT_FLAG_HIT_FLASH,
     EFFECT_FLAG_NOISE_DISSOLVE, EFFECT_FLAG_PIXEL_OUTLINE, EFFECT_FLAG_RIM_LIGHT,

@@ -76,7 +76,10 @@ pub use manifest::{
     ALLOWED_SCRIPT_CAPABILITIES, GameManifest, ProjectBudgets, ProjectInfo, ProjectPaths,
     SUPPORTED_FORMAT_VERSION, ScriptEntry, SimulationConfig, validate_manifest,
 };
-pub use prefabs::{CompiledPrefab, MAX_PREFAB_INHERITANCE_DEPTH, PrefabDef, PrefabFile};
+pub use prefabs::{
+    CompiledPrefab, MAX_PREFAB_INHERITANCE_DEPTH, PrefabDef, PrefabFile, PrefabInheritanceError,
+    resolve_prefab_inheritance,
+};
 pub use sprites::{
     AnimationClipDef, SpriteDef, SpriteSheetSpec, canonicalize_sprite_sheet, parse_sprite_sheet,
     validate_sprite_sheet,

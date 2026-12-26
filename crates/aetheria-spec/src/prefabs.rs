@@ -108,6 +108,147 @@ fn maybe_unwrap_value_shorthand(val: Value, schema: &Value) -> Value {
     val
 }
 
+/// Error returned when resolving prefab `extends` inheritance chains.
+#[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
+pub enum PrefabInheritanceError {
+    /// A prefab extends a parent ID that is not defined in the input map.
+    #[error("prefab `{prefab}` extends unknown parent prefab `{parent}`")]
+    MissingParent {
+        /// Child prefab identifier.
+        prefab: String,
+        /// Missing parent prefab identifier.
+        parent: String,
+    },
+    /// A cyclic `extends` chain was detected (including self-inheritance).
+    #[error("cyclic prefab inheritance detected: {}", chain.join(" -> "))]
+    CycleDetected {
+        /// Cycle path starting and ending at the repeated prefab ID.
+        chain: Vec<String>,
+    },
+    /// An `extends` chain exceeded [`MAX_PREFAB_INHERITANCE_DEPTH`].
+    #[error("prefab `{prefab}` exceeds maximum inheritance depth {max_depth}")]
+    MaxDepthExceeded {
+        /// Child prefab identifier.
+        prefab: String,
+        /// Maximum allowed inheritance depth.
+        max_depth: usize,
+    },
+}
+
+/// Validates and returns the inheritance chain `[child, parent, ..., root]` for `id`.
+fn resolve_chain<'a>(
+    id: &str,
+    extends_of: impl Fn(&str) -> Option<Option<&'a str>>,
+) -> Result<Vec<String>, PrefabInheritanceError> {
+    let mut chain: Vec<String> = vec![id.to_string()];
+    let mut cursor = extends_of(id).flatten();
+
+    while let Some(parent_id) = cursor {
+        if let Some(pos) = chain.iter().position(|x| x == parent_id) {
+            let mut cycle_path: Vec<String> = chain[pos..].to_vec();
+            cycle_path.push(parent_id.to_string());
+            return Err(PrefabInheritanceError::CycleDetected { chain: cycle_path });
+        }
+
+        let Some(parent_extends) = extends_of(parent_id) else {
+            return Err(PrefabInheritanceError::MissingParent {
+                prefab: id.to_string(),
+                parent: parent_id.to_string(),
+            });
+        };
+
+        let depth = chain.len();
+        if depth > MAX_PREFAB_INHERITANCE_DEPTH {
+            return Err(PrefabInheritanceError::MaxDepthExceeded {
+                prefab: id.to_string(),
+                max_depth: MAX_PREFAB_INHERITANCE_DEPTH,
+            });
+        }
+
+        chain.push(parent_id.to_string());
+        cursor = parent_extends;
+    }
+
+    Ok(chain)
+}
+
+/// Recursively merges TOML `child` over `parent` so child fields override parent fields
+/// while preserving untouched parent keys. Non-table values replace the parent value.
+fn merge_toml_values(parent: &toml::Value, child: &toml::Value) -> toml::Value {
+    match (parent, child) {
+        (toml::Value::Table(p_map), toml::Value::Table(c_map)) => {
+            let mut merged = p_map.clone();
+            for (key, c_val) in c_map {
+                let next = match merged.get(key) {
+                    Some(p_val) => merge_toml_values(p_val, c_val),
+                    None => c_val.clone(),
+                };
+                merged.insert(key.clone(), next);
+            }
+            toml::Value::Table(merged)
+        }
+        _ => child.clone(),
+    }
+}
+
+/// Recursively merges JSON `child` over `parent` so child object fields override
+/// parent fields while preserving untouched parent keys. Non-object values replace.
+fn merge_json_values(parent: Value, child: Value) -> Value {
+    match (parent, child) {
+        (Value::Object(p_map), Value::Object(c_map)) => {
+            let mut sorted: BTreeMap<String, Value> = p_map.into_iter().collect();
+            for (key, c_val) in c_map {
+                let next = match sorted.remove(&key) {
+                    Some(p_val) => merge_json_values(p_val, c_val),
+                    None => c_val,
+                };
+                sorted.insert(key, next);
+            }
+            let mut out = Map::with_capacity(sorted.len());
+            for (k, v) in sorted {
+                out.insert(k, v);
+            }
+            Value::Object(out)
+        }
+        (_, c_val) => c_val,
+    }
+}
+
+/// Resolves single- and multi-level `extends` inheritance chains across a map of
+/// [`PrefabDef`]s using deterministic child-overrides-parent field merging.
+///
+/// Validates missing parents, cycles (including self-extends), and
+/// [`MAX_PREFAB_INHERITANCE_DEPTH`].
+pub fn resolve_prefab_inheritance(
+    prefabs: &BTreeMap<String, PrefabDef>,
+) -> Result<BTreeMap<String, PrefabDef>, PrefabInheritanceError> {
+    let mut resolved = BTreeMap::new();
+    for (id, def) in prefabs {
+        let chain = resolve_chain(id, |key| {
+            prefabs.get(key).map(|entry| entry.extends.as_deref())
+        })?;
+        let mut merged_components: BTreeMap<String, toml::Value> = BTreeMap::new();
+        for ancestor_id in chain.iter().rev() {
+            let ancestor = &prefabs[ancestor_id];
+            for (comp_name, comp_val) in &ancestor.components {
+                let merged_val = match merged_components.get(comp_name) {
+                    Some(parent_val) => merge_toml_values(parent_val, comp_val),
+                    None => comp_val.clone(),
+                };
+                merged_components.insert(comp_name.clone(), merged_val);
+            }
+        }
+        resolved.insert(
+            id.clone(),
+            PrefabDef {
+                extends: def.extends.clone(),
+                components: merged_components,
+            },
+        );
+    }
+    Ok(resolved)
+}
+
 /// Resolves prefab inheritance chains, checks cycles and max depth, converts components
 /// to canonical JSON (rejecting non-finite floats), and validates components against
 /// `registry` when provided.
@@ -121,15 +262,9 @@ pub(crate) fn compile_prefabs(
     for (id, entry) in raw {
         let (line, col) = find_line_col(&entry.source, id);
 
-        // Walk `extends` chain collecting ancestors from child -> root.
-        let mut chain: Vec<String> = vec![id.clone()];
-        let mut cursor = entry.def.extends.as_deref();
-        let mut valid_chain = true;
-
-        while let Some(parent_id) = cursor {
-            if let Some(pos) = chain.iter().position(|x| x == parent_id) {
-                let mut cycle_path: Vec<&str> = chain[pos..].iter().map(String::as_str).collect();
-                cycle_path.push(parent_id);
+        let chain = match resolve_chain(id, |key| raw.get(key).map(|r| r.def.extends.as_deref())) {
+            Ok(chain) => chain,
+            Err(PrefabInheritanceError::CycleDetected { chain }) => {
                 out.push(Diagnostic::new(
                     &entry.file,
                     line,
@@ -138,56 +273,41 @@ pub(crate) fn compile_prefabs(
                     DiagnosticSeverity::Error,
                     format!(
                         "Cyclic prefab inheritance detected: {}.",
-                        cycle_path.join(" -> ")
+                        chain.join(" -> ")
                     ),
                     "Break the `extends` cycle so prefabs form an acyclic hierarchy.",
                 ));
-                valid_chain = false;
-                break;
+                continue;
             }
-
-            let Some(parent) = raw.get(parent_id) else {
+            Err(PrefabInheritanceError::MissingParent { parent, .. }) => {
                 out.push(Diagnostic::new(
                     &entry.file,
                     line,
                     col,
                     "missing_prefab_ref",
                     DiagnosticSeverity::Error,
-                    format!("Prefab `{id}` extends unknown parent prefab `{parent_id}`."),
+                    format!("Prefab `{id}` extends unknown parent prefab `{parent}`."),
                     format!(
-                        "Define [prefab.{parent_id}] in prefabs/*.toml or update `extends` on `{id}`."
+                        "Define [prefab.{parent}] in prefabs/*.toml or update `extends` on `{id}`."
                     ),
                 ));
-                valid_chain = false;
-                break;
-            };
-
-            let depth = chain.len();
-            if depth > MAX_PREFAB_INHERITANCE_DEPTH {
+                continue;
+            }
+            Err(PrefabInheritanceError::MaxDepthExceeded { max_depth, .. }) => {
                 out.push(Diagnostic::new(
                     &entry.file,
                     line,
                     col,
                     "prefab_inheritance_depth",
                     DiagnosticSeverity::Error,
-                    format!(
-                        "Prefab `{id}` exceeds maximum inheritance depth {MAX_PREFAB_INHERITANCE_DEPTH}."
-                    ),
+                    format!("Prefab `{id}` exceeds maximum inheritance depth {max_depth}."),
                     "Flatten the prefab hierarchy so `extends` chains have depth <= 8.",
                 ));
-                valid_chain = false;
-                break;
+                continue;
             }
+        };
 
-            chain.push(parent_id.to_string());
-            cursor = parent.def.extends.as_deref();
-        }
-
-        if !valid_chain {
-            continue;
-        }
-
-        // Merge components from root ancestor down to child (child overrides parent key).
+        // Merge components from root ancestor down to child (child overrides parent fields).
         let mut merged_json: BTreeMap<String, Value> = BTreeMap::new();
         let mut failed_component = false;
 
@@ -211,7 +331,11 @@ pub(crate) fn compile_prefabs(
                         continue;
                     }
                 };
-                merged_json.insert(comp_name.clone(), json_val);
+                let merged_val = match merged_json.remove(comp_name) {
+                    Some(parent_val) => merge_json_values(parent_val, json_val),
+                    None => json_val,
+                };
+                merged_json.insert(comp_name.clone(), merged_val);
             }
         }
 

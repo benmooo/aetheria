@@ -11,6 +11,7 @@ pub mod kinematics_platformer;
 pub mod kinematics_topdown;
 pub mod spatial_ai;
 pub mod status_effects;
+pub mod timers_hsm;
 pub mod world_flow;
 
 pub use combat_core::{
@@ -45,6 +46,10 @@ pub use status_effects::{
     StackRule, StatModifierKind, StatModifiers, StatusContainer, StatusEffectDef,
     StatusEffectsConfig, StatusInstance, StatusTickReport, apply_status, cleanse_status,
     compute_stat_modifiers, tick_statuses,
+};
+pub use timers_hsm::{
+    CooldownBank, Hsm, HsmError, HsmState, HsmTransition, HsmTransitionReport, PROGRESS_FULL_BP,
+    SimTimer,
 };
 pub use world_flow::{
     CheckpointState, DialogueFsmState, DialogueNode, DoorState, GateLogic, GateState,

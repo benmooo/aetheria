@@ -554,6 +554,68 @@
           "loc": 599
         }
       }
+    },
+    {
+      "spin": 9,
+      "rubricVersion": 3,
+      "timestamp": "2026-12-26T17:13:43.389Z",
+      "summary": "Spin 9 (Rubric v3): ECS Query3/SystemSchedule, prefab inheritance, physics sensors/layers, timers/HSM, render sort-batch/color-grading/tracks, audio mixer snapshots, script KV store, and rollback spectator catch-up",
+      "score": 60,
+      "maxScore": 100,
+      "delta": 50,
+      "pillars": [
+        {
+          "id": 1,
+          "name": "Strict Craft Across Rust, TS & Scripts",
+          "earned": 10,
+          "max": 15
+        },
+        {
+          "id": 2,
+          "name": "Modern 2D Engine Core Systems",
+          "earned": 20,
+          "max": 20
+        },
+        {
+          "id": 3,
+          "name": "Modern 2D Presentation, Animation & Audio Craft",
+          "earned": 20,
+          "max": 20
+        },
+        {
+          "id": 4,
+          "name": "AI-Native Superpowers & Autonomous Debugging",
+          "earned": 0,
+          "max": 25
+        },
+        {
+          "id": 5,
+          "name": "Cross-Target Scripting & Rollback Robustness",
+          "earned": 10,
+          "max": 10
+        },
+        {
+          "id": 6,
+          "name": "Release Hygiene, Perf Budgets & CI Gates",
+          "earned": 0,
+          "max": 10
+        }
+      ],
+      "qa": {
+        "totalProdFiles": 369,
+        "overTargetCount": 0,
+        "severeCount": 0,
+        "overWarnCount": 0,
+        "excessLoc": 0,
+        "singleFileMonolithCount": 0,
+        "boundaryViolationCount": 0,
+        "unusedWsDepCount": 0,
+        "worstFile": {
+          "path": "crates/aetheria-audio/src/mixer/mixer_impl.rs",
+          "crate": "aetheria-audio",
+          "loc": 599
+        }
+      }
     }
   ]
 }

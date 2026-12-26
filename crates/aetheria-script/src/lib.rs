@@ -6,6 +6,7 @@
 pub mod behavior_ir;
 pub mod guard;
 pub mod host_api;
+pub mod kv_store;
 pub mod query_bridge;
 pub mod registry;
 pub mod static_plugin;
@@ -20,6 +21,10 @@ pub use behavior_ir::{
 };
 pub use guard::HostGuard;
 pub use host_api::{ScriptApiSession, ScriptHostCore};
+pub use kv_store::{
+    KV_CANONICAL_MAGIC, MAX_KV_ENTRIES, MAX_KV_KEY_BYTES, MAX_KV_TOTAL_BYTES, MAX_KV_VALUE_BYTES,
+    ScriptKvError, ScriptKvStore,
+};
 pub use query_bridge::ScriptQueryBridge;
 pub use registry::ScriptRegistry;
 pub use static_plugin::StaticPluginHost;

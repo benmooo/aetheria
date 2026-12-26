@@ -9,6 +9,8 @@ pub mod error;
 pub mod events;
 pub mod hierarchy;
 pub mod query;
+pub mod query3;
+pub mod schedule;
 pub mod schema;
 pub mod snapshot;
 pub mod storage;
@@ -28,6 +30,8 @@ pub use hierarchy::{
     TRANSFORM_SCALE_BP,
 };
 pub use query::{Query2, Query2Item};
+pub use query3::{Query3, Query3Item};
+pub use schedule::{ScheduleError, SystemSchedule, SystemStage};
 pub use schema::{
     COMPONENT_TYPE_ID_DOMAIN, Component, ComponentMeta, ComponentTypeId, FieldDiff, SchemaRegistry,
     canonicalize_json, diff_json_values, sort_json_keys,
