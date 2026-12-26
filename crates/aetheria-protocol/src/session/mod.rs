@@ -6,7 +6,9 @@ mod audio_ui_ops;
 mod batch_trace_ops;
 mod helpers;
 mod perceive_ops;
+mod qa_audit_ops;
 mod sim_ops;
+mod spec_diff_query_ops;
 mod spec_ops;
 mod verify_ops;
 
@@ -116,6 +118,7 @@ impl SessionManager {
             "world.snapshot" => to_val(self.world_snapshot(parse_params(params)?)?),
             "world.trace" => to_val(self.world_trace(parse_params(params)?)?),
             "world.batch" => to_val(self.world_batch(parse_params(params)?, caps)?),
+            "world.query_filtered" => to_val(self.world_query_filtered(parse_params(params)?)?),
             // entity.*
             "entity.spawn" => to_val(self.entity_spawn(parse_params(params)?)?),
             "entity.despawn" => to_val(self.entity_despawn(parse_params(params)?)?),
@@ -127,6 +130,7 @@ impl SessionManager {
             "spec.reload" => to_val(self.spec_reload(parse_params(params)?)?),
             "spec.schema" => to_val(self.spec_schema(parse_params(params)?)?),
             "spec.guardrails" => to_val(self.spec_guardrails(parse_params(params)?)?),
+            "spec.diff" => to_val(self.spec_diff(parse_params(params)?)?),
             // script.*
             "script.list" => to_val(self.script_list(parse_params(params)?)?),
             "script.reload" => to_val(self.script_reload(parse_params(params)?)?),
@@ -177,6 +181,8 @@ impl SessionManager {
             "profile.capture" => {
                 to_val(crate::h6_h7::handle_profile_capture(parse_params(params)?)?)
             }
+            // qa.*
+            "qa.audit" => to_val(self.qa_audit(parse_params(params)?)?),
             _ => Err(ProtocolError::invalid_params(format!(
                 "Unhandled command `{method}`"
             ))),

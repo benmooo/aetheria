@@ -8,13 +8,14 @@ use serde_json::Value;
 use super::{
     AudioInspectParams, EntityDespawnParams, EntityInspectParams, EntityPatchComponentParams,
     EntityQueryParams, EntitySpawnParams, PerceiveDiffParams, PerceiveDigestParams,
-    PerceiveFrameParams, ReplayInspectParams, ReplayRecordParams, ReplayVerifyParams,
-    ScriptInspectParams, ScriptReloadParams, SliceCompareParams, SliceExportParams,
-    SpecGuardrailsParams, SpecReloadParams, SpecSchemaParams, SpecValidateParams,
-    StudioAuditWorktreeParams, UiValidateParams, VerifyFarmMergeParams, VerifyFarmShardParams,
-    VerifyInvariantsParams, VerifyMinimizeParams, VerifyPlaytestParams, VerifyReachabilityParams,
-    VerifySweepParams, WorldBatchParams, WorldDiffParams, WorldIdParams, WorldLoadParams,
-    WorldRewindParams, WorldRunParams, WorldSnapshotParams, WorldStepParams, WorldTraceParams,
+    PerceiveFrameParams, QaAuditParams, ReplayInspectParams, ReplayRecordParams,
+    ReplayVerifyParams, ScriptInspectParams, ScriptReloadParams, SliceCompareParams,
+    SliceExportParams, SpecDiffParams, SpecGuardrailsParams, SpecReloadParams, SpecSchemaParams,
+    SpecValidateParams, StudioAuditWorktreeParams, UiValidateParams, VerifyFarmMergeParams,
+    VerifyFarmShardParams, VerifyInvariantsParams, VerifyMinimizeParams, VerifyPlaytestParams,
+    VerifyReachabilityParams, VerifySweepParams, WorldBatchParams, WorldDiffParams, WorldIdParams,
+    WorldLoadParams, WorldQueryFilteredParams, WorldRewindParams, WorldRunParams,
+    WorldSnapshotParams, WorldStepParams, WorldTraceParams,
 };
 
 /// Generates a deterministic map of dotted command name -> JSON Schema 2020-12 input schema.
@@ -39,6 +40,7 @@ pub fn command_schemas() -> BTreeMap<String, Value> {
     insert_schema!("world.snapshot", WorldSnapshotParams);
     insert_schema!("world.trace", WorldTraceParams);
     insert_schema!("world.batch", WorldBatchParams);
+    insert_schema!("world.query_filtered", WorldQueryFilteredParams);
 
     insert_schema!("entity.spawn", EntitySpawnParams);
     insert_schema!("entity.despawn", EntityDespawnParams);
@@ -50,6 +52,7 @@ pub fn command_schemas() -> BTreeMap<String, Value> {
     insert_schema!("spec.reload", SpecReloadParams);
     insert_schema!("spec.schema", SpecSchemaParams);
     insert_schema!("spec.guardrails", SpecGuardrailsParams);
+    insert_schema!("spec.diff", SpecDiffParams);
 
     insert_schema!("script.list", WorldIdParams);
     insert_schema!("script.reload", ScriptReloadParams);
@@ -86,6 +89,7 @@ pub fn command_schemas() -> BTreeMap<String, Value> {
     insert_schema!("net.session", crate::h6_h7::NetSessionParams);
     insert_schema!("build.package", crate::h6_h7::BuildPackageParams);
     insert_schema!("profile.capture", crate::h6_h7::ProfileCaptureParams);
+    insert_schema!("qa.audit", QaAuditParams);
 
     out
 }

@@ -49,7 +49,7 @@ pub fn run_cli(cli: Cli) -> ExitCode {
             &caps,
             &cli.project,
             cli.json,
-            &format!("world.{action}"),
+            &format!("world.{}", action.replace('-', "_")),
             &args.params,
         ),
         TopCommand::Entity { action, args } => run_direct(

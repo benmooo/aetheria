@@ -307,7 +307,7 @@ export function evaluateRubricV1(ctx) {
       "ci.qa_boundary_gate",
       "CI runs Project QA strict boundary audit (hill_climb_audit.mjs --strict-boundaries)",
       2.0,
-      text.ci.includes("hill_climb_audit.mjs --strict-boundaries"),
+      /hill_climb_audit\.mjs\s+(?:--rubric\s+\d+\s+)?--strict-boundaries/.test(text.ci),
       "Add `node scripts/hill_climb_audit.mjs --strict-boundaries` step to .github/workflows/ci.yml",
     ),
     check(

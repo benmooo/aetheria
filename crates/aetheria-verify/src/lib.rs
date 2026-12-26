@@ -5,6 +5,7 @@
 pub mod agent_bench;
 pub mod bisect;
 pub mod blueprint_bots;
+pub mod branch_compare;
 pub mod error;
 pub mod farm;
 pub mod feel;
@@ -27,6 +28,7 @@ pub use blueprint_bots::{
     BlueprintSessionStats, FuzzBlueprintBot, ScriptedBlueprintBot, SearchBlueprintBot,
     build_sim_from_project, run_blueprint_session,
 };
+pub use branch_compare::{ReplayBranchReport, compare_replay_branches};
 pub use error::VerifyError;
 pub use farm::{
     FarmShardRequest, FarmShardResult, merge_shard_results, partition_seeds,

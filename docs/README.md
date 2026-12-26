@@ -48,7 +48,7 @@ Welcome to the architectural and technical specification for **Aetheria** — an
 | Document | Status | Contents |
 | :--- | :--- | :--- |
 | [File Formats & Binary Snapshot Layout](specs/file-formats.md) | Normative v0.1 | `game.toml`, prefabs, tables, ASCII/RLE levels, invariants, assets, `.replay.json`, `*.snap.bin` |
-| [Command Protocol, CLI & Error Taxonomy](specs/protocol-and-cli.md) | Normative v0.1 | 9 namespaces / 36 commands, JSON-RPC envelopes, CLI exit codes, `ERR_*` codes, `Diagnostic` schema |
+| [Command Protocol, CLI & Error Taxonomy](specs/protocol-and-cli.md) | Normative v0.1 | 17 namespaces / 50 commands, JSON-RPC envelopes, CLI exit codes, `ERR_*` codes, `Diagnostic` schema |
 | [`aetheria-blueprint` — 2D Action-Roguelike](specs/blueprint-roguelike.md) | Normative v0.1 | Units, `InputFrame`, ECS components, state machines, presentation boundary, 10k-tick benchmark |
 | [CI Pipeline, Compiler Policy & Studio Gates](specs/ci-and-quality-gates.md) | Normative v0.1 | `rust-toolchain.toml`, `clippy.toml`, 8-stage CI matrix, worktree contracts, `tracing` policy |
 | [Horizons 4–7 Execution Spec](specs/horizons-4-to-7-execution-spec.md) | Delivered v0.2 | New crates, TOML/JSON schemas, protocol extensions, wave-by-wave multi-agent Swarm plan (`M5.1`–`M8.3`) |
@@ -64,10 +64,10 @@ Welcome to the architectural and technical specification for **Aetheria** — an
 
 ## 5. Hill-Climbing Engine Evaluation
 
-- [Rubric](hill-climb/rubric.md) — Weighted 6-pillar scoring specification (100 points) for QA, core primitives, presentation, agent ergonomics, cross-target packaging, and CI/docs hygiene.
+- [Rubric](hill-climb/rubric.md) — Weighted 6-pillar scoring specification (100 points) for QA, core primitives, presentation, agent ergonomics, cross-target packaging, and CI/docs hygiene. Completed **Rubric v1** (`100/100`, Spin 3) and **Rubric v2** (`100/100`, Spin 7); active **Rubric v3** tracks deeper engine craft, autonomous debugging, and release hygiene.
 - [Ledger](hill-climb/ledger.json) — Machine-readable spin history, pillar scores, and QA telemetry.
 - [Spin 0 Baseline](hill-climb/spins/spin-00-baseline.md) — Initial audit snapshot prior to autonomous hill-climbing spins.
-- `scripts/hill_climb_audit.mjs` — Executable audit runner (`--strict-boundaries`, `--json`, `--record-spin`).
+- `scripts/hill_climb_audit.mjs` + `scripts/hill_climb/` modular audit suite (`--rubric 1|2|3`, `--strict-boundaries`, `--json`, `--record-spin`).
 
 ---
 

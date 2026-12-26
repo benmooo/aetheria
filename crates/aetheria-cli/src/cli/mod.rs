@@ -7,6 +7,6 @@ mod dispatch_ext;
 
 pub use args::{
     AssetCommand, AudioCommand, BenchCommand, Cli, DEFAULT_IDLE_TTL_SECS, DEFAULT_SOCKET_PATH,
-    NetCommand, ParamsArg, SliceCommand, StudioCommand, TopCommand, UiCommand,
+    NetCommand, ParamsArg, QaCommand, SliceCommand, StudioCommand, TopCommand, UiCommand,
 };
 pub use dispatch_core::{parse_capabilities, run_cli, run_main};

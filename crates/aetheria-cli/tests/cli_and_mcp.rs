@@ -30,7 +30,7 @@ fn cli_spec_schema_emits_valid_json_schema_2020_12() {
         .get("command_schemas")
         .and_then(Value::as_object)
         .expect("command_schemas object");
-    assert_eq!(schemas.len(), 47);
+    assert_eq!(schemas.len(), 50);
     let comp_schemas = body
         .get("component_schemas")
         .and_then(Value::as_object)
@@ -159,7 +159,7 @@ fn mcp_stdio_child_process_framing_is_clean_and_executes_tools() {
     let tools = parsed[2]["result"]["tools"]
         .as_array()
         .expect("tools array");
-    assert_eq!(tools.len(), 47);
+    assert_eq!(tools.len(), 50);
     for tool in tools {
         assert!(tool["name"].as_str().is_some());
         assert!(tool["inputSchema"].is_object());
@@ -182,7 +182,7 @@ fn mcp_stdio_child_process_framing_is_clean_and_executes_tools() {
         .as_str()
         .expect("resource text");
     let schema_obj: Value = serde_json::from_str(schema_text).expect("valid schema JSON");
-    assert_eq!(schema_obj.as_object().expect("map").len(), 47);
+    assert_eq!(schema_obj.as_object().expect("map").len(), 50);
 }
 
 #[tokio::test]
@@ -1076,4 +1076,115 @@ fn mcp_exposes_world_trace_and_world_batch_end_to_end() {
     assert_eq!(trace_sc["world_id"], "w_0001");
     assert_eq!(trace_sc["report"]["from_tick"], 0);
     assert_eq!(trace_sc["report"]["to_tick"], 2);
+}
+
+#[test]
+fn cli_and_mcp_expose_qa_audit_spec_diff_and_world_query_filtered() {
+    // 1. CLI `aetheria qa audit` against an isolated temp repo.
+    let seq = TEST_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let tmp = std::env::temp_dir().join(format!("aetheria-cli-qa-{}-{seq}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let src_dir = tmp.join("crates/demo/src");
+    std::fs::create_dir_all(&src_dir).unwrap();
+    std::fs::write(
+        tmp.join("Cargo.toml"),
+        "[workspace]\nmembers = [\"crates/demo\"]\n[workspace.dependencies]\nfoo = \"1\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        tmp.join("crates/demo/Cargo.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n[dependencies]\nfoo.workspace = true\n",
+    )
+    .unwrap();
+    std::fs::write(src_dir.join("lib.rs"), "pub fn demo() {}\n").unwrap();
+
+    let qa_out = Command::new(bin())
+        .args([
+            "--json",
+            "qa",
+            "audit",
+            "--root",
+            tmp.to_str().unwrap(),
+            "--max-loc",
+            "600",
+        ])
+        .output()
+        .expect("run aetheria qa audit");
+    assert_eq!(qa_out.status.code(), Some(0));
+    let qa_body: Value = serde_json::from_slice(&qa_out.stdout).expect("valid JSON");
+    assert_eq!(qa_body["ok"], true);
+    assert_eq!(qa_body["total_prod_files"], 1);
+    let _ = std::fs::remove_dir_all(&tmp);
+
+    // 2. CLI `aetheria spec diff`.
+    let diff_out = Command::new(bin())
+        .args([
+            "--json",
+            "spec",
+            "diff",
+            "--params",
+            r#"{"before":{"a.toml":"hp = 10\n"},"after":{"a.toml":"hp = 20\n"}}"#,
+        ])
+        .output()
+        .expect("run aetheria spec diff");
+    assert_eq!(diff_out.status.code(), Some(0));
+    let diff_body: Value = serde_json::from_slice(&diff_out.stdout).expect("valid JSON");
+    assert_eq!(diff_body["valid"], true);
+    assert_eq!(diff_body["total_changes"], 1);
+    assert_eq!(diff_body["entries"][0]["path"], "hp");
+
+    // 3. MCP tools list + world.query_filtered round-trip.
+    let mut child = Command::new(bin())
+        .args(["mcp", "--stdio"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn mcp");
+
+    let mut stdin = child.stdin.take().expect("stdin");
+    let requests = [
+        json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}),
+        json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
+            "name": "aetheria_world_load",
+            "arguments": {"project_path": "embedded://blueprint"}
+        }}),
+        json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {
+            "name": "aetheria_world_query_filtered",
+            "arguments": {
+                "world_id": "w_0001",
+                "filter": { "required_components": ["combat.health"], "limit": 5 }
+            }
+        }}),
+    ];
+    for req in requests {
+        let mut line = serde_json::to_string(&req).expect("serialize");
+        line.push('\n');
+        stdin.write_all(line.as_bytes()).expect("write stdin");
+    }
+    stdin.flush().expect("flush");
+    drop(stdin);
+
+    let output = child.wait_with_output().expect("wait mcp");
+    assert_eq!(output.status.code(), Some(0));
+    let stdout_text = String::from_utf8(output.stdout).expect("utf8 stdout");
+    let parsed: Vec<Value> = stdout_text
+        .lines()
+        .map(|l| serde_json::from_str::<Value>(l).expect("valid JSON-RPC"))
+        .collect();
+    let tools = parsed[0]["result"]["tools"].as_array().unwrap();
+    assert!(tools.iter().any(|t| t["name"] == "aetheria_qa_audit"));
+    assert!(tools.iter().any(|t| t["name"] == "aetheria_spec_diff"));
+    assert!(
+        tools
+            .iter()
+            .any(|t| t["name"] == "aetheria_world_query_filtered")
+    );
+    assert_eq!(parsed[2]["result"]["isError"], false);
+    assert!(
+        parsed[2]["result"]["structuredContent"]["total_matched"]
+            .as_u64()
+            .unwrap()
+            >= 1
+    );
 }

@@ -8,9 +8,9 @@ Every command below is defined **once** in `aetheria-protocol` using `serde` + `
 
 ---
 
-## 1. Full Command Catalog (16 Namespaces, 47 Registered Commands)
+## 1. Full Command Catalog (17 Namespaces, 50 Registered Commands)
 
-> Note: The 9 core namespaces are tabled below; Horizon 4–7 extension namespaces (`audio`, `ui`, `asset`, `bench`, `net`, `build`, `profile`) and `verify.{feel,net_fuzz}` complete the 47-command catalog.
+> Note: The 10 core namespaces are tabled below; Horizon 4–7 extension namespaces (`audio`, `ui`, `asset`, `bench`, `net`, `build`, `profile`) and `verify.{feel,net_fuzz}` complete the 50-command catalog.
 
 ### `world` — Session & Time-as-an-API
 | Command | Cap | Mutates | Summary | Key Return Fields |
@@ -25,6 +25,7 @@ Every command below is defined **once** in `aetheria-protocol` using `serde` + `
 | `world.snapshot` | `export` | No | Write canonical `WorldSnapshot` (`*.snap.bin`) at current/requested tick. | `artifact_path`, `hash`, `bytes`, `schema_hash` |
 | `world.trace` | `read` | No | Produce causal tick trace correlating ECS deltas, sim events, physics events, and invariant violations. | `world_id`, `report` (`TickTraceReport`) |
 | `world.batch` | `mutate` | Yes | Execute a command sequence with optional `atomic` rollback and `dry_run` simulation. | `ok`, `dry_run`, `atomic`, `committed`, `rolled_back`, `executed_count`, `outcomes[]` |
+| `world.query_filtered` | `read` | No | Token-efficient filtered ECS query using `WorldQueryFilter` (components, tags, 2D radius, HP bounds, limit cap `<= 256`). | `tick`, `total_matched`, `truncated`, `entities[]` |
 
 ### `entity` — ECS Inspection & Live Patching
 | Command | Cap | Mutates | Summary | Key Return Fields |
@@ -42,6 +43,7 @@ Every command below is defined **once** in `aetheria-protocol` using `serde` + `
 | `spec.reload` | `mutate` | Yes | Recompile TOML specs & Behavior IR atomically at tick boundary. | `ok`, `spec_hash`, `changed_files[]`, `diagnostics[]` |
 | `spec.schema` | `read` | No | Export JSON Schema 2020-12 for commands, TOML files, or ECS components. | `schemas` |
 | `spec.guardrails` | `read` | No | Audit asset manifest budgets, PNG palette coherence, auto-colliders, and missing/orphan refs (`asset_bytes_b64`, `alpha_threshold`, `max_palette_distance_sq`, `check_orphans`). | `passed`, `diagnostics[]`, `auto_colliders`, `total_asset_bytes` |
+| `spec.diff` | `read` | No | Diff two project spec revisions or hot-reload snapshots via `SpecHotReloader` and emit structured `SpecDiffReport`. | `changed_files[]`, `entries[]`, `total_changes`, `valid`, `diagnostics[]`, `before_hash`, `after_hash` |
 
 ### `script` — Tier-2 Wasmtime Component Management
 | Command | Cap | Mutates | Summary | Key Return Fields |
@@ -85,6 +87,11 @@ Every command below is defined **once** in `aetheria-protocol` using `serde` + `
 | Command | Cap | Mutates | Summary | Key Return Fields |
 | :--- | :--- | :--- | :--- | :--- |
 | `studio.audit_worktree` | `read` | No | Audit changed file paths against a `StudioRole` (`systems`, `level_design`, `balance`, `qa`) worktree contract and flag `schema_hash` escalations. | `WorktreeAuditReport` (`passed`, `allowed_files[]`, `forbidden_violations[]`, `escalations[]`, `required_gates[]`) |
+
+### `qa` — Native Project QA & Modularity Audits
+| Command | Cap | Mutates | Summary | Key Return Fields |
+| :--- | :--- | :--- | :--- | :--- |
+| `qa.audit` | `read` | No | Run native Project QA checks (file modularity `<= 600` LOC, simulation dependency boundaries, and unused workspace deps). | `ok`, `total_prod_files`, `files_over_limit[]`, `boundary_violations[]`, `unused_workspace_deps[]` |
 
 ---
 

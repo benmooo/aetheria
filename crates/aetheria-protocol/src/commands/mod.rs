@@ -5,6 +5,7 @@
 mod audio_ui_params;
 mod batch_trace_params;
 mod perceive_params;
+mod qa_spec_query_params;
 mod registry;
 mod schemas;
 mod sim_params;
@@ -23,6 +24,11 @@ pub use perceive_params::{
     PerceiveDiffParams, PerceiveDiffResult, PerceiveDigestParams, PerceiveDigestResult,
     PerceiveFrameParams, PerceiveFrameResult, SliceCompareParams, SliceCompareResult,
     SliceExportParams, SliceExportResult,
+};
+pub use qa_spec_query_params::{
+    DEFAULT_QA_MAX_LOC, DEFAULT_WORLD_QUERY_LIMIT, FilteredEntityView, MAX_WORLD_QUERY_LIMIT,
+    QaAuditParams, QaAuditResult, QaBoundaryViolation, QaFileViolation, SpecDiffParams,
+    WorldQueryFilter, WorldQueryFilteredParams, WorldQueryFilteredResult,
 };
 pub use registry::{COMMAND_CATALOG, CommandMeta, command_catalog, lookup_command};
 pub use schemas::command_schemas;

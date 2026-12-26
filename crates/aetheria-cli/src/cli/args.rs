@@ -51,7 +51,7 @@ pub struct ParamsArg {
 pub enum TopCommand {
     /// Session & Time-as-an-API commands (`world.*`).
     World {
-        /// Subcommand name (`load`, `unload`, `status`, `step`, `run`, `rewind`, `diff`, `snapshot`, `trace`, `batch`).
+        /// Subcommand name (`load`, `unload`, `status`, `step`, `run`, `rewind`, `diff`, `snapshot`, `trace`, `batch`, `query-filtered`).
         action: String,
         /// JSON parameters object.
         #[command(flatten)]
@@ -67,7 +67,7 @@ pub enum TopCommand {
     },
     /// Spec authoring & schema export (`spec.*`).
     Spec {
-        /// Subcommand name (`validate`, `reload`, `schema`).
+        /// Subcommand name (`validate`, `reload`, `schema`, `guardrails`, `diff`).
         action: String,
         /// JSON parameters object.
         #[command(flatten)]
@@ -218,6 +218,12 @@ pub enum TopCommand {
         /// Optional JSON parameters object (flags override matching keys).
         #[command(flatten)]
         args: ParamsArg,
+    },
+    /// Repository QA audit checks (`qa.*`).
+    Qa {
+        /// QA subcommand (`audit`).
+        #[command(subcommand)]
+        command: QaCommand,
     },
     /// Dispatch any dotted JSON-RPC method directly (`<namespace>.<command>`).
     Call {
@@ -415,6 +421,23 @@ pub enum BenchCommand {
         /// Include committed `baseline.json` report when present.
         #[arg(long)]
         baseline: bool,
+        /// Optional JSON parameters object (flags override matching keys).
+        #[command(flatten)]
+        args: ParamsArg,
+    },
+}
+
+/// Subcommands under `aetheria qa`.
+#[derive(Subcommand, Debug)]
+pub enum QaCommand {
+    /// Audit production file LOC limits, sim crate dependency boundaries, and unused workspace deps.
+    Audit {
+        /// Repository root directory to audit (defaults to `"."`).
+        #[arg(long)]
+        root: Option<String>,
+        /// Maximum allowed lines of code per production source file (defaults to `600`).
+        #[arg(long)]
+        max_loc: Option<usize>,
         /// Optional JSON parameters object (flags override matching keys).
         #[command(flatten)]
         args: ParamsArg,

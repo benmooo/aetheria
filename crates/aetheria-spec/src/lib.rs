@@ -8,6 +8,7 @@ pub mod autotile;
 pub mod compiler;
 pub mod diagnostic;
 pub mod guardrails;
+pub mod hot_reload;
 pub mod importers;
 pub mod ingest;
 pub mod input_map;
@@ -48,6 +49,7 @@ pub use guardrails::{
     AutoAabb, AutoCollider, GuardrailConfig, GuardrailReport, IntPoint, Rgb8, RgbaImage,
     check_palette_coherence, decode_png_rgba, generate_auto_collider, run_content_guardrails,
 };
+pub use hot_reload::{SpecDiffEntry, SpecDiffKind, SpecDiffReport, SpecHotReloader};
 pub use importers::{
     ImportError, ImportOptions, ImportSourceFormat, ImportedEntitySpawn, ImportedLevelBundle,
     ImportedParallaxLayer, MAX_IMPORT_CELLS, MAX_IMPORT_GRID_DIM, MAX_TILED_GROUP_DEPTH,

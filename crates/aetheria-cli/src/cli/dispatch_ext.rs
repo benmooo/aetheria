@@ -7,8 +7,8 @@ use crate::slice::{SliceExportArgs, export_slice_bundle};
 use crate::transport::StdoutFrameWriter;
 
 use super::args::{
-    AssetCommand, AudioCommand, BenchCommand, NetCommand, SliceCommand, StudioCommand, TopCommand,
-    UiCommand,
+    AssetCommand, AudioCommand, BenchCommand, NetCommand, QaCommand, SliceCommand, StudioCommand,
+    TopCommand, UiCommand,
 };
 use super::dispatch_core::{emit_error, exit_code_from_protocol, run_direct};
 
@@ -401,6 +401,33 @@ pub(super) fn dispatch_ext_command(
             let raw = serde_json::to_string(&params).unwrap_or_else(|_| "{}".to_string());
             run_direct(sessions, caps, project, json_mode, "profile.capture", &raw)
         }
+        TopCommand::Qa { command } => match command {
+            QaCommand::Audit {
+                root,
+                max_loc,
+                args,
+            } => {
+                let mut params: Value = match serde_json::from_str(&args.params) {
+                    Ok(v) => v,
+                    Err(err) => {
+                        let proto =
+                            ProtocolError::invalid_params(format!("Invalid --params JSON: {err}"));
+                        emit_error(json_mode, &proto);
+                        return exit_code_from_protocol(proto.cli_exit_code);
+                    }
+                };
+                if let Some(obj) = params.as_object_mut() {
+                    if let Some(v) = root {
+                        obj.insert("root_path".to_string(), Value::String(v));
+                    }
+                    if let Some(v) = max_loc {
+                        obj.insert("max_loc".to_string(), Value::from(v));
+                    }
+                }
+                let raw = serde_json::to_string(&params).unwrap_or_else(|_| "{}".to_string());
+                run_direct(sessions, caps, project, json_mode, "qa.audit", &raw)
+            }
+        },
         _ => unreachable!("core commands handled in dispatch_core"),
     }
 }

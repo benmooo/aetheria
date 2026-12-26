@@ -37,7 +37,7 @@ macro_rules! cmd_meta {
 
 /// Complete static catalog of all registered Aetheria commands (`protocol-and-cli.md` §1).
 pub const COMMAND_CATALOG: &[CommandMeta] = &[
-    // world (10)
+    // world (11)
     cmd_meta!(
         "world",
         "world.load",
@@ -118,6 +118,14 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         true,
         "Execute a command sequence with optional atomic rollback and dry-run simulation."
     ),
+    cmd_meta!(
+        "world",
+        "world.query_filtered",
+        "aetheria_world_query_filtered",
+        Capability::Read,
+        false,
+        "Execute a composable read-only entity query sorted strictly by EntityId."
+    ),
     // entity (5)
     cmd_meta!(
         "entity",
@@ -159,7 +167,7 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         true,
         "Apply schema-validated JSON patch to a component (float-normalized)."
     ),
-    // spec (4)
+    // spec (5)
     cmd_meta!(
         "spec",
         "spec.validate",
@@ -191,6 +199,14 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         Capability::Read,
         false,
         "Run content pipeline guardrails (palette, auto-colliders, budgets, asset refs)."
+    ),
+    cmd_meta!(
+        "spec",
+        "spec.diff",
+        "aetheria_spec_diff",
+        Capability::Read,
+        false,
+        "Compute deterministic field-level TOML hot-reload diff between baseline and candidate specs."
     ),
     // script (3)
     cmd_meta!(
@@ -429,6 +445,15 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         Capability::Verify,
         false,
         "Capture opt-in sim/render spans to Perfetto/speedscope *.trace.json and percentile summary."
+    ),
+    // qa (1) — Protocol QA Audit
+    cmd_meta!(
+        "qa",
+        "qa.audit",
+        "aetheria_qa_audit",
+        Capability::Read,
+        false,
+        "Audit production file LOC limits, sim crate dependency boundaries, and unused workspace deps."
     ),
 ];
 
