@@ -18,9 +18,17 @@ fn mobile_poor_50k_peer_ticks_two_peer_has_zero_desyncs() {
     };
 
     let report = run_net_fuzz(&config).expect("50k+ mobile_poor fuzz run");
-    assert!(report.passed, "expected pass, got desyncs: {:?}", report.desyncs);
+    assert!(
+        report.passed,
+        "expected pass, got desyncs: {:?}",
+        report.desyncs
+    );
     assert!(report.desyncs.is_empty());
-    assert!(report.peer_ticks >= 50_000, "peer_ticks={}", report.peer_ticks);
+    assert!(
+        report.peer_ticks >= 50_000,
+        "peer_ticks={}",
+        report.peer_ticks
+    );
     assert!(report.all_confirmed_hashes_equal);
     assert_eq!(report.final_confirmed_hashes.len(), 2);
     assert_eq!(
@@ -28,7 +36,10 @@ fn mobile_poor_50k_peer_ticks_two_peer_has_zero_desyncs() {
         report.final_confirmed_hashes[&1]
     );
     assert!(report.confirmed_ticks_checked >= 26_000);
-    assert!(report.total_rollbacks > 0, "expected rollbacks under mobile_poor");
+    assert!(
+        report.total_rollbacks > 0,
+        "expected rollbacks under mobile_poor"
+    );
     assert!(report.checksums_ok > 0, "expected ChecksumOk events");
     assert!(report.fault_stats.packets_dropped > 0);
     assert!(report.fault_stats.packets_reordered > 0);
@@ -46,7 +57,11 @@ fn mobile_poor_four_peer_matches_confirmed_hashes_byte_for_byte() {
     };
 
     let report = run_net_fuzz(&config).expect("4-peer mobile_poor fuzz run");
-    assert!(report.passed, "expected pass, got desyncs: {:?}", report.desyncs);
+    assert!(
+        report.passed,
+        "expected pass, got desyncs: {:?}",
+        report.desyncs
+    );
     assert!(report.peer_ticks >= 16_000);
     assert!(report.all_confirmed_hashes_equal);
     assert_eq!(report.final_confirmed_hashes.len(), 4);
@@ -93,9 +108,16 @@ fn one_bit_desync_injection_minimizes_and_reproduces_under_one_second() {
 
     let desync = &report.desyncs[0];
     assert_eq!(desync.kind, NetFuzzFailureKind::ChecksumMismatch);
-    assert!(desync.tick <= 30, "expected detection <= 30 ticks, got {}", desync.tick);
+    assert!(
+        desync.tick <= 30,
+        "expected detection <= 30 ticks, got {}",
+        desync.tick
+    );
     assert_ne!(desync.local_hash, desync.remote_hash);
-    assert!(desync.repro_verified, "minimized bundle must verify offline");
+    assert!(
+        desync.repro_verified,
+        "minimized bundle must verify offline"
+    );
     assert!(
         desync.minimized_inputs < desync.original_inputs,
         "ddmin should shrink inputs: {} -> {}",
@@ -262,7 +284,10 @@ fn input_sensitive_desync_ddmin_retains_triggering_dash_input() {
     assert!(!report.passed);
     let desync = &report.desyncs[0];
     assert!(desync.repro_verified);
-    assert!(desync.minimized_inputs >= 1, "must retain at least the triggering dash input");
+    assert!(
+        desync.minimized_inputs >= 1,
+        "must retain at least the triggering dash input"
+    );
     assert!(
         desync.minimized_inputs < desync.original_inputs,
         "expected ddmin shrinkage: {} -> {}",
@@ -270,12 +295,17 @@ fn input_sensitive_desync_ddmin_retains_triggering_dash_input() {
         desync.minimized_inputs
     );
     assert!(
-        desync.repro_bundle.inputs.iter().any(|e| e.player_id == 1 && (e.buttons & aetheria_sim::BUTTON_DASH) != 0),
+        desync
+            .repro_bundle
+            .inputs
+            .iter()
+            .any(|e| e.player_id == 1 && (e.buttons & aetheria_sim::BUTTON_DASH) != 0),
         "minimized bundle should retain Peer 1's BUTTON_DASH trigger"
     );
 
     let start = Instant::now();
-    let replay = verify_net_repro(&desync.repro_bundle, DashBugSim::new).expect("replay dash repro");
+    let replay =
+        verify_net_repro(&desync.repro_bundle, DashBugSim::new).expect("replay dash repro");
     assert!(replay.reproduced_exact_mismatch);
     assert!(start.elapsed() < Duration::from_secs(1));
 
@@ -284,7 +314,10 @@ fn input_sensitive_desync_ddmin_retains_triggering_dash_input() {
 
 #[test]
 fn config_validation_and_preset_parsing_reject_invalid_values() {
-    assert_eq!(NetFuzzPreset::parse("lan_clean").unwrap(), NetFuzzPreset::LanClean);
+    assert_eq!(
+        NetFuzzPreset::parse("lan_clean").unwrap(),
+        NetFuzzPreset::LanClean
+    );
     assert_eq!(
         NetFuzzPreset::parse("broadband_jitter").unwrap(),
         NetFuzzPreset::BroadbandJitter

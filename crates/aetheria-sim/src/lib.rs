@@ -3,13 +3,24 @@
 
 mod error;
 mod events;
+pub mod hierarchy_bridge;
 mod input;
 mod profiler;
 mod runner;
 mod snapshot;
+mod trace;
 
+pub use aetheria_ecs::{
+    FULL_CIRCLE_MDEG, GlobalTransform2D, HierarchyError, LocalTransform2D, SceneHierarchy,
+    TRANSFORM_SCALE_BP,
+};
 pub use error::SimError;
 pub use events::{InvariantViolation, PresentationCue, Severity, SimEvent, TickPhase};
+pub use hierarchy_bridge::{
+    attach_hierarchy_child, bp_to_world_f32, detach_hierarchy_child, ensure_hierarchy_components,
+    global_to_world_pos, global_to_world_rot_rad, mdeg_to_rad_f32, propagate_scene_hierarchy,
+    rad_f32_to_mdeg, register_hierarchy_components, world_f32_to_bp,
+};
 pub use input::{
     BUTTON_DASH, BUTTON_INTERACT, BUTTON_PRIMARY, BUTTON_SECONDARY, BUTTON_USE_ITEM, HoldMode,
     InputFrame, InputFrameV2, InputScript, REPLAY_FORMAT_VERSION, REPLAY_FORMAT_VERSION_V2,
@@ -22,10 +33,13 @@ pub use profiler::{
 };
 pub use runner::{
     NoopHooks, PhaseContext, ReplayVerifyReport, RewindReport, RunReport, RunRequest, SimHooks,
-    SimRunner, SimWorld, StepReport,
+    SimRunner, SimWorld, SimWorldBackup, StepReport,
 };
 pub use snapshot::{
     SIM_HASH_DOMAIN, SimHashHeader, SimSnapshot, SnapshotRingBuffer, compute_sim_hash,
+};
+pub use trace::{
+    CausalEntityDelta, CausalEventLink, CausalTrace, CausalTraceConfig, TickTraceReport,
 };
 
 /// Returns this crate's canonical workspace name.

@@ -8,7 +8,9 @@ Every command below is defined **once** in `aetheria-protocol` using `serde` + `
 
 ---
 
-## 1. Full Command Catalog (9 Namespaces, 36 Commands)
+## 1. Full Command Catalog (16 Namespaces, 47 Registered Commands)
+
+> Note: The 9 core namespaces are tabled below; Horizon 4–7 extension namespaces (`audio`, `ui`, `asset`, `bench`, `net`, `build`, `profile`) and `verify.{feel,net_fuzz}` complete the 47-command catalog.
 
 ### `world` — Session & Time-as-an-API
 | Command | Cap | Mutates | Summary | Key Return Fields |
@@ -21,6 +23,8 @@ Every command below is defined **once** in `aetheria-protocol` using `serde` + `
 | `world.rewind` | `mutate` | Yes | Seek deterministically to `target_tick` via nearest checkpoint + replay. | `tick`, `hash`, `restored_from_checkpoint`, `replayed_ticks` |
 | `world.diff` | `read` | No | Structural diff between `tick_a` and `tick_b` (`display` or `strict` mode). | `WorldDiff` (`spawned`, `despawned`, `modified`, `omitted_count`) |
 | `world.snapshot` | `export` | No | Write canonical `WorldSnapshot` (`*.snap.bin`) at current/requested tick. | `artifact_path`, `hash`, `bytes`, `schema_hash` |
+| `world.trace` | `read` | No | Produce causal tick trace correlating ECS deltas, sim events, physics events, and invariant violations. | `world_id`, `report` (`TickTraceReport`) |
+| `world.batch` | `mutate` | Yes | Execute a command sequence with optional `atomic` rollback and `dry_run` simulation. | `ok`, `dry_run`, `atomic`, `committed`, `rolled_back`, `executed_count`, `outcomes[]` |
 
 ### `entity` — ECS Inspection & Live Patching
 | Command | Cap | Mutates | Summary | Key Return Fields |

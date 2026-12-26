@@ -6,6 +6,7 @@
 pub mod behavior_ir;
 pub mod guard;
 pub mod host_api;
+pub mod query_bridge;
 pub mod registry;
 pub mod static_plugin;
 pub mod types;
@@ -19,15 +20,17 @@ pub use behavior_ir::{
 };
 pub use guard::HostGuard;
 pub use host_api::{ScriptApiSession, ScriptHostCore};
+pub use query_bridge::ScriptQueryBridge;
 pub use registry::ScriptRegistry;
 pub use static_plugin::StaticPluginHost;
 pub use types::{
     DEFAULT_FUEL_PER_TICK, DEFAULT_MAX_CUES_PER_TICK, DEFAULT_MAX_EVENT_BYTES,
     DEFAULT_MAX_EVENTS_PER_TICK, DEFAULT_MAX_LINEAR_MEMORY_BYTES, DEFAULT_MAX_PATCHES_PER_TICK,
     DEFAULT_MAX_QUERY_RESULTS, DEFAULT_MAX_UI_SIGNALS_PER_TICK, OwnedScriptWorld,
-    QueuedScriptIntent, ScriptAabb, ScriptCapability, ScriptComponentSchema, ScriptError,
-    ScriptHost, ScriptHostApi, ScriptInputState, ScriptIntent, ScriptLimits, ScriptModuleMeta,
-    ScriptTickOutput, ScriptViolation, ScriptWorldView, StaticGuestPlugin, sort_canonical_intents,
+    QueuedScriptIntent, ScriptAabb, ScriptBusEvent, ScriptCapability, ScriptCastShape,
+    ScriptComponentSchema, ScriptError, ScriptHost, ScriptHostApi, ScriptInputState, ScriptIntent,
+    ScriptLimits, ScriptModuleMeta, ScriptRaycastHit, ScriptShapeCastHit, ScriptTickOutput,
+    ScriptViolation, ScriptWorldView, StaticGuestPlugin, sort_canonical_intents,
 };
 pub use wasmtime_config::WasmtimeHostConfig;
 #[cfg(feature = "wasmtime-host")]

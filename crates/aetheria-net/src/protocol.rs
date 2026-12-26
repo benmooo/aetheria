@@ -56,7 +56,10 @@ impl InputPacket {
         if self.frames.is_empty() {
             None
         } else {
-            Some(self.start_tick.saturating_add((self.frames.len() - 1) as u64))
+            Some(
+                self.start_tick
+                    .saturating_add((self.frames.len() - 1) as u64),
+            )
         }
     }
 }

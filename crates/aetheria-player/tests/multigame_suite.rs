@@ -4,11 +4,13 @@
 
 use std::path::{Path, PathBuf};
 
-use aetheria_audio::{AudioBackend, AudioBus, AudioPlayRequest, MusicIntensity, SoftwareMixerBackend};
+use aetheria_audio::{
+    AudioBackend, AudioBus, AudioPlayRequest, MusicIntensity, SoftwareMixerBackend,
+};
 use aetheria_math::sin_f32;
 use aetheria_player::{
-    GameGenre, InteractivePlayerSession, LoadedGameProject, MetaSave, NullWindowHost,
-    PlayerConfig, PlayerRuntime, RawInputEvent, RecordingAudioSink, RenderBackendChoice, SaveStore,
+    GameGenre, InteractivePlayerSession, LoadedGameProject, MetaSave, NullWindowHost, PlayerConfig,
+    PlayerRuntime, RawInputEvent, RecordingAudioSink, RenderBackendChoice, SaveStore,
 };
 use core::f32::consts::PI;
 
@@ -121,10 +123,8 @@ fn interactive_session_pauses_sim_engages_low_pass_muffle_and_persists_save() {
         ..PlayerConfig::default()
     };
 
-    let save_dir = std::env::temp_dir().join(format!(
-        "aetheria_session_test_{}",
-        std::process::id()
-    ));
+    let save_dir =
+        std::env::temp_dir().join(format!("aetheria_session_test_{}", std::process::id()));
     let save_path = save_dir.join("slot_a.save.json");
     let store = SaveStore::new(&save_path).expect("valid save path");
 
@@ -194,7 +194,10 @@ fn interactive_session_pauses_sim_engages_low_pass_muffle_and_persists_save() {
         .load_or_default("crypt_roguelike")
         .expect("reload save");
     assert!(reloaded.unlocked_ids.contains(&"test_relic".to_string()));
-    assert_eq!(reloaded.best_clear_ticks.get("floor_01_benchmark"), Some(&420));
+    assert_eq!(
+        reloaded.best_clear_ticks.get("floor_01_benchmark"),
+        Some(&420)
+    );
 
     // Resume via Escape clears muffle and lets simulation advance again.
     host.push_event(RawInputEvent::Key {
@@ -239,6 +242,9 @@ fn cli_binary_supports_project_flag_for_both_games() {
         );
         let stdout = String::from_utf8_lossy(&output.stdout);
         let json: serde_json::Value = serde_json::from_str(&stdout).expect("valid telemetry JSON");
-        assert_eq!(json.get("tick").and_then(|v| v.as_u64()), Some(expected_ticks));
+        assert_eq!(
+            json.get("tick").and_then(|v| v.as_u64()),
+            Some(expected_ticks)
+        );
     }
 }

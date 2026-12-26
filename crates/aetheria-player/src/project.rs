@@ -108,11 +108,10 @@ impl LoadedGameProject {
             .map_err(|report| ProjectLoadError::SpecValidation(report.diagnostics.len()))?;
 
         let genre = detect_genre(&project);
-        let default_level_id = pick_default_level(&project, genre).ok_or_else(|| {
-            ProjectLoadError::NoLevels {
+        let default_level_id =
+            pick_default_level(&project, genre).ok_or_else(|| ProjectLoadError::NoLevels {
                 project_id: project.manifest.project.id.clone(),
-            }
-        })?;
+            })?;
 
         let audio_table = match files.get("tables/audio.toml") {
             Some(src) => parse_audio_table("tables/audio.toml", src).map_err(|diags| {
@@ -206,10 +205,11 @@ pub fn detect_genre(project: &CompiledProject) -> GameGenre {
     let id = project.manifest.project.id.to_ascii_lowercase();
     if bp.contains("gameplay")
         || id.contains("platformer")
-        || project
-            .levels
-            .values()
-            .any(|l| l.tiles.iter().any(|t| t == "one_way_platform" || t == "air"))
+        || project.levels.values().any(|l| {
+            l.tiles
+                .iter()
+                .any(|t| t == "one_way_platform" || t == "air")
+        })
     {
         GameGenre::Platformer
     } else {

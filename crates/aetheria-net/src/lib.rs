@@ -8,24 +8,24 @@ mod error;
 mod protocol;
 mod repro;
 mod session;
+mod telemetry;
 mod transport;
 
 #[cfg(all(feature = "udp-transport", not(target_arch = "wasm32")))]
 mod udp;
 
-pub use config::{
-    FaultProfile, MAX_PLAYERS, MIN_PLAYERS, NetReproRollbackConfig, RollbackConfig,
-};
+pub use config::{FaultProfile, MAX_PLAYERS, MIN_PLAYERS, NetReproRollbackConfig, RollbackConfig};
 pub use cue_buffer::{CueDedupBuffer, CueKey};
 pub use error::NetError;
 pub use protocol::{
     ChecksumFrame, InputPacket, MAX_REDUNDANT_FRAMES_PER_PACKET, NetPacket, WIRE_MAGIC,
     WIRE_PROTOCOL_VERSION, decode_packet, encode_packet,
 };
-pub use repro::{
-    NETREPRO_FORMAT_VERSION, NetReproBundle, NetReproVerifyReport, verify_net_repro,
-};
+pub use repro::{NETREPRO_FORMAT_VERSION, NetReproBundle, NetReproVerifyReport, verify_net_repro};
 pub use session::{RollbackEvent, RollbackSession, RollbackStats};
+pub use telemetry::{
+    ChecksumDeltaRecord, DEFAULT_MAX_CHECKSUM_DELTAS, NetTelemetry, NetTelemetrySnapshot,
+};
 pub use transport::{
     FAULT_RNG_DOMAIN, NetTransport, SimFaultMesh, SimFaultStats, SimFaultTransport,
 };

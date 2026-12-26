@@ -1,13 +1,23 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import zlib from "node:zlib";
 
-const args = process.argv.slice(2);
-let outPath = null;
-for (let i = 0; i < args.length; i++) {
-  if (args[i] === "--out" && i + 1 < args.length) {
-    outPath = resolve(process.cwd(), args[i + 1]);
-    i += 1;
+export const MAX_WASM_GZIP_BYTES = 2 * 1024 * 1024;
+export const MIN_TICKS_PER_SEC = 1_000;
+
+function parseArgs(argv) {
+  let outPath = null;
+  let assertSpeed = false;
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === "--out" && i + 1 < argv.length) {
+      outPath = resolve(process.cwd(), argv[i + 1]);
+      i += 1;
+    } else if (argv[i] === "--assert-speed" || argv[i] === "--bench-speed") {
+      assertSpeed = true;
+    }
   }
+  return { outPath, assertSpeed };
 }
 
 const WASM_PATH = resolve(
@@ -31,8 +41,19 @@ function assert(cond, msg) {
   }
 }
 
-async function main() {
+export async function main(argv = process.argv.slice(2)) {
+  const { outPath, assertSpeed } = parseArgs(argv);
   const wasmBytes = readFileSync(WASM_PATH);
+  const gzipBytes = zlib.gzipSync(wasmBytes, { level: 9 }).byteLength;
+  const pctBudget = ((gzipBytes / MAX_WASM_GZIP_BYTES) * 100).toFixed(1);
+  console.log(
+    `Loaded ${WASM_PATH} (${wasmBytes.byteLength} raw bytes, ${gzipBytes} gzip bytes / ${MAX_WASM_GZIP_BYTES} budget [${pctBudget}%])`,
+  );
+  assert(
+    gzipBytes <= MAX_WASM_GZIP_BYTES,
+    `WASM gzip size ${gzipBytes} bytes exceeds MAX_WASM_GZIP_BYTES (${MAX_WASM_GZIP_BYTES} bytes)`,
+  );
+
   const { instance } = await WebAssembly.instantiate(wasmBytes, {});
   const ex = instance.exports;
 
@@ -52,8 +73,6 @@ async function main() {
       ex.aetheria_dealloc(ptr, bytes.length);
     }
   };
-
-  console.log(`Loaded ${WASM_PATH} (${wasmBytes.byteLength} bytes)`);
 
   // 1. Canonical 10,000-tick cross-platform determinism proof.
   const t0 = performance.now();
@@ -87,11 +106,21 @@ async function main() {
     `10,000-tick WASM benchmark matched all ${EXPECTED_CHECKPOINTS.length}/${EXPECTED_CHECKPOINTS.length} canonical BLAKE3 hashes in ${elapsedMs.toFixed(1)} ms (${ticksPerSec.toFixed(0)} ticks/sec)!`,
   );
 
+  if (assertSpeed) {
+    assert(
+      ticksPerSec >= MIN_TICKS_PER_SEC,
+      `WASM throughput ${ticksPerSec.toFixed(0)} ticks/sec below MIN_TICKS_PER_SEC (${MIN_TICKS_PER_SEC})`,
+    );
+  }
+
   if (outPath) {
     const artifact = {
       arch: "wasm32",
       os: "unknown",
       target: "wasm32-unknown-unknown",
+      wasm_raw_bytes: wasmBytes.byteLength,
+      wasm_gzip_bytes: gzipBytes,
+      max_wasm_gzip_bytes: MAX_WASM_GZIP_BYTES,
       ticks: bench.ticks,
       elapsed_ms: Number(elapsedMs.toFixed(2)),
       ticks_per_sec: Number(ticksPerSec.toFixed(1)),
@@ -172,7 +201,13 @@ async function main() {
   console.log("ABI smoke test PASSED (all 12 exports verified).");
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(err?.message?.includes("ERR_HASH_MISMATCH") ? 4 : 1);
-});
+const isEntrypoint =
+  Boolean(process.argv[1]) &&
+  import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href;
+
+if (isEntrypoint) {
+  main().catch((err) => {
+    console.error(err);
+    process.exit(err?.message?.includes("ERR_HASH_MISMATCH") ? 4 : 1);
+  });
+}

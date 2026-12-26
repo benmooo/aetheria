@@ -8,7 +8,9 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use aetheria_render::{DEFAULT_TICK_HZ, RenderTargetConfig, SurfacePresenter, WgpuSurfacePresenter};
+use aetheria_render::{
+    DEFAULT_TICK_HZ, RenderTargetConfig, SurfacePresenter, WgpuSurfacePresenter,
+};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::{ElementState, MouseButton as WinitMouseButton, WindowEvent};
@@ -223,19 +225,18 @@ impl DesktopApp {
         if self.fullscreen {
             attrs = attrs.with_fullscreen(Some(Fullscreen::Borderless(None)));
         }
-        let window = Arc::new(
-            event_loop
-                .create_window(attrs)
-                .map_err(|err| PlayerError::InvalidConfig(format!("create_window failed: {err}")))?,
-        );
+        let window =
+            Arc::new(event_loop.create_window(attrs).map_err(|err| {
+                PlayerError::InvalidConfig(format!("create_window failed: {err}"))
+            })?);
         let phys = window.inner_size();
         let surf_w = phys.width.max(1);
         let surf_h = phys.height.max(1);
 
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-        let surface = instance.create_surface(Arc::clone(&window)).map_err(|err| {
-            PlayerError::InvalidConfig(format!("create_surface failed: {err}"))
-        })?;
+        let surface = instance
+            .create_surface(Arc::clone(&window))
+            .map_err(|err| PlayerError::InvalidConfig(format!("create_surface failed: {err}")))?;
         let target = RenderTargetConfig {
             width: surf_w,
             height: surf_h,

@@ -106,9 +106,10 @@ mod cli {
             .map_or("crypt_roguelike", |p| p.game_id.as_str())
             .to_string();
         let level_id = args.level.clone().unwrap_or_else(|| {
-            loaded_project
-                .as_ref()
-                .map_or_else(|| "floor_01_hub".to_string(), |p| p.default_level_id.clone())
+            loaded_project.as_ref().map_or_else(
+                || "floor_01_hub".to_string(),
+                |p| p.default_level_id.clone(),
+            )
         });
 
         let save_store = if let Some(save_path) = &args.save {

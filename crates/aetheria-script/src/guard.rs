@@ -6,8 +6,9 @@
 
 use crate::host_api::ScriptHostCore;
 use crate::types::{
-    OwnedScriptWorld, QueuedScriptIntent, ScriptAabb, ScriptError, ScriptHostApi, ScriptInputState,
-    ScriptLimits, ScriptModuleMeta, ScriptTickOutput, ScriptViolation, ScriptWorldView,
+    OwnedScriptWorld, QueuedScriptIntent, ScriptAabb, ScriptBusEvent, ScriptCastShape, ScriptError,
+    ScriptHostApi, ScriptInputState, ScriptLimits, ScriptModuleMeta, ScriptRaycastHit,
+    ScriptShapeCastHit, ScriptTickOutput, ScriptViolation, ScriptWorldView,
 };
 use aetheria_ecs::EntityId;
 use aetheria_math::{Tick, Vec2};
@@ -134,6 +135,41 @@ impl<'a> HostGuard<'a> {
         ScriptHostApi::query_tag(self, tag, max_results)
     }
 
+    /// Executes a bounded read-only raycast query (`ReadWorld` capability).
+    pub fn query_raycast(
+        &mut self,
+        origin: Vec2,
+        dir: Vec2,
+        max_distance: f32,
+        tag: &str,
+        max_results: u32,
+    ) -> Result<Vec<ScriptRaycastHit>, ScriptError> {
+        ScriptHostApi::query_raycast(self, origin, dir, max_distance, tag, max_results)
+    }
+
+    /// Executes a bounded read-only swept shape-cast query (`ReadWorld` capability).
+    pub fn query_shapecast(
+        &mut self,
+        origin: Vec2,
+        dir: Vec2,
+        shape: ScriptCastShape,
+        max_distance: f32,
+        tag: &str,
+        max_results: u32,
+    ) -> Result<Vec<ScriptShapeCastHit>, ScriptError> {
+        ScriptHostApi::query_shapecast(self, origin, dir, shape, max_distance, tag, max_results)
+    }
+
+    /// Reads bounded event bus records matching `kind` with `seq >= since_seq` (`ReadWorld`).
+    pub fn read_bus_events(
+        &mut self,
+        kind: &str,
+        since_seq: u64,
+        max_results: u32,
+    ) -> Result<Vec<ScriptBusEvent>, ScriptError> {
+        ScriptHostApi::read_bus_events(self, kind, since_seq, max_results)
+    }
+
     /// Queues an `apply-impulse` intent (`ApplyImpulse` capability).
     pub fn apply_impulse(&mut self, id: EntityId, dx: f32, dy: f32) -> Result<(), ScriptError> {
         ScriptHostApi::apply_impulse(self, id, dx, dy)
@@ -250,6 +286,49 @@ impl ScriptHostApi for HostGuard<'_> {
 
     fn query_tag(&mut self, tag: &str, max_results: u32) -> Result<Vec<EntityId>, ScriptError> {
         self.core.session(self.world).query_tag(tag, max_results)
+    }
+
+    fn query_raycast(
+        &mut self,
+        origin: Vec2,
+        dir: Vec2,
+        max_distance: f32,
+        tag: &str,
+        max_results: u32,
+    ) -> Result<Vec<ScriptRaycastHit>, ScriptError> {
+        self.core
+            .session(self.world)
+            .query_raycast(origin, dir, max_distance, tag, max_results)
+    }
+
+    fn query_shapecast(
+        &mut self,
+        origin: Vec2,
+        dir: Vec2,
+        shape: ScriptCastShape,
+        max_distance: f32,
+        tag: &str,
+        max_results: u32,
+    ) -> Result<Vec<ScriptShapeCastHit>, ScriptError> {
+        self.core.session(self.world).query_shapecast(
+            origin,
+            dir,
+            shape,
+            max_distance,
+            tag,
+            max_results,
+        )
+    }
+
+    fn read_bus_events(
+        &mut self,
+        kind: &str,
+        since_seq: u64,
+        max_results: u32,
+    ) -> Result<Vec<ScriptBusEvent>, ScriptError> {
+        self.core
+            .session(self.world)
+            .read_bus_events(kind, since_seq, max_results)
     }
 
     fn spawn_prefab(&mut self, prefab: &str, pos: Vec2) -> Result<Option<EntityId>, ScriptError> {

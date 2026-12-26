@@ -15,6 +15,7 @@ mod batch;
 mod camera;
 mod graph;
 mod interpolate;
+mod lighting2d;
 mod parallax;
 mod particles;
 mod postfx;
@@ -22,6 +23,7 @@ mod presentation;
 mod presenter;
 mod profile;
 mod scene;
+mod tilemap;
 mod types;
 mod vfx;
 #[cfg(feature = "wgpu-backend")]
@@ -43,6 +45,12 @@ pub use graph::{
     TransientTextureSpec, build_canonical_render_graph,
 };
 pub use interpolate::interpolate_draw_lists;
+pub use lighting2d::{
+    DEFAULT_NORMAL2D_SHININESS, GpuNormalPointLight2D, MAX_NORMAL2D_LIGHTS, NORMAL2D_PARITY_WGSL,
+    NormalLightEval, NormalPointLight2D, decode_normal_rgba8, encode_normal_rgba8,
+    evaluate_normal_lighting, evaluate_normal_lighting_rgba8, evaluate_normal_point_light,
+    normalize_normal3,
+};
 pub use parallax::{ParallaxLayer, ParallaxStack};
 pub use particles::{DEFAULT_PARTICLE_CAPACITY, Particle, ParticleRingBuffer};
 pub use postfx::{BloomConfig, PostFxConfig, TonemapOperator};
@@ -58,6 +66,9 @@ pub use profile::{
 pub use scene::{
     AtlasRegion, FONT_ATLAS_HEIGHT, FONT_ATLAS_WIDTH, GpuLight2D, GpuOccluder2D, LightingConfig,
     RenderScene, SceneLight2D, ShadowOccluder2D, SpriteAtlas,
+};
+pub use tilemap::{
+    TileBatch, TileCell, TileChunk, TilemapBatcher, cull_tile_chunks, cull_tile_chunks_for_camera,
 };
 pub use types::{
     BLEND_MODE_MASK, BLEND_MODE_SHIFT, BlendMode, EFFECT_FLAG_HIT_FLASH,

@@ -49,7 +49,13 @@ fn make_circle_sprite(w: u32, h: u32, cx: i32, cy: i32, r: i32, fill: [u8; 4]) -
     }
 }
 
-fn make_sine_wav(sample_rate: u32, lead_silence: usize, tone_len: usize, trail_silence: usize, amp: f32) -> Vec<u8> {
+fn make_sine_wav(
+    sample_rate: u32,
+    lead_silence: usize,
+    tone_len: usize,
+    trail_silence: usize,
+    amp: f32,
+) -> Vec<u8> {
     let mut samples = Vec::with_capacity(lead_silence + tone_len + trail_silence);
     samples.extend(std::iter::repeat_n(0.0_f32, lead_silence));
     let two_pi = core::f64::consts::TAU;
@@ -183,8 +189,16 @@ fn alpha_trim_cleans_stray_pixels_and_slices_grid() {
     // Extract tight AABB colliders for both frames.
     let colliders = extract_frame_colliders("hero", &sheet, 16, 16);
     assert_eq!(colliders.len(), 2);
-    assert!(colliders[0].toml_snippet.contains("[colliders.hero.frame_0]"));
-    assert!(colliders[1].toml_snippet.contains("[colliders.hero.frame_1]"));
+    assert!(
+        colliders[0]
+            .toml_snippet
+            .contains("[colliders.hero.frame_0]")
+    );
+    assert!(
+        colliders[1]
+            .toml_snippet
+            .contains("[colliders.hero.frame_1]")
+    );
     // Each TOML snippet must be valid parseable TOML.
     for fc in &colliders {
         let parsed: toml::Value = toml::from_str(&fc.toml_snippet).expect("valid collider TOML");
@@ -311,26 +325,45 @@ fn sobel_normal_map_modes_and_tangent_orientation_match_lighting_2d() {
 
         // Center of flat-colored disc has neutral normal (128, 128, 255).
         let center_idx = ((8 * 17 + 8) * 4) as usize;
-        assert_eq!(&norm.rgba[center_idx..center_idx + 4], &[128, 128, 255, 255]);
+        assert_eq!(
+            &norm.rgba[center_idx..center_idx + 4],
+            &[128, 128, 255, 255]
+        );
 
         // Transparent corner stays neutral with alpha 0.
         assert_eq!(&norm.rgba[0..4], &[128, 128, 255, 0]);
 
         // Left edge of disc tilts LEFT (nx < 0 => R < 128).
         let left_idx = ((8 * 17 + 2) * 4) as usize;
-        assert!(norm.rgba[left_idx] < 128, "mode={mode:?} left R={}", norm.rgba[left_idx]);
+        assert!(
+            norm.rgba[left_idx] < 128,
+            "mode={mode:?} left R={}",
+            norm.rgba[left_idx]
+        );
 
         // Right edge of disc tilts RIGHT (nx > 0 => R > 128).
         let right_idx = ((8 * 17 + 14) * 4) as usize;
-        assert!(norm.rgba[right_idx] > 128, "mode={mode:?} right R={}", norm.rgba[right_idx]);
+        assert!(
+            norm.rgba[right_idx] > 128,
+            "mode={mode:?} right R={}",
+            norm.rgba[right_idx]
+        );
 
         // Top edge of disc tilts UP (+Y up => G > 128, matching lighting_2d.wgsl).
         let top_idx = ((2 * 17 + 8) * 4) as usize;
-        assert!(norm.rgba[top_idx + 1] > 128, "mode={mode:?} top G={}", norm.rgba[top_idx + 1]);
+        assert!(
+            norm.rgba[top_idx + 1] > 128,
+            "mode={mode:?} top G={}",
+            norm.rgba[top_idx + 1]
+        );
 
         // Bottom edge of disc tilts DOWN (-Y up => G < 128).
         let bot_idx = ((14 * 17 + 8) * 4) as usize;
-        assert!(norm.rgba[bot_idx + 1] < 128, "mode={mode:?} bot G={}", norm.rgba[bot_idx + 1]);
+        assert!(
+            norm.rgba[bot_idx + 1] < 128,
+            "mode={mode:?} bot G={}",
+            norm.rgba[bot_idx + 1]
+        );
     }
 }
 
@@ -343,7 +376,8 @@ fn wav_decodes_all_pcm_formats_trims_silence_and_normalizes_peak_and_rms() {
     assert!(pcm8.samples[1] > 0.98);
     assert!(pcm8.samples[2] <= -0.99);
 
-    let pcm24 = decode_wav(&make_raw_wav_pcm24(16_000, &[0, 4_194_304, -4_194_304])).expect("pcm24");
+    let pcm24 =
+        decode_wav(&make_raw_wav_pcm24(16_000, &[0, 4_194_304, -4_194_304])).expect("pcm24");
     assert!((pcm24.samples[1] - 0.5).abs() < 1e-4);
     assert!((pcm24.samples[2] + 0.5).abs() < 1e-4);
 
@@ -351,20 +385,16 @@ fn wav_decodes_all_pcm_formats_trims_silence_and_normalizes_peak_and_rms() {
     assert!((f32w.samples[2] + 0.5).abs() < 1e-6);
 
     // Malformed WAV rejected cleanly.
-    assert!(matches!(decode_wav(b"not a wav"), Err(IngestError::InvalidWav(_))));
+    assert!(matches!(
+        decode_wav(b"not a wav"),
+        Err(IngestError::InvalidWav(_))
+    ));
 
     // Trim silence + peak normalize.
     let raw_bytes = make_sine_wav(16_000, 120, 400, 80, 0.2);
     let wav = decode_wav(&raw_bytes).expect("decode sine");
-    let (peak_wav, peak_stats) = process_wav(
-        &wav,
-        true,
-        0.005,
-        0,
-        AudioNormMode::Peak,
-        -1.0,
-        -18.0,
-    );
+    let (peak_wav, peak_stats) =
+        process_wav(&wav, true, 0.005, 0, AudioNormMode::Peak, -1.0, -18.0);
     assert_eq!(peak_stats.frames_before, 600);
     assert!(peak_stats.trimmed_leading_frames >= 119);
     assert!(peak_stats.trimmed_trailing_frames >= 79);
@@ -372,15 +402,7 @@ fn wav_decodes_all_pcm_formats_trims_silence_and_normalizes_peak_and_rms() {
     assert_eq!(peak_wav.sample_rate, 16_000);
 
     // RMS normalize boosts quiet signal while respecting peak ceiling.
-    let (rms_wav, rms_stats) = process_wav(
-        &wav,
-        true,
-        0.005,
-        0,
-        AudioNormMode::Rms,
-        -1.0,
-        -6.0,
-    );
+    let (rms_wav, rms_stats) = process_wav(&wav, true, 0.005, 0, AudioNormMode::Rms, -1.0, -6.0);
     assert!(rms_stats.gain_applied > 1.0);
     assert!(rms_stats.peak_dbfs_after <= -0.95);
     let roundtrip = decode_wav(&encode_wav_pcm16(&rms_wav).expect("re-encode")).expect("re-decode");
@@ -487,7 +509,11 @@ looping = true
     assert_eq!(run1.files, run2.files);
     for (path, bytes1) in &run1.files {
         let bytes2 = &run2.files[path];
-        assert_eq!(blake3::hash(bytes1), blake3::hash(bytes2), "hash drift on {path}");
+        assert_eq!(
+            blake3::hash(bytes1),
+            blake3::hash(bytes2),
+            "hash drift on {path}"
+        );
     }
 
     // Reversed input order must also yield identical output!
@@ -524,7 +550,8 @@ looping = true
         },
         ..cfg
     };
-    let tight_out = ingest_assets(&inputs, &manifest, &existing_sprites, &tight_cfg).expect("tight");
+    let tight_out =
+        ingest_assets(&inputs, &manifest, &existing_sprites, &tight_cfg).expect("tight");
     assert!(
         tight_out
             .diagnostics
@@ -548,7 +575,12 @@ fn ingest_rejects_path_escape_and_atomic_write_round_trips() {
     let manifest = AssetManifest::default();
     let cfg = IngestConfig::default();
 
-    for bad_path in ["../secret.png", "/etc/passwd.png", "C:\\Windows\\a.png", "assets/\0bad.png"] {
+    for bad_path in [
+        "../secret.png",
+        "/etc/passwd.png",
+        "C:\\Windows\\a.png",
+        "assets/\0bad.png",
+    ] {
         let err = ingest_assets(
             &[IngestInputFile {
                 id: None,

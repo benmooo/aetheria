@@ -13,6 +13,7 @@ pub mod codecs;
 pub mod dsp;
 pub mod mixer;
 pub mod planner;
+pub mod priority;
 pub mod schema;
 pub mod wav;
 
@@ -26,11 +27,19 @@ pub use backend::{
 };
 #[cfg(feature = "audio-codecs")]
 pub use codecs::{DecodedAudioPcm, decode_audio_bytes};
-pub use dsp::{BiquadFilter, BiquadFilterKind, SchroederReverb, SidechainDucker, StereoBiquadFilter, soft_limit};
+pub use dsp::{
+    BiquadFilter, BiquadFilterKind, SchroederReverb, SidechainDucker, StereoBiquadFilter,
+    soft_limit,
+};
 pub use mixer::{DEFAULT_MIXER_MAX_VOICES, DEFAULT_SAMPLE_RATE, SoftwareMixerBackend};
 pub use planner::{
     AudioPlanner, DEFAULT_GLOBAL_MAX_VOICES, DEFAULT_PRESENTATION_SEED, DEFAULT_VOICE_DURATION_MS,
     DropReason, PlanOutcome, PlannerStats,
+};
+pub use priority::{
+    OCCLUSION_CLOSED_CUTOFF_HZ, OCCLUSION_MIN_GAIN, OCCLUSION_OPEN_CUTOFF_HZ, VoicePlayOptions,
+    VoicePriority, VoiceRuntimeMeta, VoiceStealStats, occlusion_cutoff_hz,
+    occlusion_gain_multiplier, sanitize_occlusion, select_steal_victim,
 };
 pub use schema::{
     AudioBusesSpec, AudioCueDef, AudioTableSpec, BgmTrackDef, audio_table_json_schema,

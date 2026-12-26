@@ -123,8 +123,12 @@ impl SimRunner for MockSim {
                 continue;
             }
             let speed = if f.is_dash() { 3 } else { 1 };
-            self.positions[idx].0 = self.positions[idx].0.wrapping_add(i32::from(f.move_x) * speed);
-            self.positions[idx].1 = self.positions[idx].1.wrapping_add(i32::from(f.move_y) * speed);
+            self.positions[idx].0 = self.positions[idx]
+                .0
+                .wrapping_add(i32::from(f.move_x) * speed);
+            self.positions[idx].1 = self.positions[idx]
+                .1
+                .wrapping_add(i32::from(f.move_y) * speed);
 
             if f.is_dash() {
                 self.dash_counts[idx] = self.dash_counts[idx].wrapping_add(1);
@@ -591,9 +595,7 @@ fn peer_stall_and_reconnect_events_fire_on_lagging_remote() {
 
     // Advance only Peer 0 while Peer 1 stays silent -> Peer 0 must stall.
     for t in 0..20 {
-        let evs = s0
-            .advance_tick(script_input(0, t + 2))
-            .expect("s0 advance");
+        let evs = s0.advance_tick(script_input(0, t + 2)).expect("s0 advance");
         for ev in evs {
             if matches!(ev, RollbackEvent::PeerStalled { player_id: 1, .. }) {
                 saw_stalled = true;
@@ -641,10 +643,10 @@ fn udp_transport_loopback_rollback_session_syncs() {
     t0.register_peer(1, addr1);
     t1.register_peer(0, addr0);
 
-    let mut s0 = RollbackSession::new(MockSim::new(2, 64), t0, RollbackConfig::for_peer(2, 0))
-        .expect("s0");
-    let mut s1 = RollbackSession::new(MockSim::new(2, 64), t1, RollbackConfig::for_peer(2, 1))
-        .expect("s1");
+    let mut s0 =
+        RollbackSession::new(MockSim::new(2, 64), t0, RollbackConfig::for_peer(2, 0)).expect("s0");
+    let mut s1 =
+        RollbackSession::new(MockSim::new(2, 64), t1, RollbackConfig::for_peer(2, 1)).expect("s1");
 
     let mut checksums_ok = 0u64;
     for _ in 0..90 {

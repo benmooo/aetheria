@@ -2,6 +2,7 @@
 
 use aetheria_math::StateHash;
 
+use crate::joint_types::JointId;
 use crate::types::{CollisionFilter, EntityKey, PhysicsError};
 
 /// Deterministic physics simulation backend.
@@ -26,6 +27,12 @@ pub trait PhysicsBackend {
     type RayHit;
     /// Shape overlap query hit result type.
     type OverlapHit;
+    /// Swept shape-cast query hit result type.
+    type ShapeCastHit;
+    /// Joint creation descriptor type.
+    type JointDesc;
+    /// Joint motor configuration descriptor type.
+    type JointMotorDesc;
     /// Canonical collision/sensor event type.
     type Event;
 
@@ -127,6 +134,41 @@ pub trait PhysicsBackend {
         filter: CollisionFilter,
         include_sensors: bool,
     ) -> Vec<Self::OverlapHit>;
+
+    /// Sweeps `shape` from `(position, rotation)` along `dir` up to `max_distance`,
+    /// returning the closest hit if any.
+    #[allow(clippy::too_many_arguments)]
+    fn cast_shape(
+        &self,
+        position: Self::Vector,
+        rotation: Self::Rotation,
+        dir: Self::Vector,
+        shape: &Self::Shape,
+        max_distance: f32,
+        filter: CollisionFilter,
+        include_sensors: bool,
+    ) -> Option<Self::ShapeCastHit>;
+
+    /// Attaches a joint between `entity_a` and `entity_b`, returning its [`JointId`].
+    fn add_joint(
+        &mut self,
+        entity_a: EntityKey,
+        entity_b: EntityKey,
+        desc: Self::JointDesc,
+    ) -> Result<JointId, PhysicsError>;
+
+    /// Removes a previously added joint by its [`JointId`].
+    fn remove_joint(&mut self, joint: JointId) -> Result<(), PhysicsError>;
+
+    /// Configures or updates the motor on an existing revolute or prismatic joint.
+    fn set_joint_motor(
+        &mut self,
+        joint: JointId,
+        motor: Self::JointMotorDesc,
+    ) -> Result<(), PhysicsError>;
+
+    /// Returns the number of live joints registered in this physics world.
+    fn joint_count(&self) -> usize;
 
     /// Encodes the complete authoritative solver state and handle maps to `postcard`
     /// bytes wrapped in a checksummed envelope.

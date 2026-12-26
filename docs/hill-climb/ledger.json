@@ -1,0 +1,497 @@
+{
+  "rubric_version": 2,
+  "max_score": 100,
+  "spins": [
+    {
+      "spin": 0,
+      "timestamp": "2026-12-26T12:36:31.006Z",
+      "summary": "Spin 0 baseline audit before autonomous hill-climbing",
+      "score": 63,
+      "maxScore": 100,
+      "delta": 0,
+      "pillars": [
+        {
+          "id": 1,
+          "name": "Codebase Elegance & Project QA",
+          "earned": 5,
+          "max": 20
+        },
+        {
+          "id": 2,
+          "name": "Core Engine Architecture & Modern Primitives",
+          "earned": 8,
+          "max": 20
+        },
+        {
+          "id": 3,
+          "name": "Modern 2D Presentation, Audio & UI Engine",
+          "earned": 20,
+          "max": 20
+        },
+        {
+          "id": 4,
+          "name": "AI-Native Superpowers & Agent Ergonomics",
+          "earned": 20,
+          "max": 20
+        },
+        {
+          "id": 5,
+          "name": "Cross-Target Scripting, Rollback Netcode & Packaging",
+          "earned": 10,
+          "max": 10
+        },
+        {
+          "id": 6,
+          "name": "CI, Verification Hygiene & Documentation Accuracy",
+          "earned": 0,
+          "max": 10
+        }
+      ],
+      "qa": {
+        "totalProdFiles": 178,
+        "severeCount": 19,
+        "overWarnCount": 26,
+        "excessLoc": 17357,
+        "singleFileMonolithCount": 1,
+        "boundaryViolationCount": 0,
+        "unusedWsDepCount": 1,
+        "worstFile": {
+          "path": "crates/aetheria-wasm/src/lib.rs",
+          "crate": "aetheria-wasm",
+          "loc": 3585
+        }
+      }
+    },
+    {
+      "spin": 1,
+      "rubricVersion": 1,
+      "timestamp": "2026-12-26T13:23:54.600Z",
+      "summary": "Spin 1: fix ai.verify_harness module check, verify 4 decomposed monoliths, complete Pillar 6 CI/docs/wasm-check & ECS hierarchy/change tracking, format workspace",
+      "score": 85.04,
+      "maxScore": 100,
+      "delta": 22.04,
+      "pillars": [
+        {
+          "id": 1,
+          "name": "Codebase Elegance & Project QA",
+          "earned": 10.04,
+          "max": 20
+        },
+        {
+          "id": 2,
+          "name": "Core Engine Architecture & Modern Primitives",
+          "earned": 15,
+          "max": 20
+        },
+        {
+          "id": 3,
+          "name": "Modern 2D Presentation, Audio & UI Engine",
+          "earned": 20,
+          "max": 20
+        },
+        {
+          "id": 4,
+          "name": "AI-Native Superpowers & Agent Ergonomics",
+          "earned": 20,
+          "max": 20
+        },
+        {
+          "id": 5,
+          "name": "Cross-Target Scripting, Rollback Netcode & Packaging",
+          "earned": 10,
+          "max": 10
+        },
+        {
+          "id": 6,
+          "name": "CI, Verification Hygiene & Documentation Accuracy",
+          "earned": 10,
+          "max": 10
+        }
+      ],
+      "qa": {
+        "totalProdFiles": 242,
+        "severeCount": 11,
+        "overWarnCount": 18,
+        "excessLoc": 6460,
+        "singleFileMonolithCount": 0,
+        "boundaryViolationCount": 0,
+        "unusedWsDepCount": 0,
+        "worstFile": {
+          "path": "viewer/src/engine/webgpuPresenter.ts",
+          "crate": "viewer",
+          "loc": 1649
+        }
+      }
+    },
+    {
+      "spin": 2,
+      "rubricVersion": 1,
+      "timestamp": "2026-12-26T13:37:36.977Z",
+      "summary": "Spin 2: implement EventBus & ObserverRegistry in aetheria-ecs, cast_shape & JointDesc/add_joint in aetheria-physics, and decompose rapier2d_backend.rs",
+      "score": 90.25,
+      "maxScore": 100,
+      "delta": 5.21,
+      "pillars": [
+        {
+          "id": 1,
+          "name": "Codebase Elegance & Project QA",
+          "earned": 10.25,
+          "max": 20
+        },
+        {
+          "id": 2,
+          "name": "Core Engine Architecture & Modern Primitives",
+          "earned": 20,
+          "max": 20
+        },
+        {
+          "id": 3,
+          "name": "Modern 2D Presentation, Audio & UI Engine",
+          "earned": 20,
+          "max": 20
+        },
+        {
+          "id": 4,
+          "name": "AI-Native Superpowers & Agent Ergonomics",
+          "earned": 20,
+          "max": 20
+        },
+        {
+          "id": 5,
+          "name": "Cross-Target Scripting, Rollback Netcode & Packaging",
+          "earned": 10,
+          "max": 10
+        },
+        {
+          "id": 6,
+          "name": "CI, Verification Hygiene & Documentation Accuracy",
+          "earned": 10,
+          "max": 10
+        }
+      ],
+      "qa": {
+        "totalProdFiles": 249,
+        "severeCount": 11,
+        "overWarnCount": 17,
+        "excessLoc": 6339,
+        "singleFileMonolithCount": 0,
+        "boundaryViolationCount": 0,
+        "unusedWsDepCount": 0,
+        "worstFile": {
+          "path": "viewer/src/engine/webgpuPresenter.ts",
+          "crate": "viewer",
+          "loc": 1649
+        }
+      }
+    },
+    {
+      "spin": 3,
+      "rubricVersion": 1,
+      "timestamp": "2026-12-26T13:50:32.932Z",
+      "summary": "Spin 3: decompose all 11 severe monoliths and remaining 6 >800 LOC violations into <=600 LOC modules to reach Rubric v1 100/100",
+      "score": 100,
+      "maxScore": 100,
+      "delta": 9.75,
+      "pillars": [
+        {
+          "id": 1,
+          "name": "Codebase Elegance & Project QA",
+          "earned": 20,
+          "max": 20
+        },
+        {
+          "id": 2,
+          "name": "Core Engine Architecture & Modern Primitives",
+          "earned": 20,
+          "max": 20
+        },
+        {
+          "id": 3,
+          "name": "Modern 2D Presentation, Audio & UI Engine",
+          "earned": 20,
+          "max": 20
+        },
+        {
+          "id": 4,
+          "name": "AI-Native Superpowers & Agent Ergonomics",
+          "earned": 20,
+          "max": 20
+        },
+        {
+          "id": 5,
+          "name": "Cross-Target Scripting, Rollback Netcode & Packaging",
+          "earned": 10,
+          "max": 10
+        },
+        {
+          "id": 6,
+          "name": "CI, Verification Hygiene & Documentation Accuracy",
+          "earned": 10,
+          "max": 10
+        }
+      ],
+      "qa": {
+        "totalProdFiles": 309,
+        "severeCount": 0,
+        "overWarnCount": 0,
+        "excessLoc": 0,
+        "singleFileMonolithCount": 0,
+        "boundaryViolationCount": 0,
+        "unusedWsDepCount": 0,
+        "worstFile": {
+          "path": "viewer/src/App.tsx",
+          "crate": "viewer",
+          "loc": 796
+        }
+      }
+    },
+    {
+      "spin": 4,
+      "rubricVersion": 2,
+      "timestamp": "2026-12-26T13:52:25.760Z",
+      "summary": "Spin 4: promote Rubric v2 (100 pts across <=600 LOC craft, modern 2D engine, lighting/audio parity, AI-native superpowers, WIT queries, and CI budget gates)",
+      "score": 9,
+      "maxScore": 100,
+      "delta": 0,
+      "pillars": [
+        {
+          "id": 1,
+          "name": "Strict <= 600 LOC Modularity & Doc Hygiene",
+          "earned": 9,
+          "max": 15
+        },
+        {
+          "id": 2,
+          "name": "Modern 2D Engine Architecture",
+          "earned": 0,
+          "max": 20
+        },
+        {
+          "id": 3,
+          "name": "Modern 2D Presentation, Lighting & Audio",
+          "earned": 0,
+          "max": 20
+        },
+        {
+          "id": 4,
+          "name": "AI-Native Superpowers & Agent Ergonomics",
+          "earned": 0,
+          "max": 25
+        },
+        {
+          "id": 5,
+          "name": "Cross-Target Determinism & Netcode",
+          "earned": 0,
+          "max": 10
+        },
+        {
+          "id": 6,
+          "name": "Continuous Verification & Docs Sync",
+          "earned": 0,
+          "max": 10
+        }
+      ],
+      "qa": {
+        "totalProdFiles": 309,
+        "overTargetCount": 12,
+        "severeCount": 0,
+        "overWarnCount": 0,
+        "excessLoc": 0,
+        "singleFileMonolithCount": 0,
+        "boundaryViolationCount": 0,
+        "unusedWsDepCount": 0,
+        "worstFile": {
+          "path": "viewer/src/App.tsx",
+          "crate": "viewer",
+          "loc": 796
+        }
+      }
+    },
+    {
+      "spin": 5,
+      "rubricVersion": 2,
+      "timestamp": "2026-12-26T14:02:52.027Z",
+      "summary": "Spin 5 (Rubric v2): decompose all remaining >600 LOC files (0 prod files >600 LOC) and enforce deterministic WASM gzip budget gate",
+      "score": 20,
+      "maxScore": 100,
+      "delta": 11,
+      "pillars": [
+        {
+          "id": 1,
+          "name": "Strict <= 600 LOC Modularity & Doc Hygiene",
+          "earned": 15,
+          "max": 15
+        },
+        {
+          "id": 2,
+          "name": "Modern 2D Engine Architecture",
+          "earned": 0,
+          "max": 20
+        },
+        {
+          "id": 3,
+          "name": "Modern 2D Presentation, Lighting & Audio",
+          "earned": 0,
+          "max": 20
+        },
+        {
+          "id": 4,
+          "name": "AI-Native Superpowers & Agent Ergonomics",
+          "earned": 0,
+          "max": 25
+        },
+        {
+          "id": 5,
+          "name": "Cross-Target Determinism & Netcode",
+          "earned": 0,
+          "max": 10
+        },
+        {
+          "id": 6,
+          "name": "Continuous Verification & Docs Sync",
+          "earned": 5,
+          "max": 10
+        }
+      ],
+      "qa": {
+        "totalProdFiles": 339,
+        "overTargetCount": 0,
+        "severeCount": 0,
+        "overWarnCount": 0,
+        "excessLoc": 0,
+        "singleFileMonolithCount": 0,
+        "boundaryViolationCount": 0,
+        "unusedWsDepCount": 0,
+        "worstFile": {
+          "path": "viewer/src/components/ABCompareView.tsx",
+          "crate": "viewer",
+          "loc": 594
+        }
+      }
+    },
+    {
+      "spin": 6,
+      "rubricVersion": 2,
+      "timestamp": "2026-12-26T16:07:56.250Z",
+      "summary": "Spin 6 (Rubric v2): crate docs, ECS query2, char controller, joint motors, opt-in hierarchy, Normal2D lighting parity, tilemap batcher, camera framing, audio priority/occlusion, WIT queries/events, net telemetry",
+      "score": 70,
+      "maxScore": 100,
+      "delta": 50,
+      "pillars": [
+        {
+          "id": 1,
+          "name": "Strict <= 600 LOC Modularity & Doc Hygiene",
+          "earned": 15,
+          "max": 15
+        },
+        {
+          "id": 2,
+          "name": "Modern 2D Engine Architecture",
+          "earned": 20,
+          "max": 20
+        },
+        {
+          "id": 3,
+          "name": "Modern 2D Presentation, Lighting & Audio",
+          "earned": 20,
+          "max": 20
+        },
+        {
+          "id": 4,
+          "name": "AI-Native Superpowers & Agent Ergonomics",
+          "earned": 0,
+          "max": 25
+        },
+        {
+          "id": 5,
+          "name": "Cross-Target Determinism & Netcode",
+          "earned": 10,
+          "max": 10
+        },
+        {
+          "id": 6,
+          "name": "Continuous Verification & Docs Sync",
+          "earned": 5,
+          "max": 10
+        }
+      ],
+      "qa": {
+        "totalProdFiles": 352,
+        "overTargetCount": 0,
+        "severeCount": 0,
+        "overWarnCount": 0,
+        "excessLoc": 0,
+        "singleFileMonolithCount": 0,
+        "boundaryViolationCount": 0,
+        "unusedWsDepCount": 0,
+        "worstFile": {
+          "path": "crates/aetheria-audio/src/mixer/mixer_impl.rs",
+          "crate": "aetheria-audio",
+          "loc": 599
+        }
+      }
+    },
+    {
+      "spin": 7,
+      "rubricVersion": 2,
+      "timestamp": "2026-12-26T16:29:50.939Z",
+      "summary": "Spin 7 (Rubric v2 100/100): CausalTrace & world.trace, SpatialNavHint, invariant bisector, atomic world.batch, WASM i64/u64 parity, and Rubric v2 docs sync",
+      "score": 100,
+      "maxScore": 100,
+      "delta": 30,
+      "pillars": [
+        {
+          "id": 1,
+          "name": "Strict <= 600 LOC Modularity & Doc Hygiene",
+          "earned": 15,
+          "max": 15
+        },
+        {
+          "id": 2,
+          "name": "Modern 2D Engine Architecture",
+          "earned": 20,
+          "max": 20
+        },
+        {
+          "id": 3,
+          "name": "Modern 2D Presentation, Lighting & Audio",
+          "earned": 20,
+          "max": 20
+        },
+        {
+          "id": 4,
+          "name": "AI-Native Superpowers & Agent Ergonomics",
+          "earned": 25,
+          "max": 25
+        },
+        {
+          "id": 5,
+          "name": "Cross-Target Determinism & Netcode",
+          "earned": 10,
+          "max": 10
+        },
+        {
+          "id": 6,
+          "name": "Continuous Verification & Docs Sync",
+          "earned": 10,
+          "max": 10
+        }
+      ],
+      "qa": {
+        "totalProdFiles": 357,
+        "overTargetCount": 0,
+        "severeCount": 0,
+        "overWarnCount": 0,
+        "excessLoc": 0,
+        "singleFileMonolithCount": 0,
+        "boundaryViolationCount": 0,
+        "unusedWsDepCount": 0,
+        "worstFile": {
+          "path": "crates/aetheria-audio/src/mixer/mixer_impl.rs",
+          "crate": "aetheria-audio",
+          "loc": 599
+        }
+      }
+    }
+  ]
+}

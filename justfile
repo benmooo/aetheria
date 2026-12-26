@@ -17,6 +17,9 @@ wasm-slice:
 wasm-determinism:
     node scripts/verify_wasm_determinism.mjs
 
+wasm-budget:
+    cargo build --offline --target wasm32-unknown-unknown --release -p aetheria-wasm && node scripts/verify_wasm_determinism.mjs
+
 determinism-check:
     cargo run --release --bin aetheria-determinism-check -- --verify scripts/canonical_determinism_hashes.json
 
@@ -25,6 +28,18 @@ wasmtime-test:
 
 wgpu-test:
     cargo test -p aetheria-render --features wgpu-backend
+
+audio-codecs-test:
+    cargo test --offline -p aetheria-audio --features audio-codecs
+
+native-desktop-check:
+    cargo check --offline -p aetheria-player --features native-desktop
+
+qa:
+    node scripts/hill_climb_audit.mjs --strict-boundaries
+
+hill-climb:
+    node scripts/hill_climb_audit.mjs
 
 viewer-build:
     cd viewer && bun run typecheck && bun run build
@@ -41,4 +56,4 @@ feature-guard:
     fi; \
     echo "feature-guard: OK (no forbidden rapier2d SIMD features)"
 
-ci: fmt lint feature-guard wasm-check test
+ci: fmt lint feature-guard qa wasm-check test

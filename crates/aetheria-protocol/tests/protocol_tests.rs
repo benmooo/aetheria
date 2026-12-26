@@ -13,7 +13,7 @@ fn command_catalog_and_json_schema_2020_12_are_complete() {
     let catalog = command_catalog();
     assert_eq!(
         catalog.len(),
-        45,
+        47,
         "all 16 namespace tables must be registered"
     );
 
@@ -464,7 +464,7 @@ fn end_to_end_jsonrpc_session_workflow() {
     // 11. spec.schema + world.unload
     let schemas = call(&mut mgr, 16, "spec.schema", json!({ "kind": "all" }));
     assert_eq!(schemas["component_schemas"].as_object().unwrap().len(), 16);
-    assert_eq!(schemas["command_schemas"].as_object().unwrap().len(), 45);
+    assert_eq!(schemas["command_schemas"].as_object().unwrap().len(), 47);
 
     let unloaded = call(
         &mut mgr,
@@ -1191,8 +1191,8 @@ fn horizon6_and_horizon7_protocol_commands_round_trip() {
     assert_eq!(esc.error.unwrap().data.code, ErrorCode::ErrPathEscape);
 
     // 2. bench.agent: list all 12 tasks from workspace benchmarks/agent_tasks.
-    let bench_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../benchmarks/agent_tasks");
+    let bench_dir =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/agent_tasks");
     let listed = sessions.dispatch(
         &JsonRpcRequest::new(
             json!(4),
@@ -1204,7 +1204,11 @@ fn horizon6_and_horizon7_protocol_commands_round_trip() {
         ),
         &caps,
     );
-    assert!(listed.error.is_none(), "bench.agent list failed: {:?}", listed.error);
+    assert!(
+        listed.error.is_none(),
+        "bench.agent list failed: {:?}",
+        listed.error
+    );
     assert_eq!(listed.result.unwrap()["total_tasks"], 12);
 
     // 3. verify.feel: deterministic FeelReport across repeated calls.
@@ -1224,7 +1228,11 @@ fn horizon6_and_horizon7_protocol_commands_round_trip() {
         ),
         &caps,
     );
-    assert!(feel1.error.is_none(), "verify.feel failed: {:?}", feel1.error);
+    assert!(
+        feel1.error.is_none(),
+        "verify.feel failed: {:?}",
+        feel1.error
+    );
     assert_eq!(feel1.result, feel2.result);
 
     // 4. net.session: start -> step -> inspect -> teardown.
@@ -1241,7 +1249,11 @@ fn horizon6_and_horizon7_protocol_commands_round_trip() {
         ),
         &caps,
     );
-    assert!(started.error.is_none(), "net.session start failed: {:?}", started.error);
+    assert!(
+        started.error.is_none(),
+        "net.session start failed: {:?}",
+        started.error
+    );
     let sid = started.result.unwrap()["session_id"]
         .as_str()
         .unwrap()
@@ -1255,7 +1267,11 @@ fn horizon6_and_horizon7_protocol_commands_round_trip() {
         ),
         &caps,
     );
-    assert!(stepped.error.is_none(), "net.session step failed: {:?}", stepped.error);
+    assert!(
+        stepped.error.is_none(),
+        "net.session step failed: {:?}",
+        stepped.error
+    );
     assert_eq!(stepped.result.unwrap()["tick"], 15);
 
     let inspected = sessions.dispatch(
@@ -1294,7 +1310,11 @@ fn horizon6_and_horizon7_protocol_commands_round_trip() {
         ),
         &caps,
     );
-    assert!(fuzz_ok.error.is_none(), "verify.net_fuzz failed: {:?}", fuzz_ok.error);
+    assert!(
+        fuzz_ok.error.is_none(),
+        "verify.net_fuzz failed: {:?}",
+        fuzz_ok.error
+    );
     assert_eq!(fuzz_ok.result.as_ref().unwrap()["passed"], true);
     assert!(fuzz_ok.result.unwrap()["peer_ticks"].as_u64().unwrap() >= 150);
 
@@ -1343,7 +1363,11 @@ fn horizon6_and_horizon7_protocol_commands_round_trip() {
         ),
         &caps,
     );
-    assert!(pkg_ok.error.is_none(), "build.package failed: {:?}", pkg_ok.error);
+    assert!(
+        pkg_ok.error.is_none(),
+        "build.package failed: {:?}",
+        pkg_ok.error
+    );
     let pkg_val = pkg_ok.result.unwrap();
     assert_eq!(pkg_val["size_budget_passed"], true);
     assert_eq!(pkg_val["release_manifest"]["dev_chrome_included"], false);
@@ -1384,7 +1408,11 @@ fn horizon6_and_horizon7_protocol_commands_round_trip() {
         ),
         &caps,
     );
-    assert!(prof.error.is_none(), "profile.capture failed: {:?}", prof.error);
+    assert!(
+        prof.error.is_none(),
+        "profile.capture failed: {:?}",
+        prof.error
+    );
     let prof_val = prof.result.unwrap();
     assert_eq!(prof_val["determinism_verified"], true);
     assert!(prof_val["trace_event_count"].as_u64().unwrap() > 20);
@@ -1421,11 +1449,7 @@ fn spec_validate_loads_disk_project_directories_and_rejects_traversal() {
         );
         let result = resp.result.unwrap();
         assert_eq!(result["ok"], true, "diagnostics for {rel}: {result}");
-        assert!(
-            result["spec_hash"]
-                .as_str()
-                .is_some_and(|h| h.len() == 64)
-        );
+        assert!(result["spec_hash"].as_str().is_some_and(|h| h.len() == 64));
     }
 
     let trav = mgr.dispatch(
@@ -1471,4 +1495,329 @@ fn encode_base64_test(input: &[u8]) -> String {
         }
     }
     out
+}
+
+#[test]
+fn world_trace_tracks_last_step_and_explicit_windows() {
+    use aetheria_protocol::{Capability, lookup_command};
+
+    let meta = lookup_command("world.trace").expect("world.trace registered");
+    assert_eq!(meta.required_capability, Capability::Read);
+    assert!(!meta.mutates_world);
+    assert_eq!(meta.mcp_tool_name, "aetheria_world_trace");
+
+    let mut mgr = SessionManager::new();
+    let all_caps = CapabilitySet::all();
+    let read_only = CapabilitySet::read_only();
+
+    let load = mgr.dispatch(
+        &JsonRpcRequest::new(
+            json!(1),
+            "world.load",
+            json!({
+                "project_path": "embedded://blueprint",
+                "level_id": "floor_01_hub",
+                "seed": 42,
+                "checkpoint_every": 10,
+                "max_retained": 64
+            }),
+        ),
+        &all_caps,
+    );
+    let world_id = load.result.unwrap()["world_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // Immediately after world.load (tick 0 -> 0), read-only world.trace works.
+    let t0 = mgr.dispatch(
+        &JsonRpcRequest::new(json!(2), "world.trace", json!({ "world_id": world_id })),
+        &read_only,
+    );
+    assert!(t0.error.is_none(), "tick 0 trace failed: {:?}", t0.error);
+    let r0 = &t0.result.unwrap()["report"];
+    assert_eq!(r0["from_tick"], 0);
+    assert_eq!(r0["to_tick"], 0);
+    assert_eq!(r0["hash_before"], r0["hash_after"]);
+
+    // Step 3 ticks (non-checkpoint tick 3): prev_snapshot tracks 0 -> 3 automatically.
+    let step = mgr.dispatch(
+        &JsonRpcRequest::new(
+            json!(3),
+            "world.step",
+            json!({
+                "world_id": world_id,
+                "ticks": 3,
+                "inputs": [{
+                    "player_id": 0,
+                    "move_x": 1,
+                    "move_y": 0,
+                    "aim_x": 32767,
+                    "aim_y": 0,
+                    "buttons": 1
+                }]
+            }),
+        ),
+        &all_caps,
+    );
+    assert!(step.error.is_none());
+
+    let t_auto = mgr.dispatch(
+        &JsonRpcRequest::new(json!(4), "world.trace", json!({ "world_id": world_id })),
+        &read_only,
+    );
+    assert!(
+        t_auto.error.is_none(),
+        "auto step trace failed: {:?}",
+        t_auto.error
+    );
+    let r_auto = &t_auto.result.unwrap()["report"];
+    assert_eq!(r_auto["from_tick"], 0);
+    assert_eq!(r_auto["to_tick"], 3);
+    assert_ne!(r_auto["hash_before"], r_auto["hash_after"]);
+    assert!(!r_auto["entity_deltas"].as_array().unwrap().is_empty());
+    assert!(r_auto["summary"].as_str().unwrap().contains("tick 0->3"));
+
+    // Step 7 more ticks to reach checkpoint tick 10, then trace explicit window 0 -> 10.
+    let _ = mgr.dispatch(
+        &JsonRpcRequest::new(
+            json!(5),
+            "world.step",
+            json!({ "world_id": world_id, "ticks": 7 }),
+        ),
+        &all_caps,
+    );
+    let t_win = mgr.dispatch(
+        &JsonRpcRequest::new(
+            json!(6),
+            "world.trace",
+            json!({ "world_id": world_id, "from_tick": 0, "to_tick": 10 }),
+        ),
+        &read_only,
+    );
+    assert!(t_win.error.is_none());
+    let r_win = &t_win.result.unwrap()["report"];
+    assert_eq!(r_win["from_tick"], 0);
+    assert_eq!(r_win["to_tick"], 10);
+
+    // Rewind clears prev_snapshot; tracing at tick 0 falls back cleanly to 0 -> 0 window.
+    let rew = mgr.dispatch(
+        &JsonRpcRequest::new(
+            json!(7),
+            "world.rewind",
+            json!({ "world_id": world_id, "target_tick": 0 }),
+        ),
+        &all_caps,
+    );
+    assert!(rew.error.is_none());
+    let t_after_rew = mgr.dispatch(
+        &JsonRpcRequest::new(json!(8), "world.trace", json!({ "world_id": world_id })),
+        &read_only,
+    );
+    assert!(t_after_rew.error.is_none());
+    assert_eq!(t_after_rew.result.unwrap()["report"]["to_tick"], 0);
+}
+
+#[test]
+fn world_batch_commit_atomic_rollback_dry_run_and_capability_denial() {
+    use aetheria_protocol::{Capability, lookup_command};
+
+    let meta = lookup_command("world.batch").expect("world.batch registered");
+    assert_eq!(meta.required_capability, Capability::Mutate);
+    assert!(meta.mutates_world);
+    assert_eq!(meta.mcp_tool_name, "aetheria_world_batch");
+
+    let mut mgr = SessionManager::new();
+    let all_caps = CapabilitySet::all();
+
+    let load = mgr.dispatch(
+        &JsonRpcRequest::new(
+            json!(1),
+            "world.load",
+            json!({
+                "project_path": "embedded://blueprint",
+                "level_id": "floor_01_hub",
+                "seed": 77
+            }),
+        ),
+        &all_caps,
+    );
+    let load_res = load.result.unwrap();
+    let world_id = load_res["world_id"].as_str().unwrap().to_string();
+    let hash_t0 = load_res["hash"].as_str().unwrap().to_string();
+
+    // 1. Committed batch with world_id auto-injection.
+    let commit_resp = mgr.dispatch(
+        &JsonRpcRequest::new(
+            json!(2),
+            "world.batch",
+            json!({
+                "world_id": world_id,
+                "commands": [
+                    { "method": "world.step", "params": { "ticks": 2 } },
+                    { "method": "entity.query", "params": { "tags": ["player"] } },
+                    { "method": "world.trace", "params": {} }
+                ]
+            }),
+        ),
+        &all_caps,
+    );
+    assert!(commit_resp.error.is_none(), "{:?}", commit_resp.error);
+    let c_res = commit_resp.result.unwrap();
+    assert_eq!(c_res["ok"], true);
+    assert_eq!(c_res["committed"], true);
+    assert_eq!(c_res["rolled_back"], false);
+    assert_eq!(c_res["executed_count"], 3);
+    assert_eq!(c_res["outcomes"][0]["result"]["tick"], 2);
+    assert_eq!(c_res["outcomes"][2]["result"]["report"]["to_tick"], 2);
+
+    let status_after_commit = mgr
+        .dispatch(
+            &JsonRpcRequest::new(json!(3), "world.status", json!({ "world_id": world_id })),
+            &all_caps,
+        )
+        .result
+        .unwrap();
+    assert_eq!(status_after_commit["tick"], 2);
+    let hash_t2 = status_after_commit["hash"].as_str().unwrap().to_string();
+    assert_ne!(hash_t2, hash_t0);
+
+    // 2. dry_run executes and rolls back cleanly.
+    let dry_resp = mgr.dispatch(
+        &JsonRpcRequest::new(
+            json!(4),
+            "world.batch",
+            json!({
+                "world_id": world_id,
+                "dry_run": true,
+                "commands": [
+                    { "method": "world.step", "params": { "ticks": 5 } },
+                    { "method": "world.trace", "params": {} }
+                ]
+            }),
+        ),
+        &all_caps,
+    );
+    assert!(dry_resp.error.is_none(), "{:?}", dry_resp.error);
+    let d_res = dry_resp.result.unwrap();
+    assert_eq!(d_res["ok"], true);
+    assert_eq!(d_res["dry_run"], true);
+    assert_eq!(d_res["committed"], false);
+    assert_eq!(d_res["rolled_back"], true);
+    assert_eq!(d_res["executed_count"], 2);
+    assert_eq!(d_res["outcomes"][0]["result"]["tick"], 7);
+
+    let status_after_dry = mgr
+        .dispatch(
+            &JsonRpcRequest::new(json!(5), "world.status", json!({ "world_id": world_id })),
+            &all_caps,
+        )
+        .result
+        .unwrap();
+    assert_eq!(status_after_dry["tick"], 2);
+    assert_eq!(status_after_dry["hash"], hash_t2);
+
+    // 3. Atomic rollback on item error.
+    let err_resp = mgr.dispatch(
+        &JsonRpcRequest::new(
+            json!(6),
+            "world.batch",
+            json!({
+                "world_id": world_id,
+                "atomic": true,
+                "commands": [
+                    { "method": "world.step", "params": { "ticks": 4 } },
+                    { "method": "world.step", "params": { "world_id": "w_nonexistent", "ticks": 1 } },
+                    { "method": "world.status", "params": {} }
+                ]
+            }),
+        ),
+        &all_caps,
+    );
+    assert!(err_resp.error.is_none(), "{:?}", err_resp.error);
+    let e_res = err_resp.result.unwrap();
+    assert_eq!(e_res["ok"], false);
+    assert_eq!(e_res["committed"], false);
+    assert_eq!(e_res["rolled_back"], true);
+    assert_eq!(e_res["executed_count"], 2);
+    assert_eq!(e_res["outcomes"][0]["ok"], true);
+    assert_eq!(e_res["outcomes"][1]["ok"], false);
+    assert_eq!(e_res["outcomes"][1]["error"]["code"], "ERR_UNKNOWN_WORLD");
+
+    let status_after_err = mgr
+        .dispatch(
+            &JsonRpcRequest::new(json!(7), "world.status", json!({ "world_id": world_id })),
+            &all_caps,
+        )
+        .result
+        .unwrap();
+    assert_eq!(status_after_err["tick"], 2);
+    assert_eq!(status_after_err["hash"], hash_t2);
+
+    // 4. Capability denial inside world.batch (read,mutate lacks admin/export) aborts & rolls back.
+    let limited_caps = CapabilitySet::parse_csv("read,mutate").unwrap();
+    let cap_resp = mgr.dispatch(
+        &JsonRpcRequest::new(
+            json!(8),
+            "world.batch",
+            json!({
+                "world_id": world_id,
+                "atomic": true,
+                "commands": [
+                    { "method": "world.step", "params": { "ticks": 3 } },
+                    { "method": "world.snapshot", "params": {} }
+                ]
+            }),
+        ),
+        &limited_caps,
+    );
+    assert!(cap_resp.error.is_none(), "{:?}", cap_resp.error);
+    let cap_res = cap_resp.result.unwrap();
+    assert_eq!(cap_res["ok"], false);
+    assert_eq!(cap_res["rolled_back"], true);
+    assert_eq!(cap_res["committed"], false);
+    assert_eq!(cap_res["outcomes"][1]["ok"], false);
+    assert_eq!(
+        cap_res["outcomes"][1]["error"]["code"],
+        "ERR_CAPABILITY_DENIED"
+    );
+
+    let status_after_cap = mgr
+        .dispatch(
+            &JsonRpcRequest::new(json!(9), "world.status", json!({ "world_id": world_id })),
+            &all_caps,
+        )
+        .result
+        .unwrap();
+    assert_eq!(status_after_cap["tick"], 2);
+    assert_eq!(status_after_cap["hash"], hash_t2);
+
+    // 5. Nested world.batch and world.load inside atomic batch are rejected.
+    let nested = mgr.dispatch(
+        &JsonRpcRequest::new(
+            json!(10),
+            "world.batch",
+            json!({
+                "commands": [{ "method": "world.batch", "params": { "commands": [] } }]
+            }),
+        ),
+        &all_caps,
+    );
+    assert_eq!(nested.error.unwrap().data.code, ErrorCode::ErrInvalidParams);
+
+    let load_in_atomic = mgr.dispatch(
+        &JsonRpcRequest::new(
+            json!(11),
+            "world.batch",
+            json!({
+                "atomic": true,
+                "commands": [{ "method": "world.load", "params": {} }]
+            }),
+        ),
+        &all_caps,
+    );
+    assert_eq!(
+        load_in_atomic.error.unwrap().data.code,
+        ErrorCode::ErrInvalidParams
+    );
 }

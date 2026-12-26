@@ -5,6 +5,7 @@ pub mod digest;
 pub mod draw_list;
 pub mod font;
 pub mod raster;
+pub mod spatial_nav;
 
 #[cfg(test)]
 mod tests;
@@ -25,6 +26,10 @@ pub use raster::write_png_artifact;
 pub use raster::{
     ContactSheet, ContactSheetLegend, ContactSheetPanel, FrameBuffer, PerceptionError,
     VisualDiffReport, diff_png, render_contact_sheet, render_frame,
+};
+pub use spatial_nav::{
+    SpatialNavConfig, SpatialNavHint, SpatialNavRelation, SpatialNavSummary,
+    compute_spatial_nav_hints,
 };
 
 /// Returns this crate's canonical workspace name.

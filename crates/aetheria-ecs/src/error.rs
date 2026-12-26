@@ -47,6 +47,15 @@ pub enum EcsError {
     #[error("ERR_INVALID_PATCH: {0}")]
     InvalidPatch(String),
 
+    /// Observer cascade flushing exceeded the configured maximum recursion depth.
+    #[error(
+        "ERR_OBSERVER_DEPTH_EXCEEDED: observer flush exceeded maximum cascade depth ({max_depth})"
+    )]
+    ObserverDepthExceeded {
+        /// Maximum allowed observer cascade depth.
+        max_depth: usize,
+    },
+
     /// `postcard` serialization or deserialization failed.
     #[error("postcard serialization error: {0}")]
     Postcard(String),
@@ -80,6 +89,7 @@ impl EcsError {
             Self::SnapshotCorrupt(_) => "ERR_SNAPSHOT_CORRUPT",
             Self::SchemaMismatch { .. } => "ERR_SCHEMA_MISMATCH",
             Self::InvalidPatch(_) => "ERR_INVALID_PATCH",
+            Self::ObserverDepthExceeded { .. } => "ERR_OBSERVER_DEPTH_EXCEEDED",
             Self::Postcard(_) | Self::Json(_) => "ERR_SERIALIZATION",
         }
     }

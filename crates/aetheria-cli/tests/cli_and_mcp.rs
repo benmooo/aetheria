@@ -30,7 +30,7 @@ fn cli_spec_schema_emits_valid_json_schema_2020_12() {
         .get("command_schemas")
         .and_then(Value::as_object)
         .expect("command_schemas object");
-    assert_eq!(schemas.len(), 45);
+    assert_eq!(schemas.len(), 47);
     let comp_schemas = body
         .get("component_schemas")
         .and_then(Value::as_object)
@@ -159,7 +159,7 @@ fn mcp_stdio_child_process_framing_is_clean_and_executes_tools() {
     let tools = parsed[2]["result"]["tools"]
         .as_array()
         .expect("tools array");
-    assert_eq!(tools.len(), 45);
+    assert_eq!(tools.len(), 47);
     for tool in tools {
         assert!(tool["name"].as_str().is_some());
         assert!(tool["inputSchema"].is_object());
@@ -182,7 +182,7 @@ fn mcp_stdio_child_process_framing_is_clean_and_executes_tools() {
         .as_str()
         .expect("resource text");
     let schema_obj: Value = serde_json::from_str(schema_text).expect("valid schema JSON");
-    assert_eq!(schema_obj.as_object().expect("map").len(), 45);
+    assert_eq!(schema_obj.as_object().expect("map").len(), 47);
 }
 
 #[tokio::test]
@@ -818,14 +818,13 @@ text = "PLAY"
 #[test]
 fn cli_h6_and_h7_subcommands_end_to_end() {
     let seq = TEST_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let tmp =
-        std::env::temp_dir().join(format!("aetheria-h6h7-cli-{}-{seq}", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("aetheria-h6h7-cli-{}-{seq}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp).unwrap();
 
     // 1. aetheria bench agent --list
-    let bench_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../benchmarks/agent_tasks");
+    let bench_dir =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/agent_tasks");
     let bench_out = Command::new(bin())
         .args([
             "--json",
@@ -848,7 +847,17 @@ fn cli_h6_and_h7_subcommands_end_to_end() {
 
     // 2. aetheria verify feel
     let feel_out = Command::new(bin())
-        .args(["--json", "verify", "feel", "--seed", "42", "--seeds", "1", "--max-ticks", "90"])
+        .args([
+            "--json",
+            "verify",
+            "feel",
+            "--seed",
+            "42",
+            "--seeds",
+            "1",
+            "--max-ticks",
+            "90",
+        ])
         .output()
         .expect("run verify feel");
     assert_eq!(feel_out.status.code(), Some(0));
@@ -981,4 +990,90 @@ fn cli_h6_and_h7_subcommands_end_to_end() {
     }
 
     let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn mcp_exposes_world_trace_and_world_batch_end_to_end() {
+    let mut child = Command::new(bin())
+        .args(["mcp", "--stdio"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn aetheria mcp --stdio");
+
+    let mut stdin = child.stdin.take().expect("stdin");
+    let messages = [
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }),
+        json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {
+                "name": "aetheria_world_load",
+                "arguments": { "project_path": "embedded://blueprint", "level_id": "floor_01_hub" }
+            }
+        }),
+        json!({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {
+                "name": "aetheria_world_batch",
+                "arguments": {
+                    "world_id": "w_0001",
+                    "commands": [
+                        { "method": "world.step", "params": { "ticks": 2 } },
+                        { "method": "world.trace", "params": {} }
+                    ]
+                }
+            }
+        }),
+        json!({
+            "jsonrpc": "2.0",
+            "id": 4,
+            "method": "tools/call",
+            "params": {
+                "name": "aetheria_world_trace",
+                "arguments": { "world_id": "w_0001" }
+            }
+        }),
+    ];
+
+    for msg in &messages {
+        let mut line = serde_json::to_string(msg).expect("encode");
+        line.push('\n');
+        stdin.write_all(line.as_bytes()).expect("write stdin");
+    }
+    stdin.flush().expect("flush");
+    drop(stdin);
+
+    let output = child.wait_with_output().expect("wait mcp");
+    assert_eq!(output.status.code(), Some(0));
+
+    let stdout_text = String::from_utf8(output.stdout).expect("utf8 stdout");
+    let parsed: Vec<Value> = stdout_text
+        .lines()
+        .map(|l| serde_json::from_str::<Value>(l).expect("valid JSON-RPC"))
+        .collect();
+    assert_eq!(parsed.len(), 4);
+
+    let tools = parsed[0]["result"]["tools"].as_array().unwrap();
+    assert!(tools.iter().any(|t| t["name"] == "aetheria_world_trace"));
+    assert!(tools.iter().any(|t| t["name"] == "aetheria_world_batch"));
+
+    assert_eq!(parsed[1]["result"]["isError"], false);
+    assert_eq!(parsed[2]["result"]["isError"], false);
+    let batch_sc = &parsed[2]["result"]["structuredContent"];
+    assert_eq!(batch_sc["ok"], true);
+    assert_eq!(batch_sc["committed"], true);
+    assert_eq!(batch_sc["executed_count"], 2);
+    assert_eq!(batch_sc["outcomes"][0]["result"]["tick"], 2);
+    assert_eq!(batch_sc["outcomes"][1]["result"]["report"]["to_tick"], 2);
+
+    assert_eq!(parsed[3]["result"]["isError"], false);
+    let trace_sc = &parsed[3]["result"]["structuredContent"];
+    assert_eq!(trace_sc["world_id"], "w_0001");
+    assert_eq!(trace_sc["report"]["from_tick"], 0);
+    assert_eq!(trace_sc["report"]["to_tick"], 2);
 }

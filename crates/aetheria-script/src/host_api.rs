@@ -1,10 +1,12 @@
 //! Unified capability-gated validation and canonical intent-queuing engine shared by
 //! [`crate::HostGuard`], [`crate::StaticPluginHost`], and `WasmtimeScriptHost` (ADR-0010 §3–§4).
 
+use crate::query_bridge::{exec_query_raycast, exec_query_shapecast, exec_read_bus_events};
 use crate::types::{
-    QueuedScriptIntent, ScriptAabb, ScriptCapability, ScriptError, ScriptHostApi, ScriptInputState,
-    ScriptIntent, ScriptLimits, ScriptModuleMeta, ScriptTickOutput, ScriptViolation,
-    ScriptWorldView, sort_canonical_intents,
+    QueuedScriptIntent, ScriptAabb, ScriptBusEvent, ScriptCapability, ScriptCastShape, ScriptError,
+    ScriptHostApi, ScriptInputState, ScriptIntent, ScriptLimits, ScriptModuleMeta,
+    ScriptRaycastHit, ScriptShapeCastHit, ScriptTickOutput, ScriptViolation, ScriptWorldView,
+    sort_canonical_intents,
 };
 use aetheria_ecs::EntityId;
 use aetheria_ecs::schema::{canonicalize_json, merge_and_validate_patch};
@@ -138,7 +140,10 @@ impl ScriptHostCore {
         });
     }
 
-    fn require_capability(&self, capability: ScriptCapability) -> Result<(), ScriptError> {
+    pub(crate) fn require_capability(
+        &self,
+        capability: ScriptCapability,
+    ) -> Result<(), ScriptError> {
         if self.meta.has_capability(capability) {
             return Ok(());
         }
@@ -148,7 +153,7 @@ impl ScriptHostCore {
         })
     }
 
-    fn validate_f32(&mut self, value: f32, field: &str) -> Result<f32, ScriptError> {
+    pub(crate) fn validate_f32(&mut self, value: f32, field: &str) -> Result<f32, ScriptError> {
         if !value.is_finite() {
             let err = ScriptError::InvalidFloat {
                 field: field.to_string(),
@@ -160,7 +165,7 @@ impl ScriptHostCore {
         Ok(canonicalize_f32(value))
     }
 
-    fn validate_vec2(&mut self, v: Vec2, field: &str) -> Result<Vec2, ScriptError> {
+    pub(crate) fn validate_vec2(&mut self, v: Vec2, field: &str) -> Result<Vec2, ScriptError> {
         let x = self.validate_f32(v.x, &format!("{field}.x"))?;
         let y = self.validate_f32(v.y, &format!("{field}.y"))?;
         Ok(Vec2::new(x, y))
@@ -328,6 +333,55 @@ impl ScriptHostApi for ScriptApiSession<'_> {
         results.sort_unstable();
         results.truncate(clamped_max as usize);
         Ok(results)
+    }
+
+    fn query_raycast(
+        &mut self,
+        origin: Vec2,
+        dir: Vec2,
+        max_distance: f32,
+        tag: &str,
+        max_results: u32,
+    ) -> Result<Vec<ScriptRaycastHit>, ScriptError> {
+        exec_query_raycast(
+            self.core,
+            self.world,
+            origin,
+            dir,
+            max_distance,
+            tag,
+            max_results,
+        )
+    }
+
+    fn query_shapecast(
+        &mut self,
+        origin: Vec2,
+        dir: Vec2,
+        shape: ScriptCastShape,
+        max_distance: f32,
+        tag: &str,
+        max_results: u32,
+    ) -> Result<Vec<ScriptShapeCastHit>, ScriptError> {
+        exec_query_shapecast(
+            self.core,
+            self.world,
+            origin,
+            dir,
+            shape,
+            max_distance,
+            tag,
+            max_results,
+        )
+    }
+
+    fn read_bus_events(
+        &mut self,
+        kind: &str,
+        since_seq: u64,
+        max_results: u32,
+    ) -> Result<Vec<ScriptBusEvent>, ScriptError> {
+        exec_read_bus_events(self.core, self.world, kind, since_seq, max_results)
     }
 
     fn spawn_prefab(&mut self, prefab: &str, pos: Vec2) -> Result<Option<EntityId>, ScriptError> {

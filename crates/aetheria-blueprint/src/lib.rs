@@ -8,6 +8,7 @@
 pub mod benchmark;
 pub mod components;
 pub mod embedded;
+pub mod hierarchy_bridge;
 pub mod hooks;
 pub mod invariants;
 pub mod spawn;
@@ -20,6 +21,7 @@ pub use aetheria_gameplay::{
     apply_damage_bp, move_towards_vec2,
 };
 
+pub use aetheria_ecs::{GlobalTransform2D, HierarchyError, LocalTransform2D, SceneHierarchy};
 pub use benchmark::{
     BENCHMARK_CHECKPOINT_STRIDE, BENCHMARK_LEVEL_ID, BENCHMARK_SEED, BENCHMARK_TOTAL_TICKS,
     BenchmarkResult, BenchmarkStats, build_blueprint_sim, canonical_benchmark_input_script,
@@ -32,6 +34,10 @@ pub use components::{
     register_blueprint_schema,
 };
 pub use embedded::{compile_default_project, default_project_files};
+pub use hierarchy_bridge::{
+    BlueprintHierarchy, global_to_transform2d, propagate_blueprint_hierarchy,
+    propagate_scene_hierarchy, register_blueprint_hierarchy_components, transform2d_to_local,
+};
 pub use hooks::BlueprintHooks;
 pub use invariants::{
     DEFAULT_BOUNDS_MARGIN, DEFAULT_MAX_PENETRATION_DEPTH, check_tick_budget_us,

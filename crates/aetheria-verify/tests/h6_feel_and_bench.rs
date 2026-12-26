@@ -43,7 +43,10 @@ stuck_displacement_epsilon = 0.1
     assert_eq!(bands.sample_stride_ticks, 30);
 
     assert!(FeelBands::from_toml_str("[feel]\nunknown_key = 1\n").is_err());
-    assert!(FeelBands::from_toml_str("[feel]\nttk_p50_min_ticks = 500\nttk_p50_max_ticks = 100\n").is_err());
+    assert!(
+        FeelBands::from_toml_str("[feel]\nttk_p50_min_ticks = 500\nttk_p50_max_ticks = 100\n")
+            .is_err()
+    );
 }
 
 #[test]
@@ -91,7 +94,11 @@ fn wcag_contrast_tier1_rgba_and_hex_helpers() {
     );
     assert_eq!(breakdown.source, "tier1_frame");
     assert!(breakdown.hud_median >= 15.0, "got {}", breakdown.hud_median);
-    assert!(breakdown.actor_median >= 7.0, "got {}", breakdown.actor_median);
+    assert!(
+        breakdown.actor_median >= 7.0,
+        "got {}",
+        breakdown.actor_median
+    );
 }
 
 #[test]
@@ -139,7 +146,11 @@ fn compute_feel_report_aggregates_all_metrics_and_deltas() {
     assert!((baseline.stuck_time_ratio - 0.1).abs() < 1e-6);
     assert!(!baseline.pacing_intensity_curve.is_empty());
     assert_eq!(baseline.contrast_score_wcag, 9.0);
-    assert!(baseline.healthy, "expected healthy report: {:?}", baseline.band_checks);
+    assert!(
+        baseline.healthy,
+        "expected healthy report: {:?}",
+        baseline.band_checks
+    );
 
     let worse = compute_feel_report(
         "test-game",
@@ -260,7 +271,11 @@ fn agent_bench_lists_12_tasks_across_4_categories_and_passes_all_oracles() {
         assert_eq!(committed.passed_tasks, 12);
         assert_eq!(committed.pass_rate, 1.0);
         let c_ids: Vec<&str> = committed.tasks.iter().map(|t| t.task_id.as_str()).collect();
-        let r_ids: Vec<&str> = ref_report.tasks.iter().map(|t| t.task_id.as_str()).collect();
+        let r_ids: Vec<&str> = ref_report
+            .tasks
+            .iter()
+            .map(|t| t.task_id.as_str())
+            .collect();
         assert_eq!(c_ids, r_ids);
         assert!(committed.tasks.iter().all(|t| t.determinism_verified));
     } else {

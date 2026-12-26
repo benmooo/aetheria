@@ -1,0 +1,85 @@
+# Aetheria Hill-Climbing Evaluation Rubric (100 Points)
+
+> **Purpose:** Turn engine polishing into an objective, repeatable, multi-agent **hill-climbing loop** — focused on modern 2D engine craft and AI-native superpowers, independent of shipping playable games.
+
+---
+
+## Rubric v1 (100 Points — Completed at 100.00 / 100.00 in Spin 3)
+
+Rubric v1 tracked the initial engine foundation, decomposition of all `> 800` LOC monoliths, unidirectional simulation dependency boundaries, and CI/docs parity. It reached **`100.00 / 100.00`** in **Spin 3** (`2026-12-26T13:50:32.932Z`) and remains runnable via `node scripts/hill_climb_audit.mjs --rubric 1`.
+
+| Pillar | Weight | Focus | Scoring Mode |
+| :--- | ---: | :--- | :--- |
+| **1. Codebase Elegance & Project QA** | **20 pts** | File modularity (`<= 600` target, `<= 800` max, no `> 1,000` monoliths), no single-file monolith crates, unidirectional dep boundaries, clean workspace manifest | Automated (`scripts/hill_climb_audit.mjs --rubric 1`) |
+| **2. Core Engine Architecture & Modern Primitives** | **20 pts** | Deterministic Sparse-Set ECS, 2D Scene Graph / Transform hierarchy, Component Change Tracking (`changed_since`), `EventBus`/`ObserverRegistry`, `rapier2d` physics queries/shapecasts/joints, fixed-step runner & hot-reloadable specs | Automated evidence checks |
+| **3. Modern 2D Presentation, Audio & UI Engine** | **20 pts** | 7-pass `wgpu` DAG, Normal2D G-buffer, SDF shadows, Bloom/AgX, Material FX, CameraRig, Parallax, Trail VFX, Particles, AnimStateMachine, live `winit` + WebGPU parity, DSP mixer, adaptive music, `symphonia` codecs, `cpal` + WebAudio, declarative UI | Automated evidence checks |
+| **4. AI-Native Superpowers & Agent Ergonomics** | **20 pts** | Bit-exact 3-arch 10k-tick determinism, O(1) rewind & structural tick diffs, 3-tier perception pyramid, single-source-of-truth Protocol/CLI/Daemon/MCP + JSON Schema 2020-12, invariants/reachability/bots/`ddmin`/`FeelReport`/`bench.agent`/`verify.net_fuzz` | Automated evidence checks |
+| **5. Cross-Target Scripting, Rollback Netcode & Packaging** | **10 pts** | WIT `aetheria:sim@0.2.0` (`Wasmtime` / JS bridge / `StaticGuestPlugin`), fuel & NaN canonicalization, `aetheria-net` GGPO rollback + `SimFaultTransport` + UDP + WebRTC, `build.package` + WASM gzip budget + `profile.capture` | Automated evidence checks |
+| **6. CI, Verification Hygiene & Documentation Accuracy** | **10 pts** | `.cargo/config.toml` `wasm-check` covers all 14 wasm-compatible crates, `.github/workflows/ci.yml` gates Project QA + `native-desktop`/`audio-codecs` + H5-H7 crates, `justfile` recipes, accurate status markers in `docs/README.md` | Automated evidence checks |
+
+### Rubric v1 Pillar 1 Breakdown — Project QA & Modularity (20 pts)
+
+Production source scope: `crates/*/src/**/*.rs` and `viewer/src/**/*.{ts,tsx}`, excluding test files (`tests.rs`, `tests_*.rs`, `*.test.ts`, `*.test.tsx`).
+
+File-size tiers:
+- **Target:** `<= 600` LOC
+- **Warning:** `601–800` LOC
+- **Violation:** `> 800` LOC
+- **Severe Monolith:** `> 1,000` LOC
+
+Sub-scores:
+- **No severe monoliths (`> 1,000` LOC)** — `6.0 pts` (deduct `0.5` per file `> 1,000` LOC, floor `0`)
+- **No warning/violation bloat (`> 800` LOC)** — `4.0 pts` (deduct `0.2` per file `> 800` LOC, floor `0`)
+- **No single-file monolith crates** (`src/` with exactly 1 `.rs` file `> 800` LOC) — `2.0 pts` (deduct `1.0` per crate, floor `0`)
+- **Excess LOC budget above 800** — `2.0 pts` (linear penalty vs `15,000` excess LOC ceiling, floor `0`)
+- **Unidirectional dependency boundaries** — `4.0 pts` (binary gate; sim crates `aetheria-math`, `aetheria-ecs`, `aetheria-physics`, `aetheria-spec`, `aetheria-script`, `aetheria-sim`, `aetheria-gameplay` MUST NOT depend on `wgpu`, `winit`, `cpal`, `gilrs`, `tiny-skia`, `tokio`, `aetheria-ui`, `aetheria-audio`, `aetheria-render`, or `aetheria-net`)
+- **Clean workspace manifest** — `2.0 pts` (every `[workspace.dependencies]` key in root `Cargo.toml` is referenced by at least one member crate)
+
+---
+
+## Rubric v2 (100 Points — Active Engine Craft & AI-Native Superpowers)
+
+Promoted once Rubric v1 reached `100.00 / 100.00` via `node scripts/hill_climb_audit.mjs --promote-v2`. Evaluates strict `<= 600` LOC modularity, modern 2D engine primitives, presentation/audio parity, AI-native observability and batching, WIT query/event parity, and deterministic WASM budget gates.
+
+| Pillar | Weight | Checks & Automated Evidence Targets |
+| :--- | ---: | :--- |
+| **P1. Strict `<= 600` LOC Modularity & Doc Hygiene** | **15 pts** | `qa2.target_600_cap` (`8.0` pts: `max(0, 8.0 - overTargetCount * 0.5)`, pass when 0 prod files `> 600` LOC), `qa2.v1_clean` (`4.0` pts: 0 `> 800` LOC, 0 single-file monolith crates, 0 dep boundary violations, 0 unused workspace deps), `qa2.crate_docs` (`3.0` pts: crate-level `//!` docs on every `crates/*/src/lib.rs`) |
+| **P2. Modern 2D Engine Architecture** | **20 pts** | `core2.ecs_query2` (`5.0` pts: deterministic `World::query2` / `Query2` multi-component join in `aetheria-ecs`), `core2.char_controller` (`5.0` pts: `KinematicCharacterController2D` + `move_and_slide` using `cast_shape` in `aetheria-physics`), `core2.joint_motors_limits` (`5.0` pts: `JointMotorDesc` + `set_joint_motor` + motor snapshot parity in `aetheria-physics`), `core2.hierarchy_blueprint` (`5.0` pts: opt-in `propagate_scene_hierarchy` + `SceneHierarchy` wired in `aetheria-sim`/`aetheria-blueprint`, keeping `blueprint_schema_registry()` at 16 components and preserving all 11 canonical determinism hashes) |
+| **P3. Modern 2D Presentation, Lighting & Audio** | **20 pts** | `pres2.normal2d_lighting_parity` (`6.0` pts: `NormalPointLight2D` diffuse/specular point-light shading in both `aetheria-render` and `viewer`), `pres2.tilemap_batcher` (`5.0` pts: `TilemapBatcher` + `cull_tile_chunks` in `aetheria-render`), `pres2.camera_framing` (`4.0` pts: `CameraRig::frame_targets`, `screen_to_world`, and `world_to_screen` in `aetheria-render`), `pres2.audio_priority_occlusion` (`5.0` pts: `VoicePriority` + `occlusion` filter parity in `aetheria-audio` and `viewer`) |
+| **P4. AI-Native Superpowers & Agent Ergonomics** | **25 pts** | `ai2.causal_tick_trace` (`7.0` pts: `CausalTrace` + `TickTraceReport` in `aetheria-sim` + `world.trace` in `aetheria-protocol`), `ai2.spatial_nav_perception` (`6.0` pts: `SpatialNavHint` + `compute_spatial_nav_hints` in `aetheria-perception`), `ai2.invariant_bisector` (`6.0` pts: `bisect_first_violation` + `BisectReport` in `aetheria-verify`), `ai2.mcp_batch_atomic` (`6.0` pts: `world.batch` + `BatchCommandResult` atomic multi-command transaction/dry-run in `aetheria-protocol`) |
+| **P5. Cross-Target Determinism & Netcode** | **10 pts** | `xtarget2.wit_queries_events` (`5.0` pts: `query_raycast`, `query_shapecast`, and `read_bus_events` across `aetheria-script` and `viewer`), `xtarget2.net_telemetry` (`5.0` pts: `NetTelemetry` + `frame_checksum_delta` in `aetheria-net`) |
+| **P6. Continuous Verification & Docs Sync** | **10 pts** | `ci2.wasm_budget_gate` (`5.0` pts: `MAX_WASM_GZIP_BYTES` deterministic WASM gzip size gate in `scripts/verify_wasm_determinism.mjs` + `wasm-budget` recipe in `justfile`), `ci2.rubric_v2_docs` (`5.0` pts: `docs/hill-climb/rubric.md` documents `Rubric v2` and `docs/specs/protocol-and-cli.md` documents `world.trace` and `world.batch`) |
+
+---
+
+## Hard Non-Negotiable Gates (Pass/Fail)
+
+A hill-climb Spin is **rejected** if any of these fail, even if the rubric score increases:
+1. `cargo fmt --all -- --check`
+2. `cargo clippy --offline --workspace --all-targets -- -D warnings`
+3. `cargo wasm-check`
+4. `cargo test --offline --workspace`
+5. `cargo test --offline -p aetheria-script --features wasmtime-host`
+6. `cargo test --offline -p aetheria-audio --features audio-codecs`
+7. `cargo check --offline -p aetheria-player --features native-desktop`
+8. `cargo run --offline --release --bin aetheria-determinism-check -- --verify scripts/canonical_determinism_hashes.json` (0 mismatches)
+9. `cargo build --offline --target wasm32-unknown-unknown --release -p aetheria-wasm && node scripts/verify_wasm_determinism.mjs` (exact 10k-tick parity)
+10. `cd viewer && bun run typecheck && bun run build`
+11. `node scripts/hill_climb_audit.mjs --strict-boundaries` (exit 0)
+12. Zero `unsafe` outside `aetheria-wasm`'s `#[unsafe(no_mangle)]` FFI boundary
+
+---
+
+## Autonomous Hill-Climb Spin Protocol
+
+1. **Measure Before:** Run `node scripts/hill_climb_audit.mjs` to inspect the current scorecard, worst monoliths, failing checks, and the automatically ranked **Next Spin Queue**.
+2. **Select Disjoint Parallel Work:** Assign specialist roles on strictly disjoint file paths:
+   - `project-qa`: Modularity decomposition, dependency boundaries, manifest hygiene, and architecture cleanliness.
+   - `engine-architect`: Core engine primitives (ECS hierarchy, queries, events/observers, physics character controller/joints/motors/shapecasts, rendering/audio/UI parity).
+   - `ai-native-engineer`: Determinism, causal tracing, spatial perception, invariant bisector, protocol/MCP batching, CI gates, and docs accuracy.
+3. **Verify Hard Gates:** Run the complete gate suite (all 12 gates above).
+4. **Accept or Revert:** Accept the Spin **only if**:
+   - Composite score strictly increases (`Δ > 0`) within the active rubric (except the Rubric v2 promotion baseline spin where `Δ = 0.0`),
+   - Zero pillar regresses,
+   - All hard gates pass.
+5. **Record & Queue Next:** Run `node scripts/hill_climb_audit.mjs --record-spin <N> --summary "<summary>"` to append to [ledger.json](ledger.json), write `docs/hill-climb/spins/spin-<NN>.md`, and emit the updated **Next Spin Queue** for immediate continuation.

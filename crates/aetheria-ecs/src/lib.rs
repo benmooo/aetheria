@@ -1,19 +1,33 @@
 //! Deterministic Sparse-Set ECS with stable `EntityId(index, gen)`, min-index
 //! recycling, `BLAKE3`-derived `ComponentTypeId`, canonical snapshots, and diffing.
 
+pub mod change_tracker;
 pub mod commands;
 pub mod diff;
 pub mod entity;
 pub mod error;
+pub mod events;
+pub mod hierarchy;
+pub mod query;
 pub mod schema;
 pub mod snapshot;
 pub mod storage;
 pub mod world;
 
+pub use change_tracker::ChangeTracker;
 pub use commands::{Command, CommandBuffer};
 pub use diff::{DiffMode, ModifiedEntry, WorldDiff, diff_snapshots};
 pub use entity::{DEFAULT_ENTITY_CAP, EntityAllocator, EntityAllocatorState, EntityId};
 pub use error::EcsError;
+pub use events::{
+    ComponentObserver, DEFAULT_MAX_EVENTS_PER_CHANNEL, DEFAULT_MAX_OBSERVER_DEPTH, EventBus,
+    EventRecord, ObserverEvent, ObserverKind, ObserverRegistry,
+};
+pub use hierarchy::{
+    FULL_CIRCLE_MDEG, GlobalTransform2D, HierarchyError, LocalTransform2D, SceneHierarchy,
+    TRANSFORM_SCALE_BP,
+};
+pub use query::{Query2, Query2Item};
 pub use schema::{
     COMPONENT_TYPE_ID_DOMAIN, Component, ComponentMeta, ComponentTypeId, FieldDiff, SchemaRegistry,
     canonicalize_json, diff_json_values, sort_json_keys,

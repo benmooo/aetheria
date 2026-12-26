@@ -41,7 +41,6 @@ aetheria-render = { path = "crates/aetheria-render" }
 aetheria-protocol = { path = "crates/aetheria-protocol" }
 aetheria-audio = { path = "crates/aetheria-audio" }
 aetheria-ui = { path = "crates/aetheria-ui" }
-aetheria-player = { path = "crates/aetheria-player" }
 aetheria-gameplay = { path = "crates/aetheria-gameplay" }
 aetheria-net = { path = "crates/aetheria-net" }
 

@@ -169,8 +169,8 @@ impl CpalAudioSink {
         let sample_rate = config.sample_rate.max(1_000);
         let channels = usize::from(config.channels.max(1));
 
-        let ring_frames = ((sample_rate as u64) * u64::from(DEFAULT_RING_BUFFER_MS) / 1_000)
-            .max(256) as usize;
+        let ring_frames =
+            ((sample_rate as u64) * u64::from(DEFAULT_RING_BUFFER_MS) / 1_000).max(256) as usize;
         let ring = StereoRingBuffer::new(ring_frames);
 
         let err_fn = |err| {

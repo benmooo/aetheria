@@ -243,8 +243,8 @@ pub fn evaluate_tweens(defs: &[UiTweenDef], elapsed_ticks: u64) -> UiTweenSample
     let u = u64::from(TWEEN_UNIT_BP);
     for def in defs {
         let s = evaluate_tween(def, elapsed_ticks);
-        out.alpha_bp = ((u64::from(out.alpha_bp).saturating_mul(u64::from(s.alpha_bp))) / u)
-            .min(u) as u16;
+        out.alpha_bp =
+            ((u64::from(out.alpha_bp).saturating_mul(u64::from(s.alpha_bp))) / u).min(u) as u16;
         out.offset_px = [
             out.offset_px[0].saturating_add(s.offset_px[0]),
             out.offset_px[1].saturating_add(s.offset_px[1]),
@@ -280,7 +280,7 @@ pub fn apply_tween_to_rect(rect: IntRect, sample: UiTweenSample) -> IntRect {
 /// Scales `color.a` by `alpha_bp / 10_000` using integer arithmetic.
 #[inline]
 pub fn apply_tween_to_color(color: Rgba8, alpha_bp: u16) -> Rgba8 {
-    let a = ((u32::from(color.a).saturating_mul(u32::from(alpha_bp.min(10_000))))
-        / TWEEN_UNIT_BP) as u8;
+    let a = ((u32::from(color.a).saturating_mul(u32::from(alpha_bp.min(10_000)))) / TWEEN_UNIT_BP)
+        as u8;
     color.with_alpha(a)
 }

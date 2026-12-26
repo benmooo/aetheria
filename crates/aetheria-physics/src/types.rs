@@ -349,37 +349,18 @@ impl BodyDesc {
 
     /// Validates finite numeric fields.
     pub fn validate(&self) -> Result<(), PhysicsError> {
-        if !self.position.is_finite() {
-            return Err(PhysicsError::NonFiniteInput {
-                context: "body.position",
-            });
-        }
-        if !self.rotation.is_finite() {
-            return Err(PhysicsError::NonFiniteInput {
-                context: "body.rotation",
-            });
-        }
-        if !self.linear_velocity.is_finite() {
-            return Err(PhysicsError::NonFiniteInput {
-                context: "body.linear_velocity",
-            });
-        }
-        if !self.angular_velocity.is_finite() {
-            return Err(PhysicsError::NonFiniteInput {
-                context: "body.angular_velocity",
-            });
-        }
-        if !self.linear_damping.is_finite() || self.linear_damping < 0.0 {
-            return Err(PhysicsError::NonFiniteInput {
-                context: "body.linear_damping",
-            });
-        }
-        if !self.angular_damping.is_finite() || self.angular_damping < 0.0 {
-            return Err(PhysicsError::NonFiniteInput {
-                context: "body.angular_damping",
-            });
-        }
-        Ok(())
+        check_finite(self.position.is_finite(), "body.position")?;
+        check_finite(self.rotation.is_finite(), "body.rotation")?;
+        check_finite(self.linear_velocity.is_finite(), "body.linear_velocity")?;
+        check_finite(self.angular_velocity.is_finite(), "body.angular_velocity")?;
+        check_finite(
+            self.linear_damping.is_finite() && self.linear_damping >= 0.0,
+            "body.linear_damping",
+        )?;
+        check_finite(
+            self.angular_damping.is_finite() && self.angular_damping >= 0.0,
+            "body.angular_damping",
+        )
     }
 }
 
@@ -488,27 +469,28 @@ impl ColliderDesc {
     /// Validates all collider shape and material fields.
     pub fn validate(&self) -> Result<(), PhysicsError> {
         self.shape.validate()?;
-        if !self.offset.is_finite() {
-            return Err(PhysicsError::NonFiniteInput {
-                context: "collider.offset",
-            });
-        }
-        if !self.friction.is_finite() || self.friction < 0.0 {
-            return Err(PhysicsError::NonFiniteInput {
-                context: "collider.friction",
-            });
-        }
-        if !self.restitution.is_finite() || self.restitution < 0.0 {
-            return Err(PhysicsError::NonFiniteInput {
-                context: "collider.restitution",
-            });
-        }
-        if !self.density.is_finite() || self.density < 0.0 {
-            return Err(PhysicsError::NonFiniteInput {
-                context: "collider.density",
-            });
-        }
+        check_finite(self.offset.is_finite(), "collider.offset")?;
+        check_finite(
+            self.friction.is_finite() && self.friction >= 0.0,
+            "collider.friction",
+        )?;
+        check_finite(
+            self.restitution.is_finite() && self.restitution >= 0.0,
+            "collider.restitution",
+        )?;
+        check_finite(
+            self.density.is_finite() && self.density >= 0.0,
+            "collider.density",
+        )
+    }
+}
+
+#[inline]
+fn check_finite(ok: bool, context: &'static str) -> Result<(), PhysicsError> {
+    if ok {
         Ok(())
+    } else {
+        Err(PhysicsError::NonFiniteInput { context })
     }
 }
 

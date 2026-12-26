@@ -20,7 +20,7 @@ Welcome to the architectural and technical specification for **Aetheria** — an
 | ID | Title | Status | Last Updated |
 | :--- | :--- | :--- | :--- |
 | [RFC-0001](rfc/0001-aetheria-architecture.md) | Aetheria — AI-Native Game Engine Architecture & Tech Stack Blueprint | Accepted (Baseline v0.1) | 2026-12-21 |
-| [RFC-0002](rfc/0002-production-runtime-multi-genre-and-rollback.md) | Aetheria v0.2–v0.5 — Production Player Runtime, Multi-Genre Architecture, Agentic Benchmarks & Deterministic Rollback Netcode | Proposed | 2026-12-22 |
+| [RFC-0002](rfc/0002-production-runtime-multi-genre-and-rollback.md) | Aetheria v0.2–v0.5 — Production Player Runtime, Multi-Genre Architecture, Agentic Benchmarks & Deterministic Rollback Netcode | Implemented | 2026-12-22 |
 
 ---
 
@@ -36,10 +36,10 @@ Welcome to the architectural and technical specification for **Aetheria** — an
 | [ADR-0006](adr/0006-verification-harness-and-synthetic-qa.md) | Verification Harness, Reachability Solvers & Synthetic QA | Accepted | Invariants, key-lock BFS/A*, `rayon` bots, `ddmin` minimizer, clustering |
 | [ADR-0007](adr/0007-ecs-memory-model-and-schema-evolution.md) | ECS Memory Model, `EntityId` Recycling & Schema Evolution | Accepted | Sparse-Set, min-index recycling, `ComponentTypeId`, `Commands`, `schema_hash` |
 | [ADR-0008](adr/0008-wgpu-render-graph-and-2d-lighting.md) | Modern `wgpu` Tier-2 Render Graph, Analytical 2D SDF Lighting & PostFX | Accepted | 6-pass DAG, Uber-SDF, 5×7 font atlas, 2D soft shadows, Dual-Kawase bloom, AgX, Lavapipe CI |
-| [ADR-0009](adr/0009-live-player-runtime-2d-art-audio-and-ui.md) | Live Player Runtime, 2D Art/Normal-Map Pipeline, Audio, Declarative UI & Meta Saves | Proposed | H4: `SurfacePresenter`, `Normal2D` G-buffer, MSDF, GPU particles, `aetheria-audio`, `aetheria-ui`, `InputFrame` v2 |
-| [ADR-0010](adr/0010-engine-game-decoupling-and-cross-target-scripting.md) | Engine/Game Decoupling, WIT `aetheria:sim@0.2.0` & Cross-Target Script Parity | Proposed | H5: `aetheria-gameplay`, external `games/`, WIT `@0.2.0`, `StaticGuestPlugin`, platformer proof |
-| [ADR-0011](adr/0011-agentic-benchmarks-asset-pipeline-and-game-feel.md) | E2E Agentic Benchmarks, Automated AI Asset Ingestion & Game-Feel Telemetry | Proposed | H6: 12-task `bench.agent`, `asset.ingest` (CIE76/Sobel/colliders), `verify.feel` `FeelReport` |
-| [ADR-0012](adr/0012-deterministic-rollback-netcode-and-release-engineering.md) | Deterministic Rollback Netcode (`aetheria-net`) & Commercial Release Engineering | Proposed | H7: `RollbackSession`, `SimFaultTransport`, `verify.net_fuzz`, `aetheria build`, `profile.capture` |
+| [ADR-0009](adr/0009-live-player-runtime-2d-art-audio-and-ui.md) | Live Player Runtime, 2D Art/Normal-Map Pipeline, Audio, Declarative UI & Meta Saves | Implemented | H4: `SurfacePresenter`, `Normal2D` G-buffer, MSDF, GPU particles, `aetheria-audio`, `aetheria-ui`, `InputFrame` v2 |
+| [ADR-0010](adr/0010-engine-game-decoupling-and-cross-target-scripting.md) | Engine/Game Decoupling, WIT `aetheria:sim@0.2.0` & Cross-Target Script Parity | Implemented | H5: `aetheria-gameplay`, external `games/`, WIT `@0.2.0`, `StaticGuestPlugin`, platformer proof |
+| [ADR-0011](adr/0011-agentic-benchmarks-asset-pipeline-and-game-feel.md) | E2E Agentic Benchmarks, Automated AI Asset Ingestion & Game-Feel Telemetry | Implemented | H6: 12-task `bench.agent`, `asset.ingest` (CIE76/Sobel/colliders), `verify.feel` `FeelReport` |
+| [ADR-0012](adr/0012-deterministic-rollback-netcode-and-release-engineering.md) | Deterministic Rollback Netcode (`aetheria-net`) & Commercial Release Engineering | Implemented | H7: `RollbackSession`, `SimFaultTransport`, `verify.net_fuzz`, `aetheria build`, `profile.capture` |
 
 ---
 
@@ -51,7 +51,7 @@ Welcome to the architectural and technical specification for **Aetheria** — an
 | [Command Protocol, CLI & Error Taxonomy](specs/protocol-and-cli.md) | Normative v0.1 | 9 namespaces / 36 commands, JSON-RPC envelopes, CLI exit codes, `ERR_*` codes, `Diagnostic` schema |
 | [`aetheria-blueprint` — 2D Action-Roguelike](specs/blueprint-roguelike.md) | Normative v0.1 | Units, `InputFrame`, ECS components, state machines, presentation boundary, 10k-tick benchmark |
 | [CI Pipeline, Compiler Policy & Studio Gates](specs/ci-and-quality-gates.md) | Normative v0.1 | `rust-toolchain.toml`, `clippy.toml`, 8-stage CI matrix, worktree contracts, `tracing` policy |
-| [Horizons 4–7 Execution Spec](specs/horizons-4-to-7-execution-spec.md) | Proposed v0.2 | New crates, TOML/JSON schemas, protocol extensions, wave-by-wave multi-agent Swarm plan (`M5.1`–`M8.3`) |
+| [Horizons 4–7 Execution Spec](specs/horizons-4-to-7-execution-spec.md) | Delivered v0.2 | New crates, TOML/JSON schemas, protocol extensions, wave-by-wave multi-agent Swarm plan (`M5.1`–`M8.3`) |
 
 ---
 
@@ -62,7 +62,16 @@ Welcome to the architectural and technical specification for **Aetheria** — an
 
 ---
 
-## 5. Documentation Governance
+## 5. Hill-Climbing Engine Evaluation
+
+- [Rubric](hill-climb/rubric.md) — Weighted 6-pillar scoring specification (100 points) for QA, core primitives, presentation, agent ergonomics, cross-target packaging, and CI/docs hygiene.
+- [Ledger](hill-climb/ledger.json) — Machine-readable spin history, pillar scores, and QA telemetry.
+- [Spin 0 Baseline](hill-climb/spins/spin-00-baseline.md) — Initial audit snapshot prior to autonomous hill-climbing spins.
+- `scripts/hill_climb_audit.mjs` — Executable audit runner (`--strict-boundaries`, `--json`, `--record-spin`).
+
+---
+
+## 6. Documentation Governance
 
 - **ADR Lifecycle:** `Proposed` → `Accepted` → `Deprecated` / `Superseded by ADR-XXXX`. Once accepted, architectural reversals are recorded as a new ADR rather than silently erasing decision history.
 - **RFC Lifecycle:** `Draft` → `In Review` → `Accepted` → `Implemented`.

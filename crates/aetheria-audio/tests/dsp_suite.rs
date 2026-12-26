@@ -140,8 +140,14 @@ fn schroeder_reverb_produces_decaying_stereo_tail_and_is_deterministic() {
 
     let energy_early = rms(&wet_tail_l[1_000..4_000]);
     let energy_late = rms(&wet_tail_l[5_000..8_000]);
-    assert!(energy_early > 0.005, "expected audible reverb tail, got {energy_early}");
-    assert!(energy_late < energy_early, "reverb tail should decay over time");
+    assert!(
+        energy_early > 0.005,
+        "expected audible reverb tail, got {energy_early}"
+    );
+    assert!(
+        energy_late < energy_early,
+        "reverb tail should decay over time"
+    );
     assert_ne!(
         wet_tail_l[1_200..2_000],
         wet_tail_r[1_200..2_000],
@@ -379,7 +385,10 @@ fn symphonia_audio_codecs_decode_wav_and_reject_corrupt_bytes() {
         })
         .expect("play symphonia-loaded asset");
     let pcm = mixer.render_stereo(1_024);
-    assert!(rms(&pcm) > 0.05, "expected audible energy from symphonia asset");
+    assert!(
+        rms(&pcm) > 0.05,
+        "expected audible energy from symphonia asset"
+    );
 
     assert!(decode_audio_bytes(b"", Some("wav")).is_err());
     assert!(decode_audio_bytes(b"not valid audio data at all", Some("ogg")).is_err());

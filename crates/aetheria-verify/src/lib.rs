@@ -3,6 +3,7 @@
 //! farm sharding, studio worktree contracts, and `ddmin` minimizer.
 
 pub mod agent_bench;
+pub mod bisect;
 pub mod blueprint_bots;
 pub mod error;
 pub mod farm;
@@ -18,6 +19,9 @@ pub mod worktree;
 pub use agent_bench::{
     AGENT_BENCH_SUITE_VERSION, AgentBenchReport, EXPECTED_TASK_COUNT, TaskCategory, TaskManifest,
     TaskMetrics, list_agent_tasks, load_baseline_report, run_agent_bench_suite, run_task_oracle,
+};
+pub use bisect::{
+    BisectReport, BisectResultKind, bisect_first_hash_divergence, bisect_first_violation,
 };
 pub use blueprint_bots::{
     BlueprintSessionStats, FuzzBlueprintBot, ScriptedBlueprintBot, SearchBlueprintBot,

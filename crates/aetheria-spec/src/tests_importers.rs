@@ -103,7 +103,10 @@ fn ldtk_import_compiles_deterministically_with_spawns_collision_and_parallax() {
         Some("right")
     );
     assert_eq!(b1.parallax_layers.len(), 2);
-    assert_eq!(b1.parallax_layers[0].image_path.as_deref(), Some("bg/dawn.png"));
+    assert_eq!(
+        b1.parallax_layers[0].image_path.as_deref(),
+        Some("bg/dawn.png")
+    );
     assert_eq!(b1.parallax_layers[1].parallax_x, 0.25);
 
     // Synthesized TOML re-parses as a valid LevelFile.

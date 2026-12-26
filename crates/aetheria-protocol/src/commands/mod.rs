@@ -1,0 +1,50 @@
+//! Single typed command registry covering all 11 namespaces (38 commands in
+//! `docs/specs/protocol-and-cli.md` §1 and `horizons-4-to-7-execution-spec.md` §3)
+//! with `schemars` 1.x JSON Schema 2020-12 output.
+
+mod audio_ui_params;
+mod batch_trace_params;
+mod perceive_params;
+mod registry;
+mod schemas;
+mod sim_params;
+mod spec_params;
+mod verify_params;
+
+pub use audio_ui_params::{
+    AudioCueSummary, AudioInspectParams, AudioInspectResult, BgmTrackSummary, UiScreenDiagnostic,
+    UiScreenValidationSummary, UiValidateParams, UiValidateResult,
+};
+pub use batch_trace_params::{
+    BatchCommandItem, BatchCommandResult, BatchItemOutcome, WorldBatchParams, WorldTraceParams,
+    WorldTraceResult,
+};
+pub use perceive_params::{
+    PerceiveDiffParams, PerceiveDiffResult, PerceiveDigestParams, PerceiveDigestResult,
+    PerceiveFrameParams, PerceiveFrameResult, SliceCompareParams, SliceCompareResult,
+    SliceExportParams, SliceExportResult,
+};
+pub use registry::{COMMAND_CATALOG, CommandMeta, command_catalog, lookup_command};
+pub use schemas::command_schemas;
+pub use sim_params::{
+    DiffModeWire, EntityDespawnParams, EntityDespawnResult, EntityInspectParams,
+    EntityInspectResult, EntityPatchComponentParams, EntityPatchComponentResult, EntityQueryParams,
+    EntityQueryResult, EntitySpawnParams, EntitySpawnResult, EntitySummary, WorldDiffParams,
+    WorldDiffResult, WorldIdParams, WorldLoadParams, WorldLoadResult, WorldRewindParams,
+    WorldRewindResult, WorldRunParams, WorldRunResult, WorldSnapshotParams, WorldSnapshotResult,
+    WorldStatusResult, WorldStepParams, WorldStepResult, WorldUnloadResult,
+};
+pub use spec_params::{
+    ReplayInspectParams, ReplayInspectResult, ReplayRecordParams, ReplayRecordResult,
+    ReplayVerifyParams, ReplayVerifyResult, ScriptInspectParams, ScriptInspectResult,
+    ScriptListResult, ScriptModuleSummary, ScriptReloadParams, ScriptReloadResult,
+    SpecGuardrailsParams, SpecGuardrailsResult, SpecReloadParams, SpecReloadResult,
+    SpecSchemaParams, SpecSchemaResult, SpecValidateParams, SpecValidateResult,
+    StudioAuditWorktreeParams, StudioAuditWorktreeResult,
+};
+pub use verify_params::{
+    VerifyFarmMergeParams, VerifyFarmMergeResult, VerifyFarmShardParams, VerifyFarmShardResult,
+    VerifyInvariantsParams, VerifyInvariantsResult, VerifyMinimizeParams, VerifyMinimizeResult,
+    VerifyPlaytestParams, VerifyPlaytestResult, VerifyReachabilityParams, VerifyReachabilityResult,
+    VerifySweepParams, VerifySweepResult,
+};

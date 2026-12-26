@@ -14,6 +14,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.100.1"
@@ -31,6 +34,8 @@ jobs:
             echo "Forbidden rapier2d SIMD feature detected!"
             exit 1
           fi
+      - name: Project QA & strict boundary gate
+        run: node scripts/hill_climb_audit.mjs --strict-boundaries
       - name: Check wasm32-unknown-unknown target portability
         run: cargo wasm-check
 
@@ -143,3 +148,15 @@ jobs:
         run: cargo test --workspace
       - name: Run Wasmtime host tests (native-only)
         run: cargo test -p aetheria-script --features wasmtime-host
+      - name: Run H5–H7 crate tests explicitly
+        run: |
+          cargo test -p aetheria-net
+          cargo test -p aetheria-gameplay
+          cargo test -p aetheria-verify
+      - name: Run audio-codecs feature tests
+        run: cargo test -p aetheria-audio --features audio-codecs
+      - name: Install native desktop system libraries (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev
+      - name: Check native-desktop feature build
+        run: cargo check -p aetheria-player --features native-desktop

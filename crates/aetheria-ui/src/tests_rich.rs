@@ -1,11 +1,11 @@
 use aetheria_perception::{DrawShape, Rgba8};
 
 use crate::{
-    IntRect, LayoutOptions, LocaleTable, UiAlignItems, UiDiagnosticSeverity, UiDrawShape, UiEasing,
-    UiJustifyContent, UiTweenDef, UiTweenKind, UiTweenState, UiValidationConfig,
-    apply_tween_to_rect, compute_nine_slice_patches, evaluate_tween, evaluate_tweens,
-    parse_rich_text, parse_ui_screen_toml, solve_layout, solve_layout_at_tick, validate_ui_screen,
-    RichTextSpan,
+    IntRect, LayoutOptions, LocaleTable, RichTextSpan, UiAlignItems, UiDiagnosticSeverity,
+    UiDrawShape, UiEasing, UiJustifyContent, UiTweenDef, UiTweenKind, UiTweenState,
+    UiValidationConfig, apply_tween_to_rect, compute_nine_slice_patches, evaluate_tween,
+    evaluate_tweens, parse_rich_text, parse_ui_screen_toml, solve_layout, solve_layout_at_tick,
+    validate_ui_screen,
 };
 
 #[test]
@@ -103,8 +103,16 @@ nine_slice_px = 4
     ));
 
     let draw_cmds = layout.to_perception_draw_cmds(0);
-    assert!(draw_cmds.iter().any(|c| matches!(c.shape, DrawShape::FillRect { .. })));
-    assert!(draw_cmds.iter().any(|c| matches!(c.shape, DrawShape::StrokeRect { .. })));
+    assert!(
+        draw_cmds
+            .iter()
+            .any(|c| matches!(c.shape, DrawShape::FillRect { .. }))
+    );
+    assert!(
+        draw_cmds
+            .iter()
+            .any(|c| matches!(c.shape, DrawShape::StrokeRect { .. }))
+    );
 }
 
 #[test]
@@ -286,7 +294,11 @@ fn deterministic_tweens_fade_slide_scale_pop_and_easing() {
     };
     // EaseOutBack overshoots past 10_000 mid-flight then settles cleanly at 10_000.
     let s_over = evaluate_tween(&pop, 6);
-    assert!(s_over.scale_bp > 10_000, "expected overshoot, got {}", s_over.scale_bp);
+    assert!(
+        s_over.scale_bp > 10_000,
+        "expected overshoot, got {}",
+        s_over.scale_bp
+    );
     assert_eq!(evaluate_tween(&pop, 10).scale_bp, 10_000);
 
     let slide = UiTweenDef {
@@ -381,7 +393,10 @@ rich_text = true
     ));
     let cmds = layout.to_perception_draw_cmds(0);
     // Inline icon emits FillRect+StrokeRect+Label; bold text emits 2 Label passes.
-    assert!(cmds.iter().any(|c| matches!(c.shape, DrawShape::StrokeRect { .. })));
+    assert!(
+        cmds.iter()
+            .any(|c| matches!(c.shape, DrawShape::StrokeRect { .. }))
+    );
     let label_count = cmds
         .iter()
         .filter(|c| matches!(c.shape, DrawShape::Label { .. }))
@@ -403,8 +418,12 @@ fn both_showcase_game_huds_validate_cleanly_in_en_and_zh() {
         let zh = LocaleTable::from_toml_str(&zh_src).expect("parse zh-CN.toml");
 
         for (name, primary, fallback) in [("en", &en, None), ("zh-CN", &zh, Some(&en))] {
-            let report =
-                validate_ui_screen(&spec, Some(primary), fallback, UiValidationConfig::default());
+            let report = validate_ui_screen(
+                &spec,
+                Some(primary),
+                fallback,
+                UiValidationConfig::default(),
+            );
             let errors: Vec<_> = report
                 .diagnostics
                 .iter()

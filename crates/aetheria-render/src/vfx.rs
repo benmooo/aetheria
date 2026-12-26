@@ -258,10 +258,22 @@ impl TrailEmitter {
 
             quads.push(RibbonQuad {
                 corners: [
-                    [canonicalize_f32(a.x + nx * ha), canonicalize_f32(a.y + ny * ha)],
-                    [canonicalize_f32(a.x - nx * ha), canonicalize_f32(a.y - ny * ha)],
-                    [canonicalize_f32(b.x - nx * hb), canonicalize_f32(b.y - ny * hb)],
-                    [canonicalize_f32(b.x + nx * hb), canonicalize_f32(b.y + ny * hb)],
+                    [
+                        canonicalize_f32(a.x + nx * ha),
+                        canonicalize_f32(a.y + ny * ha),
+                    ],
+                    [
+                        canonicalize_f32(a.x - nx * ha),
+                        canonicalize_f32(a.y - ny * ha),
+                    ],
+                    [
+                        canonicalize_f32(b.x - nx * hb),
+                        canonicalize_f32(b.y - ny * hb),
+                    ],
+                    [
+                        canonicalize_f32(b.x + nx * hb),
+                        canonicalize_f32(b.y + ny * hb),
+                    ],
                 ],
                 u0: canonicalize_f32(i as f32 / denom),
                 u1: canonicalize_f32((i + 1) as f32 / denom),

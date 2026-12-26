@@ -89,7 +89,9 @@ pub fn decode_audio_bytes(
     loop {
         let packet = match format.next_packet() {
             Ok(pkt) => pkt,
-            Err(SymphoniaError::IoError(err)) if err.kind() == std::io::ErrorKind::UnexpectedEof => {
+            Err(SymphoniaError::IoError(err))
+                if err.kind() == std::io::ErrorKind::UnexpectedEof =>
+            {
                 break;
             }
             Err(SymphoniaError::ResetRequired) => {
@@ -110,7 +112,9 @@ pub fn decode_audio_bytes(
         let decoded = match decoder.decode(&packet) {
             Ok(buf) => buf,
             Err(SymphoniaError::DecodeError(_)) => continue,
-            Err(SymphoniaError::IoError(err)) if err.kind() == std::io::ErrorKind::UnexpectedEof => {
+            Err(SymphoniaError::IoError(err))
+                if err.kind() == std::io::ErrorKind::UnexpectedEof =>
+            {
                 break;
             }
             Err(err) => {

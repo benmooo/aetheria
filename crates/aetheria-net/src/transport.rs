@@ -334,10 +334,10 @@ impl NetTransport for SimFaultTransport {
     }
 
     fn poll_recv(&mut self) -> Vec<(u8, Vec<u8>)> {
-        self.mesh
-            .inner
-            .lock()
-            .map_or_else(|_| Vec::new(), |mut guard| guard.poll_for_peer(self.peer_id))
+        self.mesh.inner.lock().map_or_else(
+            |_| Vec::new(),
+            |mut guard| guard.poll_for_peer(self.peer_id),
+        )
     }
 
     fn estimated_rtt_ms(&self, _peer_id: u8) -> u32 {
