@@ -257,6 +257,7 @@ export function scanRepository() {
     protoDocs: readText("docs/specs/protocol-and-cli.md"),
     verifyWasm: readText("scripts/verify_wasm_determinism.mjs"),
     verifyWebBundleBoot: readText("scripts/verify_web_bundle_boot.mjs"),
+    verifyDesktopBundle: readText("scripts/verify_desktop_bundle.mjs"),
     rootCargoToml: readText("Cargo.toml"),
     wasmCargoToml: readText("crates/aetheria-wasm/Cargo.toml"),
     guestSdk: searchProdDirText("crates/aetheria-guest-sdk/src", [".rs"]),
@@ -301,7 +302,11 @@ export function scanRepository() {
     protocolTests: searchDirText("crates/aetheria-protocol/tests", [".rs"]),
     buildPackageProd: readText("crates/aetheria-protocol/src/h6_h7/build_package.rs"),
     netTests: searchDirText("crates/aetheria-net/tests", [".rs"]),
+    netProd: searchProdDirText("crates/aetheria-net/src", [".rs"]),
     netUdpWebrtcSoakTest: readText("crates/aetheria-net/tests/udp_webrtc_soak.rs"),
+    percProd: searchProdDirText("crates/aetheria-perception/src", [".rs"]),
+    percTests: searchDirText("crates/aetheria-perception/tests", [".rs"]),
+    wasmProd: searchProdDirText("crates/aetheria-wasm/src", [".rs"]),
     blueprintPerfBudgetTest: readText("crates/aetheria-blueprint/tests/perf_budget.rs"),
   };
 
