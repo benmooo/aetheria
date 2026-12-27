@@ -4,4 +4,4 @@
 # x86_64, and wasm32-unknown-unknown.
 
 [alias]
-wasm-check = "check --target wasm32-unknown-unknown -p aetheria-math -p aetheria-ecs -p aetheria-physics -p aetheria-spec -p aetheria-script -p aetheria-sim -p aetheria-blueprint -p aetheria-perception -p aetheria-render -p aetheria-audio -p aetheria-ui -p aetheria-gameplay -p aetheria-net -p aetheria-wasm"
+wasm-check = "check --target wasm32-unknown-unknown -p aetheria-math -p aetheria-ecs -p aetheria-physics -p aetheria-spec -p aetheria-script -p aetheria-sim -p aetheria-blueprint -p aetheria-perception -p aetheria-render -p aetheria-audio -p aetheria-ui -p aetheria-gameplay -p aetheria-net -p aetheria-guest-sdk -p aetheria-wasm"

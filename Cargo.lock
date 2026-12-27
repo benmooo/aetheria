@@ -116,6 +116,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "aetheria-guest-sdk"
+version = "0.1.0"
+dependencies = [
+ "aetheria-ecs",
+ "aetheria-math",
+ "aetheria-script",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "aetheria-math"
 version = "0.1.0"
 dependencies = [

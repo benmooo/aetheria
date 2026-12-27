@@ -180,4 +180,11 @@ pub trait PhysicsBackend {
 
     /// Computes a deterministic `BLAKE3` hash over the complete physics state.
     fn state_hash(&self) -> Result<StateHash, PhysicsError>;
+
+    /// Enables or disables Continuous Collision Detection (CCD) for `entity` at runtime.
+    fn set_ccd_enabled(&mut self, entity: EntityKey, enabled: bool) -> Result<(), PhysicsError>;
+
+    /// Returns whether Continuous Collision Detection (CCD) is enabled for `entity`,
+    /// or `None` if `entity` is not registered.
+    fn is_ccd_enabled(&self, entity: EntityKey) -> Option<bool>;
 }

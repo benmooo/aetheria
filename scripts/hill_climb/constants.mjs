@@ -19,6 +19,7 @@ export const SIM_CRATES = [
   "aetheria-script",
   "aetheria-sim",
   "aetheria-gameplay",
+  "aetheria-guest-sdk",
 ];
 
 export const FORBIDDEN_SIM_DEPS = [
@@ -48,5 +49,6 @@ export const EXPECTED_WASM_CHECK_CRATES = [
   "aetheria-ui",
   "aetheria-gameplay",
   "aetheria-net",
+  "aetheria-guest-sdk",
   "aetheria-wasm",
 ];

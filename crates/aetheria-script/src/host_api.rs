@@ -1,6 +1,8 @@
 //! Unified capability-gated validation and canonical intent-queuing engine shared by
 //! [`crate::HostGuard`], [`crate::StaticPluginHost`], and `WasmtimeScriptHost` (ADR-0010 §3–§4).
 
+use crate::host_kv::{exec_kv_get, exec_kv_set};
+use crate::kv_store::ScriptKvStore;
 use crate::query_bridge::{exec_query_raycast, exec_query_shapecast, exec_read_bus_events};
 use crate::types::{
     QueuedScriptIntent, ScriptAabb, ScriptBusEvent, ScriptCapability, ScriptCastShape, ScriptError,
@@ -32,6 +34,7 @@ pub struct ScriptHostCore {
     next_invocation_order: u32,
     pending_intents: Vec<QueuedScriptIntent>,
     violations: Vec<ScriptViolation>,
+    kv_store: ScriptKvStore,
 }
 
 impl ScriptHostCore {
@@ -56,7 +59,19 @@ impl ScriptHostCore {
             next_invocation_order: 0,
             pending_intents: Vec::new(),
             violations: Vec::new(),
+            kv_store: ScriptKvStore::new(),
         }
+    }
+
+    /// Borrows the bounded [`ScriptKvStore`] attached to this host core.
+    #[must_use]
+    pub const fn kv_store(&self) -> &ScriptKvStore {
+        &self.kv_store
+    }
+
+    /// Mutably borrows the bounded [`ScriptKvStore`] attached to this host core.
+    pub fn kv_store_mut(&mut self) -> &mut ScriptKvStore {
+        &mut self.kv_store
     }
 
     /// Borrows this core's [`ScriptModuleMeta`].
@@ -556,5 +571,13 @@ impl ScriptHostApi for ScriptApiSession<'_> {
         self.core.require_capability(ScriptCapability::Rng)?;
         self.core.consume_fuel(1)?;
         Ok(self.world.rng_next_u32(stream))
+    }
+
+    fn kv_get(&mut self, key: &str) -> Result<Option<Vec<u8>>, ScriptError> {
+        exec_kv_get(self.core, key)
+    }
+
+    fn kv_set(&mut self, key: &str, value: &[u8]) -> Result<(), ScriptError> {
+        exec_kv_set(self.core, key, value)
     }
 }

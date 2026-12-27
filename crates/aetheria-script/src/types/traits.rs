@@ -451,6 +451,21 @@ pub trait ScriptHostApi {
     // --- Deterministic subsystem PRNG ---
     /// Draws the next deterministic `u32` from `RngSubsystem::Script(stream)` (`Rng`).
     fn rng_next_u32(&mut self, stream: u32) -> Result<u32, ScriptError>;
+
+    // --- Bounded persistent script key-value store ---
+    /// Reads a bounded script key-value entry (`ReadWorld`).
+    fn kv_get(&mut self, _key: &str) -> Result<Option<Vec<u8>>, ScriptError> {
+        Err(ScriptError::ValidationFailed(
+            "kv_get unsupported".to_string(),
+        ))
+    }
+
+    /// Writes a bounded script key-value entry (`MutateWorld`).
+    fn kv_set(&mut self, _key: &str, _value: &[u8]) -> Result<(), ScriptError> {
+        Err(ScriptError::ValidationFailed(
+            "kv_set unsupported".to_string(),
+        ))
+    }
 }
 
 /// Zero-overhead statically linked guest script trait compiled directly into release binaries

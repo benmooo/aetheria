@@ -740,6 +740,68 @@
           "loc": 599
         }
       }
+    },
+    {
+      "spin": 12,
+      "rubricVersion": 4,
+      "timestamp": "2026-12-27T03:20:19.969Z",
+      "summary": "Spin 12 (Rubric v4 33/100): EngineApp/Plugin lifecycle, NavMesh2D polygon pathfinding, runtime CCD toggle, and aetheria-guest-sdk + ScriptHostApi KV + wasm-check sync",
+      "score": 33,
+      "maxScore": 100,
+      "delta": 23,
+      "pillars": [
+        {
+          "id": 1,
+          "name": "Lightweight Modularity & Runtime Reachability",
+          "earned": 8,
+          "max": 15
+        },
+        {
+          "id": 2,
+          "name": "Unified Runtime & 2D Authoring DX",
+          "earned": 20,
+          "max": 20
+        },
+        {
+          "id": 3,
+          "name": "Live Presentation, Text Shaping & Audio Streaming",
+          "earned": 0,
+          "max": 20
+        },
+        {
+          "id": 4,
+          "name": "Live AI-Native Loop & Hot-Reload Daemon",
+          "earned": 0,
+          "max": 25
+        },
+        {
+          "id": 5,
+          "name": "Real-World Networking & WASM Headroom",
+          "earned": 5,
+          "max": 10
+        },
+        {
+          "id": 6,
+          "name": "Benchmarks, Turnkey Packaging & Native CI",
+          "earned": 0,
+          "max": 10
+        }
+      ],
+      "qa": {
+        "totalProdFiles": 381,
+        "overTargetCount": 0,
+        "severeCount": 0,
+        "overWarnCount": 0,
+        "excessLoc": 0,
+        "singleFileMonolithCount": 0,
+        "boundaryViolationCount": 0,
+        "unusedWsDepCount": 0,
+        "worstFile": {
+          "path": "crates/aetheria-audio/src/mixer/mixer_impl.rs",
+          "crate": "aetheria-audio",
+          "loc": 599
+        }
+      }
     }
   ]
 }

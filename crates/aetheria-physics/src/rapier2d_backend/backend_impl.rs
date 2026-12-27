@@ -345,4 +345,29 @@ impl PhysicsBackend for Rapier2dBackend {
     fn state_hash(&self) -> Result<StateHash, PhysicsError> {
         self.state_hash_impl()
     }
+
+    fn set_ccd_enabled(&mut self, entity: EntityKey, enabled: bool) -> Result<(), PhysicsError> {
+        let handle = self
+            .entity_to_body
+            .get(&entity)
+            .copied()
+            .ok_or(PhysicsError::UnknownEntity(entity))?;
+        let body = self
+            .bodies
+            .get_mut(handle)
+            .ok_or(PhysicsError::UnknownEntity(entity))?;
+        if body.is_ccd_enabled() != enabled {
+            body.enable_ccd(enabled);
+            if body.is_sleeping() {
+                body.wake_up(true);
+            }
+        }
+        Ok(())
+    }
+
+    fn is_ccd_enabled(&self, entity: EntityKey) -> Option<bool> {
+        let handle = self.entity_to_body.get(&entity).copied()?;
+        let body = self.bodies.get(handle)?;
+        Some(body.is_ccd_enabled())
+    }
 }

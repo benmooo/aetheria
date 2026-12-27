@@ -6,6 +6,7 @@
 pub mod behavior_ir;
 pub mod guard;
 pub mod host_api;
+mod host_kv;
 pub mod kv_store;
 pub mod query_bridge;
 pub mod registry;

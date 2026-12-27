@@ -1,6 +1,7 @@
 //! Core fixed-timestep simulation runner, input log replay, snapshot ring buffer,
 //! and Time-as-an-API (`run`, `step`, `rewind`, `diff`) surface.
 
+mod app;
 mod error;
 mod events;
 pub mod hierarchy_bridge;
@@ -11,9 +12,11 @@ mod snapshot;
 mod trace;
 
 pub use aetheria_ecs::{
-    FULL_CIRCLE_MDEG, GlobalTransform2D, HierarchyError, LocalTransform2D, SceneHierarchy,
-    TRANSFORM_SCALE_BP,
+    EventBus, EventRecord, FULL_CIRCLE_MDEG, GlobalTransform2D, HierarchyError, LocalTransform2D,
+    SceneHierarchy, ScheduleError, SystemSchedule, SystemStage, TRANSFORM_SCALE_BP,
 };
+pub use aetheria_physics::{CollisionLayerMatrix, SensorEvent, SensorVolume, SensorZone};
+pub use app::{EngineApp, EngineAppBuilder, EnginePlugin, EngineStepOutput};
 pub use error::SimError;
 pub use events::{InvariantViolation, PresentationCue, Severity, SimEvent, TickPhase};
 pub use hierarchy_bridge::{

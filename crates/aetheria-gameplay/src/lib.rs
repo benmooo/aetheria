@@ -9,6 +9,7 @@ pub mod error;
 pub mod inventory_economy;
 pub mod kinematics_platformer;
 pub mod kinematics_topdown;
+pub mod navmesh;
 pub mod spatial_ai;
 pub mod status_effects;
 pub mod timers_hsm;
@@ -38,6 +39,7 @@ pub use kinematics_topdown::{
     TopDownBodyState, TopDownKinematicsConfig, TopDownStepOutput, move_towards_vec2,
     slide_velocity_against_walls, step_topdown_body,
 };
+pub use navmesh::{NavMesh2D, NavMeshPath, NavPolygon, NavPortal, find_navmesh_path};
 pub use spatial_ai::{
     AiFsmConfig, AiFsmOutput, AiFsmState, AiFsmStateData, GridCoord, NavGrid, SpatialAiConfig,
     astar_path, bfs_path, has_line_of_sight, step_ai_fsm,

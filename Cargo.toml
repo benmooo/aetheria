@@ -19,6 +19,7 @@ members = [
     "crates/aetheria-player",
     "crates/aetheria-gameplay",
     "crates/aetheria-net",
+    "crates/aetheria-guest-sdk",
 ]
 
 [workspace.package]
