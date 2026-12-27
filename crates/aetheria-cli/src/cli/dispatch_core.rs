@@ -147,7 +147,7 @@ pub fn run_cli(cli: Cli) -> ExitCode {
                 &caps,
                 &cli.project,
                 cli.json,
-                &format!("verify.{action}"),
+                &format!("verify.{}", action.replace('-', "_")),
                 &raw,
             )
         }

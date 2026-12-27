@@ -91,7 +91,7 @@ pub enum TopCommand {
     },
     /// Invariants, reachability, synthetic QA, minimization, feel, and net fuzz (`verify.*`).
     Verify {
-        /// Subcommand name (`invariants`, `reachability`, `playtest`, `minimize`, `feel`, `net_fuzz`).
+        /// Subcommand name (`invariants`, `reachability`, `playtest`, `minimize`, `feel`, `net_fuzz`, `auto_repair`).
         action: String,
         /// Optional level ID override (used by `verify feel` / `verify net_fuzz`).
         #[arg(long)]
@@ -126,7 +126,7 @@ pub enum TopCommand {
     },
     /// Three-tier perception (`perceive.*`).
     Perceive {
-        /// Subcommand name (`digest`, `frame`, `diff`).
+        /// Subcommand name (`digest`, `frame`, `diff`, `graph`).
         action: String,
         /// JSON parameters object.
         #[command(flatten)]

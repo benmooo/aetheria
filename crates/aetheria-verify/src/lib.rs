@@ -4,6 +4,7 @@
 
 #[cfg(feature = "full")]
 pub mod agent_bench;
+pub mod auto_repair;
 #[cfg(feature = "full")]
 pub mod bisect;
 #[cfg(feature = "full")]
@@ -34,6 +35,10 @@ pub mod worktree;
 pub use agent_bench::{
     AGENT_BENCH_SUITE_VERSION, AgentBenchReport, EXPECTED_TASK_COUNT, TaskCategory, TaskManifest,
     TaskMetrics, list_agent_tasks, load_baseline_report, run_agent_bench_suite, run_task_oracle,
+};
+pub use auto_repair::{
+    AutoRepairConfig, AutoRepairEngine, AutoRepairReport, DEFAULT_MAX_PROPOSALS_PER_ISSUE,
+    DEFAULT_MAX_TOTAL_PROPOSALS, RepairAction, RepairCheck, RepairProposal, VerifiedRepair,
 };
 #[cfg(feature = "full")]
 pub use bisect::{

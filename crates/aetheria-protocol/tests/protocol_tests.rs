@@ -13,7 +13,7 @@ fn command_catalog_and_json_schema_2020_12_are_complete() {
     let catalog = command_catalog();
     assert_eq!(
         catalog.len(),
-        55,
+        57,
         "all 19 namespace tables must be registered"
     );
 
@@ -464,7 +464,7 @@ fn end_to_end_jsonrpc_session_workflow() {
     // 11. spec.schema + world.unload
     let schemas = call(&mut mgr, 16, "spec.schema", json!({ "kind": "all" }));
     assert_eq!(schemas["component_schemas"].as_object().unwrap().len(), 16);
-    assert_eq!(schemas["command_schemas"].as_object().unwrap().len(), 55);
+    assert_eq!(schemas["command_schemas"].as_object().unwrap().len(), 57);
 
     let unloaded = call(
         &mut mgr,

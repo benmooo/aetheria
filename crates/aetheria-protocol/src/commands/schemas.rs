@@ -8,12 +8,12 @@ use serde_json::Value;
 use super::{
     AudioInspectParams, EntityDespawnParams, EntityInspectParams, EntityPatchComponentParams,
     EntityQueryParams, EntitySpawnParams, PcgGenerateParams, PerceiveDiffParams,
-    PerceiveDigestParams, PerceiveFrameParams, QaAuditParams, ReplayInspectParams,
-    ReplayRecordParams, ReplayVerifyParams, ScenePatchParams, ScriptInspectParams,
-    ScriptReloadParams, SliceCompareParams, SliceExportParams, SpecDiffParams,
+    PerceiveDigestParams, PerceiveFrameParams, PerceiveGraphParams, QaAuditParams,
+    ReplayInspectParams, ReplayRecordParams, ReplayVerifyParams, ScenePatchParams,
+    ScriptInspectParams, ScriptReloadParams, SliceCompareParams, SliceExportParams, SpecDiffParams,
     SpecGuardrailsParams, SpecReloadParams, SpecSchemaParams, SpecValidateParams,
-    StudioAuditWorktreeParams, UiInspectParams, UiValidateParams, VerifyBisectParams,
-    VerifyBranchCompareParams, VerifyFarmMergeParams, VerifyFarmShardParams,
+    StudioAuditWorktreeParams, UiInspectParams, UiValidateParams, VerifyAutoRepairParams,
+    VerifyBisectParams, VerifyBranchCompareParams, VerifyFarmMergeParams, VerifyFarmShardParams,
     VerifyInvariantsParams, VerifyMinimizeParams, VerifyPlaytestParams, VerifyReachabilityParams,
     VerifySweepParams, WorldBatchParams, WorldDiffParams, WorldIdParams, WorldLoadParams,
     WorldQueryFilteredParams, WorldRewindParams, WorldRunParams, WorldSnapshotParams,
@@ -73,10 +73,12 @@ pub fn command_schemas() -> BTreeMap<String, Value> {
     insert_schema!("verify.farm_merge", VerifyFarmMergeParams);
     insert_schema!("verify.bisect", VerifyBisectParams);
     insert_schema!("verify.branch_compare", VerifyBranchCompareParams);
+    insert_schema!("verify.auto_repair", VerifyAutoRepairParams);
 
     insert_schema!("perceive.digest", PerceiveDigestParams);
     insert_schema!("perceive.frame", PerceiveFrameParams);
     insert_schema!("perceive.diff", PerceiveDiffParams);
+    insert_schema!("perceive.graph", PerceiveGraphParams);
 
     insert_schema!("slice.export", SliceExportParams);
     insert_schema!("slice.compare", SliceCompareParams);

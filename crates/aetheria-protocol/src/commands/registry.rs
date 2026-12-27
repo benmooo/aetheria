@@ -331,7 +331,15 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         false,
         "Fork two replay branches at a tick and compare hashes, events, and metric deltas."
     ),
-    // perceive (3)
+    cmd_meta!(
+        "verify",
+        "verify.auto_repair",
+        "aetheria_verify_auto_repair",
+        Capability::Mutate,
+        true,
+        "Generate, preflight-verify, rank, and optionally apply deterministic minimal world repairs."
+    ),
+    // perceive (4)
     cmd_meta!(
         "perceive",
         "perceive.digest",
@@ -355,6 +363,14 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         Capability::Read,
         false,
         "Compare baseline vs candidate RGBA/PNG buffers for golden visual diff."
+    ),
+    cmd_meta!(
+        "perceive",
+        "perceive.graph",
+        "aetheria_perceive_graph",
+        Capability::Read,
+        false,
+        "Build deterministic token-budgeted semantic world graph with spatial and reachability edges."
     ),
     // slice (2)
     cmd_meta!(

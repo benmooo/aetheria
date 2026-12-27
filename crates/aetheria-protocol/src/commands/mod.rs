@@ -4,6 +4,7 @@
 
 mod audio_ui_params;
 mod batch_trace_params;
+mod graph_repair_params;
 mod pcg_params;
 mod perceive_params;
 mod qa_spec_query_params;
@@ -22,6 +23,9 @@ pub use audio_ui_params::{
 pub use batch_trace_params::{
     BatchCommandItem, BatchCommandResult, BatchItemOutcome, WorldBatchParams, WorldTraceParams,
     WorldTraceResult,
+};
+pub use graph_repair_params::{
+    PerceiveGraphParams, PerceiveGraphResult, VerifyAutoRepairParams, VerifyAutoRepairResult,
 };
 pub use pcg_params::{
     PcgGenerateParams, PcgGenerateResult, PcgGenerationMetadata, PcgReachability,

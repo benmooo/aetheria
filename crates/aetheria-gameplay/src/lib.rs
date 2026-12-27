@@ -3,11 +3,13 @@
 //! All seven modules are opt-in via [`GameplayModuleConfig`] and composed through
 //! [`GameplayRuntime`] or genre hooks such as [`PlatformerHooks`].
 
+pub mod behavior_tree;
 pub mod bsp_dungeon;
 pub mod combat_core;
 pub mod config;
 pub mod crowd;
 pub mod error;
+pub mod goap;
 pub mod input_buffer;
 pub mod inventory_economy;
 pub mod kinematics_platformer;
@@ -18,6 +20,10 @@ pub mod status_effects;
 pub mod timers_hsm;
 pub mod world_flow;
 
+pub use behavior_tree::{
+    BehaviorTree, BtBlackboard, BtNode, BtNodeKind, BtStatus, BtTrace, BtTraceEvent,
+    DEFAULT_BT_TRACE_CAPACITY,
+};
 pub use bsp_dungeon::{
     BspCorridor, BspDungeon, BspDungeonConfig, BspDungeonGenerator, BspPoint, BspRoom, BspTile,
 };
@@ -33,6 +39,9 @@ pub use config::{
 };
 pub use crowd::{CrowdAgent2D, CrowdStepReport, RvoSolver2D, step_crowd_avoidance};
 pub use error::GameplayError;
+pub use goap::{
+    DEFAULT_GOAP_MAX_EXPANSIONS, GoapAction, GoapError, GoapPlan, GoapPlanner, GoapWorldState,
+};
 pub use input_buffer::{
     ActionGesture, ActionGestureConfig, ActionGestureEvent, ActionGestureKind, CoyoteTimer,
     DEFAULT_CHORD_WINDOW_TICKS, DEFAULT_COYOTE_TIMER_TICKS, DEFAULT_DOUBLE_TAP_WINDOW_TICKS,

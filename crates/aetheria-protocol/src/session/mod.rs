@@ -3,7 +3,9 @@
 //! and `aetheria-render`.
 
 mod audio_ui_ops;
+mod auto_repair_ops;
 mod batch_trace_ops;
+mod graph_ops;
 mod helpers;
 mod pcg_ops;
 mod perceive_ops;
@@ -162,6 +164,7 @@ impl SessionManager {
             "verify.farm_merge" => to_val(self.verify_farm_merge(parse_params(params)?)?),
             "verify.bisect" => to_val(self.verify_bisect(parse_params(params)?)?),
             "verify.branch_compare" => to_val(self.verify_branch_compare(parse_params(params)?)?),
+            "verify.auto_repair" => to_val(self.verify_auto_repair(parse_params(params)?)?),
             // pcg.*
             "pcg.generate" => to_val(self.pcg_generate(parse_params(params)?)?),
             // scene.*
@@ -170,6 +173,7 @@ impl SessionManager {
             "perceive.digest" => to_val(self.perceive_digest(parse_params(params)?)?),
             "perceive.frame" => to_val(self.perceive_frame(parse_params(params)?)?),
             "perceive.diff" => to_val(self.perceive_diff(parse_params(params)?)?),
+            "perceive.graph" => to_val(self.perceive_graph(parse_params(params)?)?),
             // slice.*
             "slice.export" => to_val(self.slice_export(parse_params(params)?)?),
             "slice.compare" => to_val(self.slice_compare(parse_params(params)?)?),

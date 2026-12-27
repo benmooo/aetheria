@@ -7,6 +7,7 @@ pub mod font;
 pub mod raster;
 pub mod spatial_nav;
 pub mod visual_diff;
+pub mod world_graph;
 
 #[cfg(test)]
 mod tests;
@@ -34,6 +35,10 @@ pub use spatial_nav::{
 };
 pub use visual_diff::{
     VisualDiffError, VisualDiffRegion, VisualDiffReport, diff_frames_with_regions,
+};
+pub use world_graph::{
+    SemanticWorldGraph, SemanticWorldGraphConfig, WorldGraphEdge, WorldGraphEdgeKind,
+    WorldGraphNode, build_semantic_world_graph,
 };
 
 /// Returns this crate's canonical workspace name.
