@@ -76,6 +76,30 @@ fn turnkey_web_bundle_emits_bootable_runtime_js_without_dev_chrome() {
     assert!(runtime_js.contains("aetheria_create_world"));
     assert!(runtime_js.contains("aetheria_step"));
     assert!(
+        runtime_js.contains("aetheria_load_apkg"),
+        "runtime.js must call the WASM aetheria_load_apkg export"
+    );
+    assert!(
+        runtime_js.contains("aetheria_load_apkg(apkgPtr, apkgBytes.length)"),
+        "runtime.js must pass packaged assets.apkg bytes into aetheria_load_apkg"
+    );
+    assert!(
+        runtime_js.contains("aetheria_result_ptr()"),
+        "runtime.js must read the WASM loader result JSON"
+    );
+    assert!(
+        runtime_js.contains("wasm_verified"),
+        "runtime.js must expose wasm_verified APKG metadata"
+    );
+    assert!(
+        runtime_js.contains("pack_hash"),
+        "runtime.js must expose the WASM-verified pack_hash"
+    );
+    assert!(
+        runtime_js.contains("window.__AETHERIA_RELEASE__"),
+        "runtime.js must publish release metadata for the boot harness"
+    );
+    assert!(
         runtime_js.contains("assets.apkg"),
         "runtime.js must fetch/validate packaged assets.apkg"
     );

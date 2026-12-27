@@ -15,7 +15,15 @@ use crate::error::{ErrorCode, ProtocolError};
 use crate::session::EMBEDDED_BLUEPRINT_URI;
 
 use super::asset_ingest::map_ingest_err;
+use super::desktop_launcher::{build_desktop_launcher, mark_launcher_executable};
+use super::web_runtime_js::build_release_web_runtime_js;
 use super::{DEFAULT_LICENSE_NOTICE, DEFAULT_MAX_RUNTIME_GZIP_BYTES, read_file_bytes};
+
+/// WASM export invoked by the generated web runtime to verify `assets.apkg`.
+const APKG_LOADER_EXPORT: &str = "aetheria_load_apkg";
+/// WASM symbols the generated standalone web runtime is required to invoke.
+const REQUIRED_WEB_RUNTIME_SYMBOLS: [&str; 3] =
+    ["aetheria_create_world", "aetheria_step", APKG_LOADER_EXPORT];
 
 /// Params for `build.package`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -70,6 +78,9 @@ pub struct ReleaseManifest {
     /// Gzipped runtime WASM size in bytes, when present.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub runtime_gzip_bytes: Option<u64>,
+    /// Relative filename of the generated desktop launcher artifact, when present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launcher_file: Option<String>,
     /// Enforced gzipped runtime WASM budget ceiling in bytes.
     pub max_runtime_gzip_bytes: u64,
     /// `true` when the runtime WASM size check passed (or no WASM artifact was supplied).
@@ -262,8 +273,19 @@ pub fn handle_build_package(p: BuildPackageParams) -> Result<BuildPackageResult,
         size_budget_passed = gzip_len <= max_gzip;
     }
 
+    let mut launcher_file = None;
     if target_name == "web" {
-        let runtime_js = build_release_web_runtime_js(runtime_wasm_file.as_deref());
+        let runtime_js =
+            build_release_web_runtime_js(runtime_wasm_file.as_deref(), APKG_LOADER_EXPORT);
+        if let Some(missing) = REQUIRED_WEB_RUNTIME_SYMBOLS
+            .iter()
+            .find(|symbol| !runtime_js.contains(**symbol))
+        {
+            return Err(ProtocolError::new(
+                ErrorCode::ErrInternal,
+                format!("generated runtime.js missing required export `{missing}`"),
+            ));
+        }
         let _ = write_file_atomic(&canon_out, "runtime.js", runtime_js.as_bytes())
             .map_err(map_ingest_err)?;
         files_written.push("runtime.js".to_string());
@@ -272,6 +294,23 @@ pub fn handle_build_package(p: BuildPackageParams) -> Result<BuildPackageResult,
         let _ =
             write_file_atomic(&canon_out, "index.html", html.as_bytes()).map_err(map_ingest_err)?;
         files_written.push("index.html".to_string());
+    } else if let Some((launcher_name, launcher_contents)) = build_desktop_launcher(
+        target_name,
+        profile,
+        env!("CARGO_PKG_VERSION"),
+        &spec_hash,
+        runtime_wasm_file.as_deref(),
+    ) {
+        let launcher_bytes = launcher_contents.as_bytes();
+        let _ =
+            write_file_atomic(&canon_out, launcher_name, launcher_bytes).map_err(map_ingest_err)?;
+        mark_launcher_executable(&canon_out.join(launcher_name));
+        asset_hashes.insert(
+            launcher_name.to_string(),
+            blake3::hash(launcher_bytes).to_hex().to_string(),
+        );
+        files_written.push(launcher_name.to_string());
+        launcher_file = Some(launcher_name.to_string());
     }
 
     let _ = write_file_atomic(&canon_out, "LICENSE_NOTICE.txt", license_notice.as_bytes())
@@ -291,6 +330,7 @@ pub fn handle_build_package(p: BuildPackageParams) -> Result<BuildPackageResult,
         runtime_wasm_file,
         runtime_wasm_bytes,
         runtime_gzip_bytes,
+        launcher_file,
         max_runtime_gzip_bytes: max_gzip,
         size_budget_passed,
         license_notice,
@@ -422,111 +462,6 @@ fn measure_gzip_size(path: &Path) -> Result<u64, ProtocolError> {
         ));
     }
     Ok(output.stdout.len() as u64)
-}
-
-fn build_release_web_runtime_js(wasm_file: Option<&str>) -> String {
-    let wasm_name = wasm_file.unwrap_or("aetheria_player.wasm");
-    format!(
-        r#"// Aetheria turnkey standalone web runtime (release mode).
-const WIDTH = 640;
-const HEIGHT = 360;
-const TICK_MS = 1000 / 60;
-const LAYER_WORLD = 0x07;
-
-async function boot() {{
-  const canvas = document.getElementById("aetheria-canvas");
-  const ctx = canvas.getContext("2d");
-  const manifest = await (await fetch("./release_manifest.json")).json();
-  const apkgResp = await fetch("./assets.apkg");
-  if (!apkgResp.ok) {{
-    throw new Error(`Failed loading assets.apkg: ${{apkgResp.status}}`);
-  }}
-  const apkgBytes = new Uint8Array(await apkgResp.arrayBuffer());
-  if (apkgBytes.length < 16) {{
-    throw new Error(`Invalid assets.apkg: expected at least 16 header bytes, got ${{apkgBytes.length}}`);
-  }}
-  if (
-    apkgBytes[0] !== 0x41 ||
-    apkgBytes[1] !== 0x50 ||
-    apkgBytes[2] !== 0x4b ||
-    apkgBytes[3] !== 0x47
-  ) {{
-    throw new Error("Invalid assets.apkg: bad magic (expected APKG)");
-  }}
-  const apkgView = new DataView(apkgBytes.buffer, apkgBytes.byteOffset, apkgBytes.byteLength);
-  const apkgVersion = apkgView.getUint16(4, true);
-  const apkgFlags = apkgView.getUint16(6, true);
-  const apkgBlobs = apkgView.getUint32(8, true);
-  const apkgEntries = apkgView.getUint32(12, true);
-  if (apkgVersion !== 1) {{
-    throw new Error(`Invalid assets.apkg: unsupported format version ${{apkgVersion}}`);
-  }}
-  manifest.apkg = {{
-    bytes: apkgBytes.length,
-    version: apkgVersion,
-    flags: apkgFlags,
-    blobs: apkgBlobs,
-    entries: apkgEntries,
-  }};
-  window.__AETHERIA_RELEASE__ = manifest;
-  const wasmResp = await fetch("./{wasm_name}");
-  if (!wasmResp.ok) {{
-    throw new Error(`Failed loading {wasm_name}: ${{wasmResp.status}}`);
-  }}
-  const {{ instance }} = await WebAssembly.instantiate(await wasmResp.arrayBuffer(), {{}});
-  const ex = instance.exports;
-  const enc = new TextEncoder();
-  const writeStr = (str) => {{
-    const bytes = enc.encode(str);
-    const ptr = ex.aetheria_alloc(bytes.length);
-    new Uint8Array(ex.memory.buffer, ptr, bytes.length).set(bytes);
-    return {{ ptr, len: bytes.length }};
-  }};
-  const lvl = writeStr("floor_01_hub");
-  const world = ex.aetheria_create_world(lvl.ptr, lvl.len, 0xae74e21a, 0x00000001, 120);
-  ex.aetheria_dealloc(lvl.ptr, lvl.len);
-  if (!(world >= 1)) {{
-    throw new Error(`Failed creating world (handle=${{world}})`);
-  }}
-
-  const keys = new Set();
-  window.addEventListener("keydown", (e) => keys.add(e.code));
-  window.addEventListener("keyup", (e) => keys.delete(e.code));
-
-  const img = ctx.createImageData(WIDTH, HEIGHT);
-  let last = performance.now();
-  let acc = 0;
-
-  function sampleInput() {{
-    const mx = (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0) - (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0);
-    const my = (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0) - (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0);
-    const btn = (keys.has("KeyJ") ? 1 : 0) | (keys.has("Space") || keys.has("ShiftLeft") ? 4 : 0);
-    return {{ mx, my, btn }};
-  }}
-
-  function frame(now) {{
-    acc = Math.min(acc + (now - last), 100);
-    last = now;
-    while (acc >= TICK_MS) {{
-      const {{ mx, my, btn }} = sampleInput();
-      ex.aetheria_step(world, mx, my, 32767, 0, btn, 1);
-      acc -= TICK_MS;
-    }}
-    const len = ex.aetheria_render_rgba(world, WIDTH, HEIGHT, LAYER_WORLD);
-    if (len === WIDTH * HEIGHT * 4) {{
-      const ptr = ex.aetheria_rgba_ptr();
-      img.data.set(new Uint8Array(ex.memory.buffer, ptr, len));
-      ctx.putImageData(img, 0, 0);
-    }}
-    requestAnimationFrame(frame);
-  }}
-
-  requestAnimationFrame(frame);
-}}
-
-boot().catch((err) => console.error("[aetheria-runtime]", err));
-"#
-    )
 }
 
 fn build_release_web_html(_wasm_file: Option<&str>, dev_chrome: bool) -> String {

@@ -4,6 +4,7 @@
 //! with zero `wasm-bindgen-cli` runtime glue. Supports multiple concurrent world handles
 //! (enabling side-by-side Variant A vs Variant B comparison in the Director Console).
 
+mod apkg;
 mod audio_inspect;
 mod knobs_bench;
 mod memory;
@@ -28,6 +29,7 @@ const DEFAULT_MAX_PACKET_BYTES: usize = 1200;
 const DEFAULT_MAX_RECV_QUEUE: usize = 1024;
 const DEFAULT_MAX_SEND_QUEUE: usize = 1024;
 
+pub use apkg::aetheria_load_apkg;
 pub use audio_inspect::aetheria_audio_inspect_json;
 pub use knobs_bench::{
     aetheria_export_replay, aetheria_patch_knob, aetheria_run_benchmark,

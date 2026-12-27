@@ -10,10 +10,12 @@
 mod asset_ingest;
 mod bench_agent;
 mod build_package;
+mod desktop_launcher;
 mod net_session;
 mod profile_capture;
 mod verify_feel;
 mod verify_net_fuzz;
+mod web_runtime_js;
 
 use std::io::Read;
 use std::path::{Path, PathBuf};

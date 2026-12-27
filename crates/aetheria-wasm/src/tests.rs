@@ -533,3 +533,86 @@ fn export_render_scene_json_emits_full_scene_without_mutating_hash() {
     aetheria_destroy_world(h_a);
     aetheria_destroy_world(h_b);
 }
+
+fn test_asset_pack() -> aetheria_spec::AssetPack {
+    let entries = vec![
+        aetheria_spec::AssetSource::new("game.toml", b"[game]\nname = \"test\"\n".to_vec())
+            .with_kind("config"),
+        aetheria_spec::AssetSource::new("assets/readme.txt", b"hello".to_vec()),
+        aetheria_spec::AssetSource::new("assets/copy.txt", b"hello".to_vec()),
+    ];
+    aetheria_spec::AssetPack::from_entries(entries).expect("build test asset pack")
+}
+
+fn load_apkg_via_wasm(bytes: &[u8]) -> Value {
+    let ptr = aetheria_alloc(bytes.len());
+    if !bytes.is_empty() {
+        assert!(!ptr.is_null(), "aetheria_alloc returned null");
+        // SAFETY: `ptr` points to a freshly allocated guest buffer of `bytes.len()` bytes.
+        unsafe {
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr, bytes.len());
+        }
+    }
+    let len = aetheria_load_apkg(ptr, bytes.len());
+    // SAFETY: `ptr`/`bytes.len()` match the preceding `aetheria_alloc` call.
+    unsafe {
+        aetheria_dealloc(ptr, bytes.len());
+    }
+    read_result(len)
+}
+
+#[test]
+fn load_apkg_decodes_pack_and_reports_metadata() {
+    let pack = test_asset_pack();
+    let bytes = pack.encode();
+    let result = load_apkg_via_wasm(&bytes);
+    assert_eq!(result["ok"], true);
+    assert_eq!(result["entries"], pack.len());
+    assert_eq!(result["blobs"], pack.blob_count());
+    assert_eq!(result["bytes"], bytes.len());
+    assert_eq!(result["pack_hash"], pack.pack_hash().to_hex());
+    assert_eq!(result["reloaded"], false);
+    assert_eq!(result["pack_hash"].as_str().unwrap().len(), 64);
+    with_state(|state| {
+        let stored = state
+            .loaded_apkg
+            .as_ref()
+            .expect("decoded pack stored in state");
+        assert_eq!(stored, &pack);
+    });
+
+    let again = load_apkg_via_wasm(&bytes);
+    assert_eq!(again["ok"], true);
+    assert_eq!(again["entries"], result["entries"]);
+    assert_eq!(again["blobs"], result["blobs"]);
+    assert_eq!(again["bytes"], result["bytes"]);
+    assert_eq!(again["pack_hash"], result["pack_hash"]);
+    assert_eq!(again["reloaded"], true);
+}
+
+#[test]
+fn load_apkg_rejects_empty_corrupt_and_null_input() {
+    let empty = load_apkg_via_wasm(&[]);
+    assert!(empty["error"].is_string());
+    assert!(empty.get("ok").is_none());
+
+    let corrupt = load_apkg_via_wasm(b"not-an-apkg");
+    assert!(corrupt["error"].is_string());
+    assert!(
+        corrupt["error"]
+            .as_str()
+            .unwrap()
+            .contains("failed decoding .apkg")
+    );
+
+    let pack = test_asset_pack();
+    let mut tampered = pack.encode();
+    let last = tampered.len() - 1;
+    tampered[last] ^= 0xff;
+    let bad = load_apkg_via_wasm(&tampered);
+    assert!(bad["error"].is_string());
+
+    let null_len = aetheria_load_apkg(std::ptr::null(), 4);
+    let null = read_result(null_len);
+    assert!(null["error"].is_string());
+}

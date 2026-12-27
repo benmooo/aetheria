@@ -97,9 +97,9 @@ Promoted once Rubrics v1–v4 all reached `100.00 / 100.00` via `node scripts/hi
 
 ---
 
-## Rubric v6 (100 Points — Proposed: World Streaming, Blended Animation, Live Runtime Craft & Autonomous AI Repair)
+## Rubric v6 (100 Points — Completed at 100.00 / 100.00 in Spin 23)
 
-Runnable now via `node scripts/hill_climb_audit.mjs --rubric 6` (implemented in `scripts/hill_climb/rubric_v6.mjs`) and promotable once approved via `node scripts/hill_climb_audit.mjs --promote-v6` (requires Rubrics v1–v5 all `100.00 / 100.00`). Keeps Pillar 1 intentionally lightweight (`10 pts` preserving Rubric v5 summit invariants) while concentrating `90 pts` on deterministic world streaming, 2D visibility/LOS, responsive input buffering, skeletal clip blending, sprite atlas packing, live UI/audio wiring, semantic world graphs, behavior trees/GOAP, autonomous AI repair loops, 4-peer snapshot deltas, in-WASM `.apkg` loading, and desktop turnkey smoke verification.
+Promoted once Rubrics v1–v5 all reached `100.00 / 100.00` via `node scripts/hill_climb_audit.mjs --promote-v6`. All 14 checks were completed in **Spin 23** (`World Streaming, Blended Animation, Live Runtime Craft & Autonomous AI Repair`) and remain runnable via `node scripts/hill_climb_audit.mjs --rubric 6` (implemented in `scripts/hill_climb/rubric_v6.mjs`). Keeps Pillar 1 intentionally lightweight (`10 pts` preserving Rubric v5 summit invariants) while concentrating `90 pts` on deterministic world streaming and chunking, 2D visibility polygon/LOS, responsive input buffering with coyote time and action gestures, skeletal clip blend trees, sprite atlas packing, TOML UI widgets and event routing, live audio bus graph with FX, semantic world graphs, behavior trees/GOAP, autonomous AI repair loops, snapshot delta rollback with 4-peer soak, in-WASM `.apkg` loading, desktop turnkey launcher smoke verification, and a stricter `2_000` ticks/s release performance floor.
 
 | Pillar | Weight | Checks & Automated Evidence Targets |
 | :--- | ---: | :--- |

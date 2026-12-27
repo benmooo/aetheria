@@ -23,6 +23,9 @@ wasm-budget:
 web-boot-smoke:
     cargo build --offline --target wasm32-unknown-unknown --release -p aetheria-wasm && node scripts/verify_web_bundle_boot.mjs
 
+desktop-bundle-smoke:
+    cargo build --offline --bin aetheria && node scripts/verify_desktop_bundle.mjs
+
 perf-budget:
     cargo test --offline -p aetheria-blueprint --test perf_budget
 

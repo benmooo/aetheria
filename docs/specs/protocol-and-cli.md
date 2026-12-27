@@ -8,9 +8,9 @@ Every command below is defined **once** in `aetheria-protocol` using `serde` + `
 
 ---
 
-## 1. Full Command Catalog (18 Namespaces, 55 Registered Commands)
+## 1. Full Command Catalog (18 Namespaces, 57 Registered Commands)
 
-> Note: The 10 core namespaces are tabled below; Horizon 4–7 extension namespaces (`audio`, `ui`, `asset`, `bench`, `net`, `build`, `profile`), plus `qa`, `pcg`, `scene`, and `verify.{feel,net_fuzz,bisect,branch_compare}` together with the new `ui.inspect` and `scene.patch` complete the 55-command catalog.
+> Note: The 10 core namespaces are tabled below; Horizon 4–7 extension namespaces (`audio`, `ui`, `asset`, `bench`, `net`, `build`, `profile`), plus `qa`, `pcg`, `scene`, and `verify.{feel,net_fuzz,bisect,branch_compare,auto_repair}`, together with the new `ui.inspect`, `scene.patch`, and `perceive.graph`, complete the 57-command catalog.
 
 ### `world` — Session & Time-as-an-API
 | Command | Cap | Mutates | Summary | Key Return Fields |
@@ -71,6 +71,7 @@ Every command below is defined **once** in `aetheria-protocol` using `serde` + `
 | `verify.farm_merge` | `verify` | No | Merge and integrity-check shards `0..total_shards` into a canonical `PlaytestReport`. | `PlaytestReport` |
 | `verify.bisect` | `verify` | No | Logarithmic bisection locating the first invariant violation or hash divergence tick (`bisect_first_violation`). | `report` (`BisectReport`) |
 | `verify.branch_compare` | `verify` | No | Fork two replay branches at a tick and compare hashes, events, and metric deltas (`compare_replay_branches`). | `report` (`ReplayBranchReport`) |
+| `verify.auto_repair` | `mutate` | Yes (when `apply`) | Generate deterministic bounded `RepairProposal` candidates, dry-run and preflight-verify each, rank minimal passing repairs, and optionally apply the selected repair. | `report`, `applied`, `hash_before`, `hash_after` |
 
 ### `perceive` — Three-Tier Eyes
 | Command | Cap | Mutates | Summary | Key Return Fields |
@@ -78,6 +79,7 @@ Every command below is defined **once** in `aetheria-protocol` using `serde` + `
 | `perceive.digest` | `read` | No | Emit Tier-0 semantic JSON digest (`full` or `delta`, ~200–800 tokens). | `SemanticDigest` |
 | `perceive.frame` | `read` | No | Render Tier-1 CPU or Tier-2 `wgpu` annotated frame / contact sheet (PNG); supports `layer_mask` (defaults to `DEFAULT_DEBUG`), `include_png_base64`, `backend` (`"cpu"` \| `"wgpu"`, default `"cpu"`), and `postfx_preset` (`"crisp_debug"` \| `"studio_default"` \| `"cinematic_dungeon"`). | `artifact_path`, `legend`, `annotations[]`, `render_ms`, `backend_used`, `png_base64?` |
 | `perceive.diff` | `read` | No | Compare rendered PNG against golden baseline (`channel_tolerance`). | `diff_pct`, `diff_pixel_count`, `changed_bbox`, `diff_artifact_path` |
+| `perceive.graph` | `read` | No | Emit a token-budgeted `SemanticWorldGraph` with nodes and spatial, hierarchy, line-of-sight, reachability, and proximity edges. | `graph` (`nodes[]`, `edges[]`, `total_nodes`, `total_edges`, `omitted_nodes`, `omitted_edges`, `estimated_tokens`) |
 
 ### `slice` — Human Director Deliverables
 | Command | Cap | Mutates | Summary | Key Return Fields |
@@ -172,11 +174,15 @@ aetheria ui inspect [--screen-toml <TOML>] [--viewport-w <PX>] [--viewport-h <PX
 aetheria pcg generate --algorithm bsp_dungeon|wfc_2d [--seed <U64>] [--width <W>] [--height <H>] [--params <JSON>]
 aetheria verify bisect [--params <JSON>]
 aetheria verify branch_compare [--params <JSON>]
+aetheria verify auto_repair --params '{"world_id":"..."}'
+aetheria perceive graph --params '{"world_id":"..."}'
+aetheria call verify.auto_repair --params '{"world_id":"..."}'
 aetheria call scene.patch --params <JSON>
-aetheria build [--profile release|dev]
+aetheria build [--profile release|dev] [--target web|macos|linux|windows]
 ```
 
 - `aetheria build` packages a clean release bundle and embeds a deterministic content-addressed `assets.apkg` alongside the project files, WASM runtime, and `release_manifest.json` (with WASM gzip budget enforcement).
+- `aetheria build --target macos|linux|windows` emits deterministic `launcher.sh` / `launcher.cmd` desktop launch artifacts; `scripts/verify_desktop_bundle.mjs` smoke-verifies the desktop bundle (`assets.apkg` and `release_manifest.json`).
 
 - Loopback HTTP daemon (`--http`) serves `GET /health` (`{"ok":true,"sessions":N}`), `OPTIONS /rpc` (CORS preflight), and `POST /rpc` (JSON-RPC 2.0) on a single-writer `LocalSet`; non-loopback binds are refused unless `--allow-remote` is explicitly supplied ([ADR-0004 §5](../adr/0004-agent-protocol-and-session-lifecycle.md)).
 - `aetheria slice export` writes a self-contained browser-runnable bundle (`index.html`, `manifest.json`, `replay.json`, and `aetheria_wasm.wasm` when available).
@@ -231,6 +237,13 @@ aetheria build [--profile release|dev]
 - **Autonomous root-cause MCP tools** — `verify.bisect` (`bisect_first_violation`) locates the first invariant violation or hash divergence tick, and `verify.branch_compare` (`compare_replay_branches`) diffs counterfactual replay branches (`aetheria verify bisect` / `aetheria verify branch_compare`).
 - **Interactive UI inspection** — `ui.inspect` solves layout and steps stateful `ScrollView`, `TextInput`, and `Slider` actions deterministically (`aetheria ui inspect`).
 - **Replay compression** — Lossless `ReplayDeltaCodec` (`encode_replay_delta` / `decode_replay_delta`) in `aetheria-sim` for compact delta-encoded replay artifacts.
+
+### Rubric v6 Runtime & AI-Authoring CLI Additions
+
+- **Semantic world graph** — `perceive.graph` (`aetheria perceive graph --params '{"world_id":"..."}'`) returns a deterministic, token-budgeted `SemanticWorldGraph` (`nodes[]`, `edges[]`, `total_nodes`, `total_edges`, `omitted_nodes`, `omitted_edges`, `estimated_tokens`) with spatial, hierarchy, line-of-sight, reachability, and proximity edges.
+- **Autonomous repair** — `verify.auto_repair` (`aetheria verify auto_repair --params '{"world_id":"..."}'` or `aetheria call verify.auto_repair --params <JSON>`) generates deterministic bounded `RepairProposal` candidates, dry-runs and preflight-verifies each, ranks minimal passing repairs, and optionally applies the selected repair (`report`, `applied`, `hash_before`, `hash_after`).
+- **Desktop launcher & smoke verification** — `aetheria build --target macos|linux|windows` emits deterministic `launcher.sh` / `launcher.cmd` artifacts, and `scripts/verify_desktop_bundle.mjs` verifies the packaged desktop bundle (`assets.apkg` and `release_manifest.json`). Pair with `scripts/verify_web_bundle_boot.mjs` for the turnkey web bundle boot smoke.
+- **In-WASM `.apkg` loading** — The packaged WASM runtime exports `aetheria_load_apkg`, wired through `runtime.js` in `build_package.rs` and exercised by `scripts/verify_web_bundle_boot.mjs` under the WASM gzip budget.
 
 Every diagnostic entry returned in `error.diagnostics[]` or `spec.validate` follows this exact shape:
 

@@ -17,6 +17,7 @@ pub(crate) struct RuntimeState {
     next_handle: u32,
     pub(crate) worlds: BTreeMap<u32, WasmWorld>,
     pub(crate) net_sessions: BTreeMap<u32, WasmNetSession>,
+    pub(crate) loaded_apkg: Option<aetheria_spec::AssetPack>,
     pub(crate) result_buf: Vec<u8>,
     pub(crate) rgba_buf: Vec<u8>,
 }

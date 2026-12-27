@@ -23,7 +23,7 @@ pub const TICK_P95_BUDGET_US: u64 = 50_000;
 pub const TICK_P99_BUDGET_US: u64 = 100_000;
 
 /// Release-mode throughput floor for the 600-tick benchmark (ticks per second).
-pub const MIN_RELEASE_TICKS_PER_SEC: f64 = 1_000.0;
+pub const MIN_RELEASE_TICKS_PER_SEC: f64 = 2_000.0;
 
 const PERF_BUDGET_TICKS: u64 = 600;
 

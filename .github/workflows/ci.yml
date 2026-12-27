@@ -34,11 +34,12 @@ jobs:
             echo "Forbidden rapier2d SIMD feature detected!"
             exit 1
           fi
-      - name: Project QA & strict boundary gate (Rubric v3, v4 & v5)
+      - name: Project QA & strict boundary gate (Rubric v3–v6)
         run: |
           node scripts/hill_climb_audit.mjs --rubric 3 --strict-boundaries
           node scripts/hill_climb_audit.mjs --rubric 4 --strict-boundaries
           node scripts/hill_climb_audit.mjs --rubric 5 --strict-boundaries
+          node scripts/hill_climb_audit.mjs --rubric 6 --strict-boundaries
       - name: Check wasm32-unknown-unknown target portability
         run: cargo wasm-check
 
@@ -83,6 +84,8 @@ jobs:
         run: cargo build --bin aetheria
       - name: Verify turnkey web bundle boot smoke
         run: node scripts/verify_web_bundle_boot.mjs
+      - name: Verify desktop bundle smoke
+        run: node scripts/verify_desktop_bundle.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: determinism-wasm32
