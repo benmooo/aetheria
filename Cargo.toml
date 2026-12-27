@@ -84,3 +84,11 @@ unsafe_code = "deny"
 all = { level = "warn", priority = -1 }
 disallowed_types = "deny"
 disallowed_methods = "deny"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+
+[profile.release.package."*"]
+opt-level = "z"

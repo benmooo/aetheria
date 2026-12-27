@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 /**
  * Aetheria Autonomous Hill-Climbing Audit & Project QA Grader.
- * Zero external dependencies — deterministic static inspection across Rubrics v1, v2, and v3.
+ * Zero external dependencies — deterministic static inspection across Rubrics v1, v2, v3, and v4.
  *
  * Flags:
  *   --json                         Emit machine-readable JSON scorecard
- *   --rubric <1|2|3>               Select rubric version (defaults to ledger.rubric_version ?? 1)
+ *   --rubric <1|2|3|4>             Select rubric version (defaults to ledger.rubric_version ?? 1)
  *   --promote-v2                   Promote ledger to Rubric v2 (requires Rubric v1 == 100.00)
  *   --promote-v3                   Promote ledger to Rubric v3 (requires v1 == 100.00 & v2 == 100.00)
+ *   --promote-v4                   Promote ledger to Rubric v4 (requires v1, v2 & v3 == 100.00)
  *   --record-baseline              Write Spin 0 to docs/hill-climb/ledger.json & spin-00-baseline.md
  *   --record-spin <N>              Append Spin <N> to docs/hill-climb/ledger.json & spin-0N.md
  *   --summary "<text>"             Summary text for --record-spin / --promote-*
@@ -18,16 +19,19 @@ import { entryRubricVersion, readLedger, recordEntry, renderScorecardText } from
 import { evaluateRubricV1 } from "./hill_climb/rubric_v1.mjs";
 import { evaluateRubricV2 } from "./hill_climb/rubric_v2.mjs";
 import { evaluateRubricV3 } from "./hill_climb/rubric_v3.mjs";
+import { evaluateRubricV4 } from "./hill_climb/rubric_v4.mjs";
 import { round2, scanRepository } from "./hill_climb/scanner.mjs";
 
 function auditRepository(rubricVersion = 1) {
   const ctx = scanRepository();
   const rawPillars =
-    rubricVersion === 3
-      ? evaluateRubricV3(ctx)
-      : rubricVersion === 2
-        ? evaluateRubricV2(ctx)
-        : evaluateRubricV1(ctx);
+    rubricVersion === 4
+      ? evaluateRubricV4(ctx)
+      : rubricVersion === 3
+        ? evaluateRubricV3(ctx)
+        : rubricVersion === 2
+          ? evaluateRubricV2(ctx)
+          : evaluateRubricV1(ctx);
 
   const pillars = rawPillars.map((p) => ({
     ...p,
@@ -93,6 +97,7 @@ function main() {
   const recordBaseline = args.includes("--record-baseline");
   const promoteV2 = args.includes("--promote-v2");
   const promoteV3 = args.includes("--promote-v3");
+  const promoteV4 = args.includes("--promote-v4");
 
   const ledger = readLedger();
   const rubricIdx = args.indexOf("--rubric");
@@ -100,8 +105,8 @@ function main() {
   if (rubricIdx >= 0) {
     const rawRubric = args[rubricIdx + 1];
     const parsed = Number.parseInt(rawRubric, 10);
-    if (![1, 2, 3].includes(parsed) || String(parsed) !== String(rawRubric)) {
-      console.error(`Invalid --rubric value: ${rawRubric ?? "(missing)"}. Expected 1, 2, or 3.`);
+    if (![1, 2, 3, 4].includes(parsed) || String(parsed) !== String(rawRubric)) {
+      console.error(`Invalid --rubric value: ${rawRubric ?? "(missing)"}. Expected 1, 2, 3, or 4.`);
       process.exit(1);
     }
     rubricVersion = parsed;
@@ -151,6 +156,34 @@ function main() {
     const report = auditRepository(3);
     const out = recordEntry(nextSpin, summary || `Spin ${nextSpin}: promote Rubric v3 baseline`, report, 3, 3);
     console.log(`Promoted to Rubric v3 at Spin ${nextSpin}: ${out.ledgerPath}, ${out.spinPath}`);
+    outputAndCheck(report, asJson, strictBoundaries);
+    return;
+  }
+
+  if (promoteV4) {
+    if (ledger.rubric_version >= 4 || ledger.spins.some((s) => entryRubricVersion(s) >= 4)) {
+      console.error("PROMOTE V4 REFUSED: ledger is already at Rubric v4 or higher.");
+      process.exit(1);
+    }
+    const v1Report = auditRepository(1);
+    const v2Report = auditRepository(2);
+    const v3Report = auditRepository(3);
+    if (
+      round2(v1Report.score) !== 100.0 ||
+      round2(v2Report.score) !== 100.0 ||
+      round2(v3Report.score) !== 100.0 ||
+      v3Report.qa.boundaryViolations.length > 0 ||
+      v3Report.qa.unusedWsDeps.length > 0
+    ) {
+      console.error(
+        `PROMOTE V4 REFUSED: v1 (${v1Report.score.toFixed(2)}), v2 (${v2Report.score.toFixed(2)}), and v3 (${v3Report.score.toFixed(2)}) must all equal 100.00 with zero boundary/unused-dep violations.`,
+      );
+      process.exit(1);
+    }
+    const nextSpin = ledger.spins.reduce((max, s) => Math.max(max, s.spin), -1) + 1;
+    const report = auditRepository(4);
+    const out = recordEntry(nextSpin, summary || `Spin ${nextSpin}: promote Rubric v4 baseline`, report, 4, 4);
+    console.log(`Promoted to Rubric v4 at Spin ${nextSpin}: ${out.ledgerPath}, ${out.spinPath}`);
     outputAndCheck(report, asJson, strictBoundaries);
     return;
   }

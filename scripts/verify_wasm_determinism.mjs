@@ -4,6 +4,10 @@ import { pathToFileURL } from "node:url";
 import zlib from "node:zlib";
 
 export const MAX_WASM_GZIP_BYTES = 2 * 1024 * 1024;
+export const MAX_WASM_GZIP_BUDGET_PCT = 70.0;
+export const MAX_WASM_GZIP_TARGET_BYTES = Math.floor(
+  MAX_WASM_GZIP_BYTES * (MAX_WASM_GZIP_BUDGET_PCT / 100),
+);
 export const MIN_TICKS_PER_SEC = 1_000;
 
 function parseArgs(argv) {
@@ -52,6 +56,10 @@ export async function main(argv = process.argv.slice(2)) {
   assert(
     gzipBytes <= MAX_WASM_GZIP_BYTES,
     `WASM gzip size ${gzipBytes} bytes exceeds MAX_WASM_GZIP_BYTES (${MAX_WASM_GZIP_BYTES} bytes)`,
+  );
+  assert(
+    gzipBytes < MAX_WASM_GZIP_TARGET_BYTES,
+    `WASM gzip size ${gzipBytes} bytes (${pctBudget}%) must be strictly below ${MAX_WASM_GZIP_BUDGET_PCT}% (${MAX_WASM_GZIP_TARGET_BYTES} bytes)`,
   );
 
   const { instance } = await WebAssembly.instantiate(wasmBytes, {});

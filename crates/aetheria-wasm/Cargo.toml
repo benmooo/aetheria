@@ -16,7 +16,7 @@ aetheria-script = { workspace = true }
 aetheria-sim = { workspace = true }
 aetheria-blueprint = { workspace = true }
 aetheria-perception = { workspace = true }
-aetheria-verify = { workspace = true }
+aetheria-verify = { workspace = true, default-features = false }
 aetheria-spec = { workspace = true }
 aetheria-net = { workspace = true }
 serde = { workspace = true }

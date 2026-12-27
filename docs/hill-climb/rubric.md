@@ -52,9 +52,9 @@ Promoted once Rubric v1 reached `100.00 / 100.00` via `node scripts/hill_climb_a
 
 ---
 
-## Rubric v3 (100 Points — Active Deeper Engine Craft, Autonomous Debugging & Release Hygiene)
+## Rubric v3 (100 Points — Completed at 100.00 / 100.00 in Spin 10)
 
-Promoted once Rubric v1 and Rubric v2 both reached `100.00 / 100.00` via `node scripts/hill_climb_audit.mjs --promote-v3`. Extends strict `<= 600` LOC discipline to `scripts/**/*.mjs`, adds native `qa.audit`, deepens core 2D engine systems (Query3/Schedule, prefab inheritance, sensor volumes/layer matrices, timers/HSM), presentation/animation/audio craft (Z/Y-sort batcher, color grading/transitions, animation tracks, mixer snapshots), AI-native debugging (`spec.diff`, `world.query_filtered`, annotated visual diffs, counterfactual replay branch compare), cross-target script KV store, spectator catch-up netcode, and perf/snapshot budget CI gates.
+Promoted once Rubric v1 and Rubric v2 both reached `100.00 / 100.00` via `node scripts/hill_climb_audit.mjs --promote-v3`. Extends strict `<= 600` LOC discipline to `scripts/**/*.mjs`, adds native `qa.audit`, deepens core 2D engine systems (Query3/Schedule, prefab inheritance, sensor volumes/layer matrices, timers/HSM), presentation/animation/audio craft (Z/Y-sort batcher, color grading/transitions, animation tracks, mixer snapshots), AI-native debugging (`spec.diff`, `world.query_filtered`, annotated visual diffs, counterfactual replay branch compare), cross-target script KV store, spectator catch-up netcode, and perf/snapshot budget CI gates. Completed at **`100.00 / 100.00`** in **Spin 10** (`2026-12-26T17:23:05.613Z`) and remains runnable via `node scripts/hill_climb_audit.mjs --rubric 3`.
 
 | Pillar | Weight | Checks & Automated Evidence Targets |
 | :--- | ---: | :--- |
@@ -67,21 +67,36 @@ Promoted once Rubric v1 and Rubric v2 both reached `100.00 / 100.00` via `node s
 
 ---
 
+## Rubric v4 (100 Points — Active Integration, Performance & Live-Loop Reality)
+
+Promoted once Rubrics v1, v2, and v3 all reached `100.00 / 100.00` via `node scripts/hill_climb_audit.mjs --promote-v4`. Verifies zero-orphan production wiring across `wgpu_backend`, `webgpuPresenter`, `PlayerRuntime`, `aetheria-sim`, and `aetheria-physics`, adds `EngineApp`/`EnginePlugin`, deterministic `NavMesh2D`, runtime physics CCD toggle, `aetheria-guest-sdk`, Unicode/BiDi/CJK text shaping fallback, chunked ring-buffered audio streaming, polling `SpecWatcher` hot-reload daemon, live `McpAgentEvalHarness`, structured counterfactual trace UI, `< 70%` WASM gzip headroom, loopback UDP/WebRTC multi-peer & late-join spectator soak tests, CPU/GPU benchmarks, turnkey `runtime.js` web bundles without dev chrome, and Rubric v4 CI/docs parity.
+
+| Pillar | Weight | Checks & Automated Evidence Targets |
+| :--- | ---: | :--- |
+| **P1. Lightweight Modularity & Runtime Reachability** | **15 pts** | `qa4.modular_clean` (`5.0` pts: 0 Rust/TS/script files `> 600` LOC, 0 boundary violations, 0 unused ws deps, 0 missing crate `//!` docs), `qa4.wasm_check_sync` (`3.0` pts: `.cargo/config.toml` `wasm-check` covers all `EXPECTED_WASM_CHECK_CRATES` including `aetheria-guest-sdk`), `qa4.runtime_wiring_no_orphans` (`7.0` pts: production wiring for `RenderSortKey`/`sort_and_batch_draws`, `ColorGradingConfig`/`ScreenTransition`, `TilemapBatcher`, `MixerSnapshot`/`AudioBusSnapshotBlend`, `SystemSchedule`/`SceneHierarchy`, and `SensorZone`) |
+| **P2. Unified Runtime & 2D Authoring DX** | **20 pts** | `core4.engine_app_lifecycle` (`6.0` pts: `EngineApp`/`EnginePlugin`/`EngineAppBuilder` integrating `SystemSchedule`, `SceneHierarchy`, `SensorZone`, `EventBus`), `core4.navmesh_2d` (`5.0` pts: deterministic `NavMesh2D`/`NavPolygon`/`find_navmesh_path` + funnel smoothing in `aetheria-gameplay`), `core4.physics_ccd_toggle` (`4.0` pts: `set_ccd_enabled`/`is_ccd_enabled` on `PhysicsBackend`/`Rapier2dBackend` + `ccd_toggle.rs`), `core4.guest_sdk` (`5.0` pts: `crates/aetheria-guest-sdk` `GuestPlugin`/`GuestHost`/`define_guest_plugin!` + `ScriptHostApi` `kv_get`/`kv_set`) |
+| **P3. Live Presentation, Text Shaping & Audio Streaming** | **20 pts** | `pres4.render_pipeline_wired` (`7.0` pts: `ColorGradingConfig`, `ScreenTransition`, `RenderSortKey`/`sort_and_batch_draws`, `TilemapBatcher` wired in `WgpuRenderBackend`, `WebGpuPresenter`, `PlayerRuntime`), `pres4.audio_snapshots_wired` (`4.0` pts: `MixerSnapshot` & `AudioBusSnapshotBlend` wired in `PlayerRuntime` and `aetheria-audio`), `pres4.text_shaping_fallback` (`5.0` pts: `TextShaper`/`ShapedText`/`GlyphAtlas`/`FontFallbackChain` in `aetheria-ui`), `pres4.audio_streaming` (`4.0` pts: `StreamingAudioTrack`/`RingBufferedBgmStream` in `aetheria-audio`) |
+| **P4. Live AI-Native Loop & Hot-Reload Daemon** | **25 pts** | `ai4.hot_reload_watcher` (`8.0` pts: `SpecWatcher` + `run_daemon_with_watcher` wired with `SpecHotReloader` in `aetheria-cli`), `ai4.mcp_agent_eval` (`9.0` pts: `McpAgentEvalHarness`/`run_mcp_agent_eval`/`McpEvalReport` `pass_at_1`/`total_tokens` in `aetheria-verify` + CLI `mcp-eval`), `ai4.counterfactual_trace_ui` (`8.0` pts: `CounterfactualTracePanel` consuming `worldTrace`/`compareReplayBranches` in `viewer` + `ReplayBranchReport` in `aetheria-protocol`) |
+| **P5. Real-World Networking & WASM Headroom** | **10 pts** | `xtarget4.wasm_headroom_70pct` (`5.0` pts: `< 70%` `MAX_WASM_GZIP_BUDGET_PCT` in `verify_wasm_determinism.mjs`, release LTO in `Cargo.toml`, `aetheria-verify` `default-features = false` in `aetheria-wasm`), `xtarget4.udp_webrtc_soak` (`5.0` pts: `crates/aetheria-net/tests/udp_webrtc_soak.rs` + `viewer/src/engine/__tests__/webrtcSoak.test.ts` multi-peer + spectator catch-up soak) |
+| **P6. Benchmarks, Turnkey Packaging & Native CI** | **10 pts** | `ci4.cpu_gpu_benchmarks` (`4.0` pts: `percentile_sorted_us`/`p95`/`p99` in `perf_budget.rs`, `gpu_bench.rs` with `WgpuRenderBackend` + `RenderProfiler`, `bench-cpu:`/`gpu-bench:` in `justfile`), `ci4.turnkey_web_bundle` (`3.0` pts: `build_package.rs` emits `runtime.js` + `aetheria_create_world` + `aetheria_step` without dev chrome + test), `ci4.rubric_v4_ci_docs` (`3.0` pts: CI runs `--rubric 4`, `--rubric 3`, `gpu_bench`; docs synced with Rubric v4, `mcp-eval`, `--watch`) |
+
+---
+
 ## Hard Non-Negotiable Gates (Pass/Fail)
 
 A hill-climb Spin is **rejected** if any of these fail, even if the rubric score increases:
 1. `cargo fmt --all -- --check`
 2. `cargo clippy --offline --workspace --all-targets -- -D warnings`
-3. `cargo wasm-check`
+3. `cargo wasm-check --offline`
 4. `cargo test --offline --workspace`
 5. `cargo test --offline -p aetheria-script --features wasmtime-host`
 6. `cargo test --offline -p aetheria-audio --features audio-codecs`
-7. `cargo check --offline -p aetheria-player --features native-desktop`
+7. `cargo test --offline -p aetheria-render --features wgpu-backend && cargo check --offline -p aetheria-player --features wgpu-backend` (`native-desktop` checked in online CI)
 8. `cargo run --offline --release --bin aetheria-determinism-check -- --verify scripts/canonical_determinism_hashes.json` (0 mismatches)
-9. `cargo build --offline --target wasm32-unknown-unknown --release -p aetheria-wasm && node scripts/verify_wasm_determinism.mjs` (exact 10k-tick parity)
-10. `cd viewer && bun run typecheck && bun run build`
+9. `cargo build --offline --target wasm32-unknown-unknown --release -p aetheria-wasm && node scripts/verify_wasm_determinism.mjs` (exact 10k-tick parity + `< 70%` gzip budget)
+10. `cd viewer && bun run typecheck && bun test && bun run build`
 11. `node scripts/hill_climb_audit.mjs --strict-boundaries` (exit 0)
-12. Zero `unsafe` outside `aetheria-wasm`'s `#[unsafe(no_mangle)]` FFI boundary
+12. `just feature-guard` and zero `unsafe` outside `aetheria-wasm`'s `#[unsafe(no_mangle)]` FFI boundary
 
 ---
 

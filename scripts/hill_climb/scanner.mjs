@@ -143,6 +143,16 @@ export function searchDirText(relDir, exts) {
   return files.map((f) => fs.readFileSync(f, "utf8")).join("\n");
 }
 
+export function searchProdDirText(relDir, exts) {
+  const abs = path.join(ROOT, relDir);
+  if (!fs.existsSync(abs)) return "";
+  const files = walkFiles(
+    abs,
+    (_full, name) => exts.some((e) => name.endsWith(e)) && isProdSource(name, path.extname(name)),
+  );
+  return files.map((f) => fs.readFileSync(f, "utf8")).join("\n");
+}
+
 export function scanRepository() {
   const crates = collectCrateDirs();
   const prodFiles = [];
@@ -246,6 +256,49 @@ export function scanRepository() {
     docsRubric: readText("docs/hill-climb/rubric.md"),
     protoDocs: readText("docs/specs/protocol-and-cli.md"),
     verifyWasm: readText("scripts/verify_wasm_determinism.mjs"),
+    rootCargoToml: readText("Cargo.toml"),
+    wasmCargoToml: readText("crates/aetheria-wasm/Cargo.toml"),
+    guestSdk: searchProdDirText("crates/aetheria-guest-sdk/src", [".rs"]),
+    renderWgpuProd: searchProdDirText("crates/aetheria-render/src/wgpu_backend", [".rs"]),
+    renderSceneProd: searchProdDirText("crates/aetheria-render/src/scene", [".rs"]),
+    renderTests: searchDirText("crates/aetheria-render/tests", [".rs"]),
+    renderGpuBenchTest: readText("crates/aetheria-render/tests/gpu_bench.rs"),
+    viewerPresenterProd: searchProdDirText("viewer/src/engine/webgpuPresenter", [".ts", ".tsx"]),
+    viewerPresenterPack: readText("viewer/src/engine/webgpuPresenter/packScene.ts"),
+    viewerPresenterCore: readText("viewer/src/engine/webgpuPresenter/presenter.ts"),
+    viewerComponentsProd: searchProdDirText("viewer/src/components", [".ts", ".tsx"]),
+    viewerDaemonClient: readText("viewer/src/engine/daemonClient.ts"),
+    viewerTests: searchDirText("viewer/src/engine/__tests__", [".ts", ".tsx"]),
+    viewerWebrtcSoakTest: readText("viewer/src/engine/__tests__/webrtcSoak.test.ts"),
+    playerRuntimeProd: searchProdDirText("crates/aetheria-player/src/runtime", [".rs"]),
+    simProd: searchProdDirText("crates/aetheria-sim/src", [".rs"]),
+    simAppProd: readText("crates/aetheria-sim/src/app.rs"),
+    simTests: searchDirText("crates/aetheria-sim/tests", [".rs"]),
+    physProd: searchProdDirText("crates/aetheria-physics/src", [".rs"]),
+    physRapierProd: searchProdDirText("crates/aetheria-physics/src/rapier2d_backend", [".rs"]),
+    physTests: searchDirText("crates/aetheria-physics/tests", [".rs"]),
+    gameplayProd: searchProdDirText("crates/aetheria-gameplay/src", [".rs"]),
+    gameplayTests: searchDirText("crates/aetheria-gameplay/tests", [".rs"]),
+    scriptProd: searchProdDirText("crates/aetheria-script/src", [".rs"]),
+    audioProd: searchProdDirText("crates/aetheria-audio/src", [".rs"]),
+    audioTests: searchDirText("crates/aetheria-audio/tests", [".rs"]),
+    uiProd: searchProdDirText("crates/aetheria-ui/src", [".rs"]),
+    uiTests: [
+      searchDirText("crates/aetheria-ui/tests", [".rs"]),
+      readText("crates/aetheria-ui/src/tests.rs"),
+      readText("crates/aetheria-ui/src/tests_rich.rs"),
+    ].join("\n"),
+    cliProd: searchProdDirText("crates/aetheria-cli/src", [".rs"]),
+    cliTests: searchDirText("crates/aetheria-cli/tests", [".rs"]),
+    cliBuildWebBundleTest: readText("crates/aetheria-cli/tests/build_web_bundle.rs"),
+    verifyProd: searchProdDirText("crates/aetheria-verify/src", [".rs"]),
+    verifyTests: searchDirText("crates/aetheria-verify/tests", [".rs"]),
+    protoProd: searchProdDirText("crates/aetheria-protocol/src", [".rs"]),
+    protocolTests: searchDirText("crates/aetheria-protocol/tests", [".rs"]),
+    buildPackageProd: readText("crates/aetheria-protocol/src/h6_h7/build_package.rs"),
+    netTests: searchDirText("crates/aetheria-net/tests", [".rs"]),
+    netUdpWebrtcSoakTest: readText("crates/aetheria-net/tests/udp_webrtc_soak.rs"),
+    blueprintPerfBudgetTest: readText("crates/aetheria-blueprint/tests/perf_budget.rs"),
   };
 
   return {

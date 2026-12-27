@@ -5,17 +5,28 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[features]
+default = ["full"]
+full = [
+    "dep:aetheria-blueprint",
+    "dep:aetheria-net",
+    "dep:aetheria-physics",
+    "dep:aetheria-script",
+    "dep:blake3",
+    "dep:rayon",
+]
+
 [dependencies]
-aetheria-blueprint = { workspace = true }
+aetheria-blueprint = { workspace = true, optional = true }
 aetheria-ecs = { workspace = true }
 aetheria-math = { workspace = true }
-aetheria-net = { workspace = true }
-aetheria-physics = { workspace = true }
-aetheria-script = { workspace = true }
+aetheria-net = { workspace = true, optional = true }
+aetheria-physics = { workspace = true, optional = true }
+aetheria-script = { workspace = true, optional = true }
 aetheria-sim = { workspace = true }
 aetheria-spec = { workspace = true }
-blake3 = { workspace = true }
-rayon = { workspace = true }
+blake3 = { workspace = true, optional = true }
+rayon = { workspace = true, optional = true }
 schemars = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
