@@ -11,7 +11,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use aetheria_audio::{
-    AudioBackend, AudioBus, AudioError, AudioPlayRequest, RecordedAudioEvent, VoiceHandle,
+    AudioBackend, AudioBus, AudioError, AudioPlayRequest, MixerSnapshot, RecordedAudioEvent,
+    SoftwareMixerBackend, StreamingAudioTrack, VoiceHandle, WavChunkStreamReader,
 };
 use aetheria_blueprint::BENCHMARK_SEED;
 use aetheria_player::{
@@ -19,7 +20,10 @@ use aetheria_player::{
     PlayerConfig, PlayerRuntime, PlayerSettings, RawInputEvent, RenderBackendChoice, SaveStore,
     default_hud_screen, meta_save_json_schema, verify_save_isolation,
 };
-use aetheria_render::PostFxConfig;
+use aetheria_render::{
+    ColorGradingConfig, PostFxConfig, ScreenTransition, ScreenTransitionKind, TileCell, TileChunk,
+    TilemapBatcher,
+};
 use aetheria_ui::{UiFocusEvent, UiNavAction, parse_ui_screen_toml};
 
 /// Shared-handle recording backend so tests can inspect events after handing ownership to runtime.
@@ -477,4 +481,206 @@ fn headless_player_runtime_renders_clean_png_frame() {
     // Non-blank check: at least two distinct RGBA pixels exist.
     let first: [u8; 4] = [frame.rgba[0], frame.rgba[1], frame.rgba[2], frame.rgba[3]];
     assert!(frame.rgba.as_chunks::<4>().0.iter().any(|px| *px != first));
+}
+
+#[test]
+fn live_render_scene_applies_color_grading_transition_and_tilemap() {
+    let cfg = PlayerConfig {
+        level_id: "floor_01_hub".to_string(),
+        seed: BENCHMARK_SEED,
+        width: 320,
+        height: 240,
+        backend: RenderBackendChoice::Cpu,
+        encode_png: false,
+        ..PlayerConfig::default()
+    };
+    let mut rt = PlayerRuntime::new(cfg, MetaSave::new("crypt_roguelike")).expect("runtime init");
+    let _ = rt.step_tick().expect("initial step");
+
+    let grading = ColorGradingConfig {
+        exposure_ev: 0.75,
+        contrast: 1.15,
+        saturation: 1.25,
+        tint_rgb: [1.0, 0.9, 0.85],
+        vignette_strength: 0.3,
+        chromatic_aberration: 0.02,
+    };
+    let transition =
+        ScreenTransition::new(ScreenTransitionKind::Iris, 0.45, [0.05, 0.02, 0.1, 1.0]);
+
+    // Build one visible chunk near origin and one far offscreen chunk to verify culling.
+    let mut batcher = TilemapBatcher::new();
+    let mut visible_chunk = TileChunk::new(0, 0, 4, 4, [16.0, 16.0]);
+    visible_chunk.push_cell(TileCell::new(0, 0, 1, 7, 0, [0.0, 0.0, 0.25, 0.25]));
+    visible_chunk.push_cell(TileCell::new(1, 0, 2, 7, 0, [0.25, 0.0, 0.5, 0.25]));
+    let mut offscreen_chunk = TileChunk::new(200, 200, 4, 4, [16.0, 16.0]);
+    offscreen_chunk.push_cell(TileCell::new(0, 0, 3, 7, 0, [0.0, 0.0, 0.25, 0.25]));
+    batcher.add_chunk(visible_chunk);
+    batcher.add_chunk(offscreen_chunk);
+
+    rt.set_color_grading(grading);
+    rt.set_screen_transition(Some(transition));
+    rt.set_tilemap_batcher(Some(batcher));
+
+    assert_eq!(rt.color_grading(), &grading);
+    assert_eq!(rt.screen_transition(), Some(&transition));
+    assert!(rt.tilemap_batcher().is_some());
+
+    let scene = rt.build_live_render_scene(0.5);
+    assert_eq!(scene.color_grading, grading);
+    assert_eq!(scene.transition, Some(transition));
+    assert_eq!(scene.tilemap_batches.len(), 1);
+    assert_eq!(scene.tilemap_batches[0].atlas_id, 7);
+    assert_eq!(scene.tilemap_batches[0].instances.len(), 2);
+    assert_eq!(scene.sort_report.input_count, scene.scene_instances.len());
+    assert!(scene.sort_report.input_count > 2);
+    assert!(scene.sort_report.batch_count > 0);
+    assert!(scene.sort_report.batch_count <= scene.sort_report.input_count);
+
+    // Full red fade transition also composites cleanly in CPU render_current_frame.
+    rt.set_color_grading(ColorGradingConfig::default());
+    rt.set_screen_transition(Some(ScreenTransition::new(
+        ScreenTransitionKind::Fade,
+        1.0,
+        [1.0, 0.0, 0.0, 1.0],
+    )));
+    let faded = rt.render_current_frame().expect("render faded frame");
+    assert_eq!(&faded.rgba[0..4], &[255, 0, 0, 255]);
+}
+
+#[test]
+fn audio_snapshot_transition_blends_mixer_gains_lowpass_and_reverb_over_ticks() {
+    let cfg = PlayerConfig {
+        level_id: "floor_01_hub".to_string(),
+        width: 160,
+        height: 120,
+        backend: RenderBackendChoice::Cpu,
+        encode_png: false,
+        ..PlayerConfig::default()
+    };
+    let mut mixer = SoftwareMixerBackend::new(44_100);
+    // Register a short impulse SFX so we can observe reverb wet tail energy directly in PCM.
+    let mut impulse_pcm = vec![0.0f32; 4_410 * 2];
+    impulse_pcm[0] = 0.9;
+    impulse_pcm[1] = 0.9;
+    mixer.register_stereo_pcm("sfx_impulse", 44_100, impulse_pcm);
+
+    let mut rt = PlayerRuntime::new(cfg, MetaSave::new("crypt_roguelike"))
+        .expect("runtime init")
+        .with_software_mixer(mixer);
+    assert!(!rt.is_audio_muffled());
+
+    let target = MixerSnapshot {
+        id: "combat_muffled".to_string(),
+        master_gain: 0.6,
+        bgm_gain: 0.2,
+        sfx_gain: 1.4,
+        ui_gain: 0.4,
+        lowpass_cutoff_hz: 800.0,
+        reverb_wet: 0.8,
+    };
+    // 160 ms == 10 fixed 60 Hz ticks (16 ms/tick).
+    rt.transition_audio_snapshot(target.clone(), 160);
+    assert!(!rt.mixer_blend().is_complete());
+
+    for _ in 0..5 {
+        let _ = rt.step_tick().expect("mid-blend step");
+    }
+    assert!(!rt.mixer_blend().is_complete());
+    assert!((rt.mixer_blend().progress() - 0.5).abs() < 1e-4);
+
+    {
+        let m = rt.mixer().expect("software mixer attached");
+        assert!((m.bus_gain(AudioBus::Master) - 0.8).abs() < 1e-3);
+        assert!((m.bus_gain(AudioBus::Bgm) - 0.45).abs() < 1e-3);
+        assert!((m.bus_gain(AudioBus::Sfx) - 1.15).abs() < 1e-3);
+        assert!((m.bus_gain(AudioBus::Ui) - 0.6).abs() < 1e-3);
+        assert!(m.is_master_filter_enabled());
+    }
+    assert!(rt.is_audio_muffled());
+    assert!((rt.audio_planner().bus_gain(AudioBus::Sfx) - 1.15).abs() < 1e-3);
+    assert!((rt.mixer_blend().current().reverb_wet - 0.4).abs() < 1e-3);
+
+    for _ in 0..5 {
+        let _ = rt.step_tick().expect("final-blend step");
+    }
+    assert!(rt.mixer_blend().is_complete());
+
+    {
+        let m = rt.mixer().expect("software mixer attached");
+        assert!((m.bus_gain(AudioBus::Master) - 0.6).abs() < 1e-4);
+        assert!((m.bus_gain(AudioBus::Bgm) - 0.2).abs() < 1e-4);
+        assert!((m.bus_gain(AudioBus::Sfx) - 1.4).abs() < 1e-4);
+        assert!((m.bus_gain(AudioBus::Ui) - 0.4).abs() < 1e-4);
+        assert!(m.is_master_filter_enabled());
+    }
+    assert!((rt.audio_planner().bus_gain(AudioBus::Bgm) - 0.2).abs() < 1e-4);
+
+    // Trigger impulse on Sfx bus and confirm wet reverb tail (> 0) after impulse decays.
+    rt.mixer_mut()
+        .expect("mixer")
+        .play_sfx(&AudioPlayRequest {
+            cue_id: "test_impulse".to_string(),
+            asset_id: "sfx_impulse".to_string(),
+            bus: AudioBus::Sfx,
+            gain: 1.0,
+            pitch: 1.0,
+            pan: 0.0,
+            looping: false,
+            now_ms: 0,
+            tick: None,
+            world_pos: None,
+        })
+        .expect("play impulse");
+    let pcm = rt.render_audio_frames(4_096).expect("render pcm");
+    let tail_energy: f32 = pcm[200..].iter().map(|s| s.abs()).sum();
+    assert!(
+        tail_energy > 0.01,
+        "expected Schroeder reverb wet tail energy from blended snapshot, got {tail_energy}"
+    );
+
+    // Instant transition back to open/dry bypasses low-pass muffle immediately.
+    rt.transition_audio_snapshot(MixerSnapshot::new("open_dry"), 0);
+    assert!(rt.mixer_blend().is_complete());
+    assert!(!rt.is_audio_muffled());
+    assert!((rt.mixer().expect("mixer").bus_gain(AudioBus::Master) - 1.0).abs() < 1e-4);
+
+    // Streaming BGM helper attaches and clears a WavChunkStreamReader-backed track.
+    let wav = build_minimal_stereo_wav(44_100, 128);
+    let reader = WavChunkStreamReader::new(std::io::Cursor::new(wav)).expect("valid wav");
+    let track = StreamingAudioTrack::with_default_capacity("bgm_crypt", Box::new(reader));
+    rt.set_streaming_bgm(Some(track));
+    assert_eq!(
+        rt.streaming_bgm().map(StreamingAudioTrack::track_id),
+        Some("bgm_crypt")
+    );
+    let streamed = rt.render_audio_frames(64).expect("render streamed bgm");
+    assert_eq!(streamed.len(), 128);
+    rt.set_streaming_bgm(None);
+    assert!(rt.streaming_bgm().is_none());
+}
+
+fn build_minimal_stereo_wav(sample_rate: u32, frames: usize) -> Vec<u8> {
+    let data_bytes = (frames * 4) as u32;
+    let riff_size = 36 + data_bytes;
+    let mut out = Vec::with_capacity(44 + data_bytes as usize);
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&riff_size.to_le_bytes());
+    out.extend_from_slice(b"WAVE");
+    out.extend_from_slice(b"fmt ");
+    out.extend_from_slice(&16u32.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&2u16.to_le_bytes());
+    out.extend_from_slice(&sample_rate.to_le_bytes());
+    out.extend_from_slice(&(sample_rate * 4).to_le_bytes());
+    out.extend_from_slice(&4u16.to_le_bytes());
+    out.extend_from_slice(&16u16.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&data_bytes.to_le_bytes());
+    for i in 0..frames {
+        let s = if i % 4 < 2 { 4_000i16 } else { -4_000i16 };
+        out.extend_from_slice(&s.to_le_bytes());
+        out.extend_from_slice(&s.to_le_bytes());
+    }
+    out
 }

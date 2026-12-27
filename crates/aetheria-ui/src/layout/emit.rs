@@ -6,6 +6,7 @@ use aetheria_perception::Rgba8;
 
 use crate::rich_text::{RichTextSpan, parse_rich_text};
 use crate::schema::{UiScreenSpec, UiTextAlign, UiWidgetDef, UiWidgetKind, parse_hex_rgba8};
+use crate::shaping::TextShaper;
 use crate::tween::{apply_tween_to_color, apply_tween_to_rect, evaluate_tweens};
 
 use super::geometry::IntRect;
@@ -115,6 +116,81 @@ fn apply_tween_to_shape(shape: &mut UiDrawShape, rect_sample: crate::tween::UiTw
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+fn emit_shaped_text_cmds(
+    widget: &UiWidgetDef,
+    rect: IntRect,
+    padding_px: i32,
+    layout: &UiWidgetLayout,
+    text: &str,
+    color: Rgba8,
+    align: UiTextAlign,
+    push_cmd: &mut impl FnMut(&UiWidgetDef, UiDrawShape),
+) {
+    if text.is_empty() {
+        let (tx, ty) = aligned_text_pos(
+            rect,
+            padding_px,
+            layout.measured_text_px.0,
+            layout.measured_text_px.1,
+            align,
+        );
+        push_cmd(
+            widget,
+            UiDrawShape::Text {
+                x: tx,
+                y: ty,
+                bounds: rect,
+                text: String::new(),
+                font_size_px: layout.font_size_px,
+                color,
+                align,
+                clipped: layout.text_clipped,
+            },
+        );
+        return;
+    }
+
+    let avail = match widget.kind {
+        UiWidgetKind::Label | UiWidgetKind::Button => {
+            rect.inset_sides(widget.effective_padding_sides())
+        }
+        _ => rect.inset(padding_px.max(0)),
+    };
+    let max_width_px = if widget.kind != UiWidgetKind::Bar
+        && (widget.size.is_some() || layout.measured_text_px.1 > layout.font_size_px)
+        && avail.w > 0
+    {
+        Some(avail.w as u32)
+    } else {
+        None
+    };
+
+    let shaper = TextShaper::default();
+    let dir = TextShaper::detect_direction(text);
+    let shaped = shaper.shape(text, layout.font_size_px, max_width_px, dir);
+    let (_, base_y) = aligned_text_pos(rect, padding_px, shaped.width_px, shaped.height_px, align);
+
+    for line in &shaped.lines {
+        let (line_x, _) = aligned_text_pos(rect, padding_px, line.width_px, line.height_px, align);
+        let line_y = base_y.saturating_add(line.glyphs.first().map(|g| g.y_px).unwrap_or(0));
+        let line_text: String = line.glyphs.iter().map(|g| g.ch).collect();
+        push_cmd(
+            widget,
+            UiDrawShape::Text {
+                x: line_x,
+                y: line_y,
+                bounds: rect,
+                text: line_text,
+                font_size_px: layout.font_size_px,
+                color,
+                align,
+                clipped: layout.text_clipped,
+            },
+        );
+    }
+}
+
 pub(super) fn emit_widget_commands(
     spec: &UiScreenSpec,
     opts: &LayoutOptions<'_>,
@@ -212,15 +288,15 @@ pub(super) fn emit_widget_commands(
                     );
                 }
                 if let Some(text) = &layout.resolved_text {
-                    let (tx, ty) = aligned_text_pos(
-                        rect,
-                        widget.padding_px.max(4),
-                        layout.measured_text_px.0,
-                        layout.measured_text_px.1,
-                        widget.text_align,
-                    );
                     let default_color = color_or(widget.fg_hex.as_deref(), DEFAULT_TEXT_COLOR);
                     if widget.rich_text {
+                        let (tx, ty) = aligned_text_pos(
+                            rect,
+                            widget.padding_px.max(4),
+                            layout.measured_text_px.0,
+                            layout.measured_text_px.1,
+                            widget.text_align,
+                        );
                         push_cmd(
                             widget,
                             UiDrawShape::RichText {
@@ -235,33 +311,30 @@ pub(super) fn emit_widget_commands(
                             },
                         );
                     } else {
-                        push_cmd(
+                        emit_shaped_text_cmds(
                             widget,
-                            UiDrawShape::Text {
-                                x: tx,
-                                y: ty,
-                                bounds: rect,
-                                text: text.clone(),
-                                font_size_px: layout.font_size_px,
-                                color: default_color,
-                                align: widget.text_align,
-                                clipped: layout.text_clipped,
-                            },
+                            rect,
+                            widget.padding_px.max(4),
+                            layout,
+                            text,
+                            default_color,
+                            widget.text_align,
+                            &mut push_cmd,
                         );
                     }
                 }
             }
             UiWidgetKind::Label => {
                 if let Some(text) = &layout.resolved_text {
-                    let (tx, ty) = aligned_text_pos(
-                        rect,
-                        widget.padding_px,
-                        layout.measured_text_px.0,
-                        layout.measured_text_px.1,
-                        widget.text_align,
-                    );
                     let default_color = color_or(widget.fg_hex.as_deref(), DEFAULT_TEXT_COLOR);
                     if widget.rich_text {
+                        let (tx, ty) = aligned_text_pos(
+                            rect,
+                            widget.padding_px,
+                            layout.measured_text_px.0,
+                            layout.measured_text_px.1,
+                            widget.text_align,
+                        );
                         push_cmd(
                             widget,
                             UiDrawShape::RichText {
@@ -276,18 +349,15 @@ pub(super) fn emit_widget_commands(
                             },
                         );
                     } else {
-                        push_cmd(
+                        emit_shaped_text_cmds(
                             widget,
-                            UiDrawShape::Text {
-                                x: tx,
-                                y: ty,
-                                bounds: rect,
-                                text: text.clone(),
-                                font_size_px: layout.font_size_px,
-                                color: default_color,
-                                align: widget.text_align,
-                                clipped: layout.text_clipped,
-                            },
+                            rect,
+                            widget.padding_px,
+                            layout,
+                            text,
+                            default_color,
+                            widget.text_align,
+                            &mut push_cmd,
                         );
                     }
                 }
@@ -321,25 +391,15 @@ pub(super) fn emit_widget_commands(
                     },
                 );
                 if let Some(text) = &layout.resolved_text {
-                    let (tx, ty) = aligned_text_pos(
+                    emit_shaped_text_cmds(
+                        widget,
                         rect,
                         2,
-                        layout.measured_text_px.0,
-                        layout.measured_text_px.1,
+                        layout,
+                        text,
+                        DEFAULT_TEXT_COLOR,
                         widget.text_align,
-                    );
-                    push_cmd(
-                        widget,
-                        UiDrawShape::Text {
-                            x: tx,
-                            y: ty,
-                            bounds: rect,
-                            text: text.clone(),
-                            font_size_px: layout.font_size_px,
-                            color: DEFAULT_TEXT_COLOR,
-                            align: widget.text_align,
-                            clipped: layout.text_clipped,
-                        },
+                        &mut push_cmd,
                     );
                 }
             }
@@ -379,25 +439,15 @@ pub(super) fn emit_widget_commands(
                     },
                 );
                 if let Some(text) = &layout.resolved_text {
-                    let (tx, ty) = aligned_text_pos(
+                    emit_shaped_text_cmds(
+                        widget,
                         rect,
                         widget.padding_px,
-                        layout.measured_text_px.0,
-                        layout.measured_text_px.1,
+                        layout,
+                        text,
+                        color_or(widget.fg_hex.as_deref(), DEFAULT_TEXT_COLOR),
                         UiTextAlign::Center,
-                    );
-                    push_cmd(
-                        widget,
-                        UiDrawShape::Text {
-                            x: tx,
-                            y: ty,
-                            bounds: rect,
-                            text: text.clone(),
-                            font_size_px: layout.font_size_px,
-                            color: color_or(widget.fg_hex.as_deref(), DEFAULT_TEXT_COLOR),
-                            align: UiTextAlign::Center,
-                            clipped: layout.text_clipped,
-                        },
+                        &mut push_cmd,
                     );
                 }
             }

@@ -1,6 +1,9 @@
+use aetheria_perception::DrawLayer;
 use aetheria_render::{
-    AnimationTrack, ColorGradingConfig, Keyframe, RenderSortKey, ScreenTransition,
-    ScreenTransitionKind, SortableDrawItem, TimelinePlayer, TrackInterp, sort_and_batch_draws,
+    AnimationTrack, BatchSortReport, BlendMode, ColorGradingConfig, GpuPrimitiveInstance, Keyframe,
+    MaterialEffect, PrimitiveKind, RenderScene, RenderSortKey, ScreenTransition,
+    ScreenTransitionKind, SortableDrawItem, TileCell, TileChunk, TilemapBatcher, TimelinePlayer,
+    TrackInterp, sort_and_batch_draws,
 };
 
 #[test]
@@ -243,4 +246,217 @@ fn timeline_player_steps_deterministically_in_btree_order() {
     player.seek(25);
     assert_eq!(player.sample("z_track"), Some(20.0));
     assert!(player.step(5).is_empty());
+}
+
+#[test]
+fn render_scene_builder_wires_grading_transition_tilemap_and_sort_report() {
+    let default_scene = RenderScene::new();
+    assert_eq!(default_scene, RenderScene::default());
+    assert_eq!(default_scene.color_grading, ColorGradingConfig::default());
+    assert!(default_scene.transition.is_none());
+    assert!(default_scene.tilemap_batches.is_empty());
+    assert_eq!(default_scene.sort_report, BatchSortReport::default());
+
+    let mut batcher = TilemapBatcher::new();
+    // Visible chunk (0, 0) within default 320x240 camera bounds.
+    let mut visible_chunk = TileChunk::new(0, 0, 4, 4, [16.0, 16.0]);
+    visible_chunk.push_cell(TileCell::new(1, 1, 10, 0, 0, [0.0, 0.0, 0.5, 0.5]));
+    visible_chunk.push_cell(TileCell::new(2, 1, 11, 0, 0, [0.5, 0.0, 1.0, 0.5]));
+    batcher.add_chunk(visible_chunk);
+    // Offscreen chunk far away (culled).
+    let mut culled_chunk = TileChunk::new(100, 100, 4, 4, [16.0, 16.0]);
+    culled_chunk.push_cell(TileCell::new(0, 0, 99, 0, 0, [0.0, 0.0, 1.0, 1.0]));
+    batcher.add_chunk(culled_chunk);
+
+    let grading = ColorGradingConfig {
+        exposure_ev: 0.75,
+        contrast: 1.25,
+        saturation: 0.85,
+        tint_rgb: [1.0, 0.95, 0.9],
+        vignette_strength: 0.3,
+        chromatic_aberration: 0.01,
+    };
+    let transition = Some(ScreenTransition::new(
+        ScreenTransitionKind::Iris,
+        0.5,
+        [0.0, 0.0, 0.0, 1.0],
+    ));
+
+    let mut scene = RenderScene::new()
+        .with_color_grading(grading)
+        .with_transition(transition);
+    // Add out-of-order sprite instances on DrawLayer::Sprites (2).
+    scene.scene_instances.push(GpuPrimitiveInstance {
+        center_half: [80.0, 120.0, 8.0, 8.0],
+        geom: [80.0, 120.0, 0.0, 0.0],
+        color: [1.0, 0.2, 0.2, 1.0],
+        emissive: [0.0; 4],
+        uv_rect: [0.0, 0.0, 1.0, 1.0],
+        params: [0.0, 0.0, 0.0, 1.0],
+        meta: [PrimitiveKind::Rect as u32, DrawLayer::Sprites as u32, 0, 0],
+    });
+    scene.scene_instances.push(GpuPrimitiveInstance {
+        center_half: [80.0, 40.0, 8.0, 8.0],
+        geom: [80.0, 40.0, 0.0, 0.0],
+        color: [0.2, 1.0, 0.2, 1.0],
+        emissive: [0.0; 4],
+        uv_rect: [0.0, 0.0, 1.0, 1.0],
+        params: [0.0, 0.0, 0.0, 1.0],
+        meta: [PrimitiveKind::Rect as u32, DrawLayer::Sprites as u32, 0, 0],
+    });
+
+    let scene = scene.with_tilemap(&batcher);
+    assert_eq!(scene.color_grading, grading);
+    assert_eq!(scene.transition, transition);
+    assert_eq!(scene.tilemap_batches.len(), 1);
+    assert_eq!(scene.tilemap_batches[0].instances.len(), 2);
+    // 2 visible tiles + 2 sprites = 4 scene instances (offscreen chunk culled).
+    assert_eq!(scene.scene_instances.len(), 4);
+    assert_eq!(scene.sort_report.input_count, 4);
+    assert_eq!(scene.sort_report.batch_count, 2);
+    assert_eq!(scene.sort_report.state_switches_saved, 2);
+
+    // Layer 0 tiles draw first, then layer 2 sprites sorted by Y (40.0 before 120.0).
+    assert_eq!(scene.scene_instances[0].meta[1], DrawLayer::Tiles as u32);
+    assert_eq!(scene.scene_instances[1].meta[1], DrawLayer::Tiles as u32);
+    assert_eq!(scene.scene_instances[2].meta[1], DrawLayer::Sprites as u32);
+    assert_eq!(scene.scene_instances[2].center_half[1], 40.0);
+    assert_eq!(scene.scene_instances[3].center_half[1], 120.0);
+}
+
+#[test]
+fn render_scene_sort_and_batch_instances_is_deterministic_and_idempotent() {
+    let mut scene = RenderScene::new();
+    let additive = MaterialEffect::default().with_blend_mode(BlendMode::Additive);
+    for (y, use_add) in [(50.0, false), (50.0, true), (50.0, false)] {
+        let mut inst = GpuPrimitiveInstance {
+            center_half: [60.0, y, 6.0, 6.0],
+            geom: [60.0, y, 0.0, 0.0],
+            color: [1.0; 4],
+            emissive: [0.0; 4],
+            uv_rect: [0.0, 0.0, 1.0, 1.0],
+            params: [0.0, 0.0, 0.0, 1.0],
+            meta: [PrimitiveKind::Rect as u32, DrawLayer::Sprites as u32, 0, 0],
+        };
+        if use_add {
+            inst.apply_material_effect(&additive);
+        }
+        scene.scene_instances.push(inst);
+    }
+
+    scene.sort_and_batch_instances();
+    let first = scene.scene_instances.clone();
+    assert_eq!(scene.sort_report.input_count, 3);
+    assert_eq!(scene.sort_report.batch_count, 2);
+    assert_eq!(scene.sort_report.state_switches_saved, 1);
+    assert_eq!(first[0].blend_mode(), BlendMode::Alpha);
+    assert_eq!(first[1].blend_mode(), BlendMode::Alpha);
+    assert_eq!(first[2].blend_mode(), BlendMode::Additive);
+
+    scene.sort_and_batch_instances();
+    assert_eq!(scene.scene_instances, first);
+}
+
+#[cfg(feature = "wgpu-backend")]
+#[test]
+fn wgpu_backend_executes_grading_transitions_tilemap_and_batching() {
+    use aetheria_render::{
+        PostFxConfig, RenderError, RenderTargetConfig, SpriteAtlas, WgpuRenderBackend,
+    };
+    use std::collections::BTreeMap;
+
+    let cfg = RenderTargetConfig {
+        width: 128,
+        height: 96,
+        vsync: false,
+        software_fallback: true,
+    };
+    let mut gpu = match WgpuRenderBackend::new_headless(cfg) {
+        Ok(g) => g,
+        Err(RenderError::NoAdapter) => {
+            eprintln!("skipping wgpu v3_presentation test (NoAdapter)");
+            return;
+        }
+        Err(err) => panic!("unexpected wgpu init error: {err}"),
+    };
+
+    let mut postfx = PostFxConfig::crisp_debug();
+    postfx.film_grain = 0.0;
+    gpu.set_postfx(postfx);
+
+    let atlas = SpriteAtlas {
+        width: 4,
+        height: 4,
+        rgba: [180u8, 190, 200, 255].repeat(16),
+        regions: BTreeMap::new(),
+    };
+    gpu.upload_sprite_atlas(&atlas);
+
+    let mut batcher = TilemapBatcher::new();
+    let mut chunk = TileChunk::new(0, 0, 4, 4, [16.0, 16.0]);
+    chunk.push_cell(TileCell::new(1, 1, 1, 0, 0, [0.0, 0.0, 1.0, 1.0]));
+    chunk.push_cell(TileCell::new(2, 1, 2, 0, 0, [0.0, 0.0, 1.0, 1.0]));
+    batcher.add_chunk(chunk);
+
+    let mut base_scene = RenderScene::new();
+    base_scene.camera.center_x = 64.0;
+    base_scene.camera.center_y = 48.0;
+    base_scene.camera.view_width = 128.0;
+    base_scene.camera.view_height = 96.0;
+    base_scene.background = [0.2, 0.3, 0.4, 1.0];
+    base_scene.scene_instances.push(GpuPrimitiveInstance {
+        center_half: [64.0, 48.0, 20.0, 20.0],
+        geom: [64.0, 48.0, 0.0, 0.0],
+        color: [0.6, 0.5, 0.4, 1.0],
+        emissive: [0.0; 4],
+        uv_rect: [0.0, 0.0, 1.0, 1.0],
+        params: [0.0, 0.0, 0.0, 1.0],
+        meta: [PrimitiveKind::Rect as u32, DrawLayer::Sprites as u32, 0, 0],
+    });
+    let base_scene = base_scene.with_tilemap(&batcher);
+    let base_out = gpu.render_scene(&base_scene).unwrap();
+    // 2 tiles + 1 sprite = 3 primitives in a single Alpha blend run (1 scene draw + 1 post draw).
+    assert_eq!(base_out.stats.primitives, 3);
+
+    // 1. Color grading visibly alters rendered pixels.
+    let graded_scene = base_scene.clone().with_color_grading(ColorGradingConfig {
+        exposure_ev: 1.2,
+        contrast: 1.5,
+        saturation: 0.25,
+        tint_rgb: [1.2, 0.8, 0.6],
+        vignette_strength: 0.5,
+        chromatic_aberration: 0.02,
+    });
+    let graded_out = gpu.render_scene(&graded_scene).unwrap();
+    assert_ne!(base_out.rgba, graded_out.rgba);
+
+    // 2. Each ScreenTransitionKind visibly affects the final composite frame.
+    for kind in [
+        ScreenTransitionKind::Fade,
+        ScreenTransitionKind::WipeLeft,
+        ScreenTransitionKind::WipeRight,
+        ScreenTransitionKind::Iris,
+    ] {
+        let t_scene = base_scene
+            .clone()
+            .with_transition(Some(ScreenTransition::new(kind, 0.5, [1.0, 0.1, 0.6, 1.0])));
+        let t_out = gpu.render_scene(&t_scene).unwrap();
+        assert_ne!(
+            base_out.rgba, t_out.rgba,
+            "transition {kind:?} must visibly alter output"
+        );
+    }
+
+    // 3. Full Fade (progress = 1.0) covers center pixel with transition color.
+    let full_fade = base_scene.with_transition(Some(ScreenTransition::new(
+        ScreenTransitionKind::Fade,
+        1.0,
+        [1.0, 0.0, 0.0, 1.0],
+    )));
+    let fade_out = gpu.render_scene(&full_fade).unwrap();
+    let center_idx = ((48 * 128) + 64) * 4;
+    assert_eq!(
+        &fade_out.rgba[center_idx..center_idx + 4],
+        &[255, 0, 0, 255]
+    );
 }

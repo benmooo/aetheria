@@ -1,11 +1,15 @@
 use aetheria_math::canonicalize_f32;
 use aetheria_perception::{
-    DrawCmd, DrawLayer, DrawList, DrawShape, FONT_ADVANCE, FONT_HEIGHT, FONT_WIDTH, Rgba8,
+    DrawCmd, DrawLayer, DrawList, DrawShape, FONT_ADVANCE, FONT_HEIGHT, FONT_WIDTH, LayerMask,
+    Rgba8,
 };
 
 use crate::batch::{GpuPrimitiveInstance, PrimitiveKind, rgba8_to_f32};
 use crate::camera::Camera2D;
+use crate::grading::{ColorGradingConfig, ScreenTransition};
 use crate::presentation::PresentationState;
+use crate::sort_batch::{BatchSortReport, RenderSortKey, SortableDrawItem, sort_and_batch_draws};
+use crate::tilemap::{TileBatch, TilemapBatcher};
 use crate::types::MaterialEffect;
 
 use super::types::{LightingConfig, SceneLight2D, ShadowOccluder2D, SpriteAtlas};
@@ -31,9 +35,42 @@ pub struct RenderScene {
     pub lighting: LightingConfig,
     /// Current screen shake amplitude (modulates chromatic aberration in `post_agx.wgsl`).
     pub shake_magnitude: f32,
+    /// Post-tonemap color grading configuration applied in `post_agx.wgsl`.
+    pub color_grading: ColorGradingConfig,
+    /// Optional full-screen transition overlay composited after post-processing.
+    pub transition: Option<ScreenTransition>,
+    /// Culled tilemap batches captured via [`Self::with_tilemap`].
+    pub tilemap_batches: Vec<TileBatch>,
+    /// Summary of the most recent [`Self::sort_and_batch_instances`] pass.
+    pub sort_report: BatchSortReport,
+}
+
+impl Default for RenderScene {
+    fn default() -> Self {
+        Self {
+            camera: Camera2D::default(),
+            background: [0.0, 0.0, 0.0, 1.0],
+            scene_instances: Vec::new(),
+            particle_instances: Vec::new(),
+            overlay_instances: Vec::new(),
+            lights: Vec::new(),
+            occluders: Vec::new(),
+            lighting: LightingConfig::default(),
+            shake_magnitude: 0.0,
+            color_grading: ColorGradingConfig::default(),
+            transition: None,
+            tilemap_batches: Vec::new(),
+            sort_report: BatchSortReport::default(),
+        }
+    }
 }
 
 impl RenderScene {
+    /// Creates an empty [`RenderScene`] with default camera, grading, and no instances.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
     /// Extracts a complete [`RenderScene`] from an immutable [`DrawList`] and optional
     /// downstream [`PresentationState`] (zero simulation mutation paths).
     #[must_use]
@@ -105,7 +142,88 @@ impl RenderScene {
             occluders,
             lighting: LightingConfig::default(),
             shake_magnitude: canonicalize_f32(shake_amp),
+            color_grading: ColorGradingConfig::default(),
+            transition: None,
+            tilemap_batches: Vec::new(),
+            sort_report: BatchSortReport::default(),
         }
+    }
+
+    /// Sets the post-tonemap [`ColorGradingConfig`] applied in `post_tonemap_pass`.
+    #[must_use]
+    pub fn with_color_grading(mut self, grading: ColorGradingConfig) -> Self {
+        self.color_grading = grading;
+        self
+    }
+
+    /// Sets an optional full-screen [`ScreenTransition`] overlay.
+    #[must_use]
+    pub fn with_transition(mut self, transition: Option<ScreenTransition>) -> Self {
+        self.transition = transition;
+        self
+    }
+
+    /// Culls `batcher` against `self.camera`, records `self.tilemap_batches`, merges visible
+    /// tiles onto `LayerMask::TILES` (`DrawLayer::Tiles`), and deterministically sorts/batches.
+    #[must_use]
+    pub fn with_tilemap(mut self, batcher: &TilemapBatcher) -> Self {
+        let _ = LayerMask::TILES;
+        let batches = batcher.build_batches_for_camera(&self.camera);
+        let tile_layer = DrawLayer::Tiles as u32;
+        for batch in &batches {
+            for inst in &batch.instances {
+                let mut tile_inst = *inst;
+                tile_inst.meta[1] = tile_layer;
+                self.scene_instances.push(tile_inst);
+            }
+        }
+        self.tilemap_batches = batches;
+        self.sort_and_batch_instances();
+        self
+    }
+
+    /// Computes a deterministic [`RenderSortKey`] for a [`GpuPrimitiveInstance`].
+    #[must_use]
+    pub fn sort_key_for_instance(inst: &GpuPrimitiveInstance) -> RenderSortKey {
+        let layer = inst.meta[1].min(i16::MAX as u32) as i16;
+        let y_sort_bp = if layer == DrawLayer::Tiles as i16 {
+            0
+        } else {
+            let cy = inst.center_half[1];
+            if cy.is_finite() {
+                (cy * 100.0)
+                    .round()
+                    .clamp(-(1 << 21) as f32, ((1 << 21) - 1) as f32) as i32
+            } else {
+                0
+            }
+        };
+        let material_id = inst.meta[0].min(u16::MAX as u32) as u16;
+        let texture_id = 0;
+        let blend_mode = inst.blend_mode().id() as u8;
+        RenderSortKey::new(layer, y_sort_bp, material_id, texture_id, blend_mode)
+    }
+
+    /// Deterministically sorts `scene_instances` via [`RenderSortKey`] + [`sort_and_batch_draws`]
+    /// and updates `self.sort_report`.
+    pub fn sort_and_batch_instances(&mut self) {
+        if self.scene_instances.is_empty() {
+            self.sort_report = BatchSortReport::default();
+            return;
+        }
+        let items: Vec<SortableDrawItem<GpuPrimitiveInstance>> = self
+            .scene_instances
+            .iter()
+            .copied()
+            .map(|inst| SortableDrawItem::new(Self::sort_key_for_instance(&inst), inst))
+            .collect();
+        let (batches, report) = sort_and_batch_draws(items);
+        let mut sorted = Vec::with_capacity(report.input_count);
+        for batch in batches {
+            sorted.extend(batch.items);
+        }
+        self.scene_instances = sorted;
+        self.sort_report = report;
     }
 
     /// Applies a [`MaterialEffect`] to a scene instance by index. Returns `false` if out of bounds.

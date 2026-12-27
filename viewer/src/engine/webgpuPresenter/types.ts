@@ -41,6 +41,57 @@ export interface RenderInstance {
   dissolve?: number;
   blend_mode?: SceneBlendMode;
   entity_id?: number | null;
+  layer?: number;
+  material_id?: number;
+  texture_id?: number;
+}
+
+export interface TileCell {
+  col: number;
+  row: number;
+  tile_id: number;
+  atlas_id: number;
+  layer: number;
+  uv_rect: [number, number, number, number];
+  tint?: [number, number, number, number];
+  flip_x?: boolean;
+  flip_y?: boolean;
+}
+
+export interface TileChunk {
+  chunk_x: number;
+  chunk_y: number;
+  chunk_cols: number;
+  chunk_rows: number;
+  tile_size: [number, number];
+  cells: TileCell[];
+}
+
+export interface RenderSortKey {
+  layer: number;
+  y_sort_bp: number;
+  material_id: number;
+  texture_id: number;
+  blend_mode: number;
+}
+
+export interface SortableDrawItem<T> {
+  key: RenderSortKey;
+  item: T;
+}
+
+export interface DrawBatch<T> {
+  material_id: number;
+  texture_id: number;
+  blend_mode: number;
+  layer: number;
+  items: T[];
+}
+
+export interface BatchSortReport {
+  input_count: number;
+  batch_count: number;
+  state_switches_saved: number;
 }
 
 export interface PointLight2D {
@@ -92,6 +143,8 @@ export interface PostFxConfig {
   normal_shininess?: number;
 }
 
+import type { ColorGradingConfig, ScreenTransition } from './grading';
+
 export interface RenderScene {
   version: number;
   tick: number;
@@ -105,6 +158,9 @@ export interface RenderScene {
   normal_lights?: NormalPointLight2D[];
   particles: RenderParticle[];
   postfx: PostFxConfig;
+  color_grading?: ColorGradingConfig;
+  transition?: ScreenTransition;
+  tile_chunks?: TileChunk[];
 }
 
 export interface PresenterTelemetry {
@@ -114,6 +170,9 @@ export interface PresenterTelemetry {
   lastAdditiveInstances: number;
   lastLightCount: number;
   lastNormalLightCount?: number;
+  lastTileCount?: number;
+  lastBatchCount?: number;
+  lastStateSwitchesSaved?: number;
   frameCount: number;
 }
 
@@ -139,6 +198,10 @@ export interface PackedSceneBuffers {
   alphaCount: number;
   additiveInstances: Float32Array<ArrayBuffer>;
   additiveCount: number;
+  tileInstanceCount: number;
+  sortReport: BatchSortReport;
+  alphaBatches: DrawBatch<RenderInstance>[];
+  additiveBatches: DrawBatch<RenderInstance>[];
   lightUniforms: Float32Array<ArrayBuffer>;
   lightCount: number;
   normalLightCount: number;
@@ -267,6 +330,8 @@ export const INSTANCE_FLOATS = 24;
 export const INSTANCE_BYTE_STRIDE = INSTANCE_FLOATS * 4;
 export const INITIAL_INSTANCE_CAPACITY = 256;
 export const LIGHT_UNIFORM_FLOATS = 12 + MAX_SCENE_LIGHTS * 12; // 3 vec4 header + 32 * 3 vec4 lights
+export const POSTFX_UNIFORM_FLOATS = 24; // 6 vec4<f32> = 96 bytes (16-byte aligned WGSL)
+export const POSTFX_UNIFORM_BYTES = POSTFX_UNIFORM_FLOATS * 4;
 
 export {
   DEFAULT_COLOR_GRADING,

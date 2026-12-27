@@ -1,27 +1,24 @@
 use aetheria_blueprint::{Health, Inventory, Stamina, Tags};
 use aetheria_math::canonicalize_f32;
-#[cfg(feature = "wgpu-backend")]
-use aetheria_perception::DrawLayer;
 use aetheria_perception::{
-    DigestConfig, DigestMode, DrawCmd, DrawList, DrawShape, LayerMask, RectF32, build_draw_list,
-    build_semantic_digest,
+    DigestConfig, DigestMode, DrawCmd, DrawLayer, DrawList, DrawShape, LayerMask, RectF32,
+    build_draw_list, build_semantic_digest,
 };
-#[cfg(feature = "wgpu-backend")]
-use aetheria_render::RenderScene;
-use aetheria_render::{DEFAULT_TICK_HZ, interpolate_draw_lists};
+use aetheria_render::{DEFAULT_TICK_HZ, RenderScene, interpolate_draw_lists};
 use aetheria_sim::SimRunner;
 use aetheria_ui::{
     LayoutOptions, UiDataContext, UiValidationConfig, solve_layout, validate_ui_screen,
 };
 
 use super::PlayerRuntime;
+use super::sinks::RenderPresentationParams;
 use super::types::{PlayerError, PlayerTelemetry, RenderedPlayerFrame};
 
 impl PlayerRuntime {
     /// Builds an immutable [`RenderScene`] combining the interpolated gameplay `DrawList`,
-    /// composited declarative UI overlay, dynamic lights, and cosmetic particles for direct
-    /// swapchain presentation via [`aetheria_render::WgpuSurfacePresenter`].
-    #[cfg(feature = "wgpu-backend")]
+    /// composited declarative UI overlay, dynamic lights, color grading, screen transition,
+    /// culled tilemap batches, deterministic sort/batch pass, and cosmetic particles for
+    /// presentation via [`aetheria_render::WgpuSurfacePresenter`].
     #[must_use]
     pub fn build_live_render_scene(&self, interpolation_alpha: f32) -> RenderScene {
         let alpha = if interpolation_alpha.is_finite() {
@@ -74,7 +71,14 @@ impl PlayerRuntime {
             &frame_list,
             Some(&self.presentation),
             self.config.postfx.enable_lighting,
-        );
+        )
+        .with_color_grading(self.color_grading)
+        .with_transition(self.screen_transition);
+        if let Some(batcher) = &self.tilemap_batcher {
+            scene = scene.with_tilemap(batcher);
+        } else {
+            scene.sort_and_batch_instances();
+        }
         if self.config.postfx.enable_particles {
             scene.particle_instances = self.particles.to_instances(DrawLayer::Sprites as u32);
         }
@@ -211,6 +215,11 @@ impl PlayerRuntime {
             &self.particles,
             &self.presentation,
             &self.config.postfx,
+            RenderPresentationParams {
+                color_grading: self.color_grading,
+                transition: self.screen_transition,
+                tilemap_batcher: self.tilemap_batcher.as_ref(),
+            },
         )?;
         self.rendered_frames = self.rendered_frames.saturating_add(1);
         let backend_label = self.renderer.backend_label();

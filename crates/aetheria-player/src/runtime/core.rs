@@ -1,11 +1,12 @@
 use aetheria_audio::{
-    AudioBackend, AudioBus, AudioPlanner, AudioTableSpec, MusicIntensity, NullAudioBackend,
-    SoftwareMixerBackend,
+    AudioBackend, AudioBus, AudioBusSnapshotBlend, AudioPlanner, AudioTableSpec, MixerSnapshot,
+    MusicIntensity, NullAudioBackend, SoftwareMixerBackend,
 };
 use aetheria_blueprint::{Tags, build_blueprint_sim};
 use aetheria_math::{StateHash, Tick};
 use aetheria_render::{
-    DEFAULT_TICK_HZ, FrameClock, ParticleRingBuffer, PostFxConfig, PresentationState,
+    ColorGradingConfig, DEFAULT_TICK_HZ, FrameClock, ParticleRingBuffer, PostFxConfig,
+    PresentationState,
 };
 use aetheria_sim::{InputFrame, InputFrameV2, SimEvent, SimRunner, StepReport};
 use aetheria_ui::{
@@ -72,6 +73,11 @@ impl PlayerRuntime {
             curr_tick_draw_list: None,
             last_input_v2: InputFrameV2::neutral(0),
             audio_clock_ms: 0,
+            color_grading: ColorGradingConfig::default(),
+            screen_transition: None,
+            tilemap_batcher: None,
+            mixer_blend: AudioBusSnapshotBlend::default(),
+            audio_snapshot_dirty: false,
         };
 
         runtime.apply_save_settings();
@@ -141,6 +147,11 @@ impl PlayerRuntime {
             curr_tick_draw_list: None,
             last_input_v2: InputFrameV2::neutral(0),
             audio_clock_ms: 0,
+            color_grading: ColorGradingConfig::default(),
+            screen_transition: None,
+            tilemap_batcher: None,
+            mixer_blend: AudioBusSnapshotBlend::default(),
+            audio_snapshot_dirty: false,
         };
 
         runtime.apply_save_settings();
@@ -241,6 +252,16 @@ impl PlayerRuntime {
         self.audio_backend.set_bus_gain(AudioBus::Sfx, s.sfx_gain);
         self.input.set_bindings_override(s.bindings_override);
         self.ui_locales.primary_locale = s.locale;
+        if self.mixer_blend.is_complete() {
+            let mut snap = MixerSnapshot::new("settings");
+            snap.master_gain = s.master_gain;
+            snap.bgm_gain = s.bgm_gain;
+            snap.sfx_gain = s.sfx_gain;
+            if let Some(mixer) = self.mixer() {
+                snap.ui_gain = mixer.bus_gain(AudioBus::Ui);
+            }
+            self.mixer_blend = AudioBusSnapshotBlend::new(snap);
+        }
     }
 
     /// Feeds a platform-agnostic input event into the [`InputMapper`].
@@ -333,61 +354,6 @@ impl PlayerRuntime {
         &self.last_step_events
     }
 
-    /// Returns a shared reference to the attached [`SoftwareMixerBackend`], if any.
-    #[must_use]
-    pub fn mixer(&self) -> Option<&SoftwareMixerBackend> {
-        match &self.audio_backend {
-            PlayerAudioSink::Software(mixer) => Some(mixer),
-            _ => None,
-        }
-    }
-
-    /// Returns a mutable reference to the attached [`SoftwareMixerBackend`], if any.
-    pub fn mixer_mut(&mut self) -> Option<&mut SoftwareMixerBackend> {
-        match &mut self.audio_backend {
-            PlayerAudioSink::Software(mixer) => Some(mixer),
-            _ => None,
-        }
-    }
-
-    /// Engages or bypasses a master low-pass audio muffle filter (no-op unless a
-    /// [`SoftwareMixerBackend`] is attached).
-    pub fn set_master_low_pass(&mut self, cutoff_hz: Option<f32>) {
-        if let PlayerAudioSink::Software(mixer) = &mut self.audio_backend {
-            mixer.set_master_low_pass(cutoff_hz);
-        }
-    }
-
-    /// Returns `true` when the attached [`SoftwareMixerBackend`] master filter is engaged.
-    #[must_use]
-    pub fn is_audio_muffled(&self) -> bool {
-        self.mixer()
-            .is_some_and(SoftwareMixerBackend::is_master_filter_enabled)
-    }
-
-    /// Routes an adaptive music intensity tier to the attached [`SoftwareMixerBackend`].
-    pub fn set_music_intensity(&mut self, intensity: MusicIntensity) {
-        self.active_music_intensity = intensity;
-        if let PlayerAudioSink::Software(mixer) = &mut self.audio_backend {
-            mixer.set_music_intensity(intensity);
-        }
-    }
-
-    /// Returns the most recently routed adaptive music intensity tier.
-    #[must_use]
-    pub const fn active_music_intensity(&self) -> MusicIntensity {
-        self.active_music_intensity
-    }
-
-    /// Renders `frames` interleaved stereo `f32` PCM frames when a [`SoftwareMixerBackend`]
-    /// is attached.
-    pub fn render_audio_frames(&mut self, frames: usize) -> Option<Vec<f32>> {
-        match &mut self.audio_backend {
-            PlayerAudioSink::Software(mixer) => Some(mixer.render_stereo(frames)),
-            _ => None,
-        }
-    }
-
     /// Returns a shared reference to the presentation [`ParticleRingBuffer`].
     #[must_use]
     pub const fn particles(&self) -> &ParticleRingBuffer {
@@ -434,9 +400,9 @@ impl PlayerRuntime {
         self.last_sim_hash = report.hash;
         self.last_step_events = report.events.clone();
         self.last_violations = report.violations.clone();
-        self.audio_clock_ms = self
-            .audio_clock_ms
-            .saturating_add(1_000 / u64::from(DEFAULT_TICK_HZ));
+        let tick_dt_ms = 1_000 / DEFAULT_TICK_HZ;
+        self.audio_clock_ms = self.audio_clock_ms.saturating_add(u64::from(tick_dt_ms));
+        self.step_audio_snapshot_blend(tick_dt_ms);
 
         // Strictly downstream cue routing: presentation, particles, audio.
         let cue_events = self.presentation.ingest_cues(&report.presentation_cues);

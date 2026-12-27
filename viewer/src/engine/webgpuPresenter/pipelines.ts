@@ -14,6 +14,7 @@ import {
   INITIAL_INSTANCE_CAPACITY,
   INSTANCE_BYTE_STRIDE,
   LIGHT_UNIFORM_FLOATS,
+  POSTFX_UNIFORM_BYTES,
   type GpuLikeBindGroup,
   type GpuLikeDevice,
   type GpuLikeTexture,
@@ -206,7 +207,7 @@ export function initSceneResources(
       usage: GPU_BUFFER_USAGE_UNIFORM | GPU_BUFFER_USAGE_COPY_DST,
     });
     const postFxBuffer = device.createBuffer({
-      size: 32,
+      size: POSTFX_UNIFORM_BYTES,
       usage: GPU_BUFFER_USAGE_UNIFORM | GPU_BUFFER_USAGE_COPY_DST,
     });
     const blurHBuffer = device.createBuffer({

@@ -6,9 +6,11 @@
 //! `unsafe` code or audio-driver dependencies.
 
 mod mixer_impl;
+mod streaming_ops;
 #[cfg(test)]
 mod tests;
 mod types;
 
 pub use mixer_impl::SoftwareMixerBackend;
+pub use streaming_ops::WavChunkStreamReader;
 pub use types::{DEFAULT_MIXER_MAX_VOICES, DEFAULT_SAMPLE_RATE};

@@ -13,8 +13,8 @@ use aetheria_perception::Rgba8;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::layout::measure_text_px_scaled;
 use crate::schema::parse_hex_rgba8;
+use crate::shaping::TextShaper;
 
 /// Spacing in pixels inserted around an inline icon inside a rich text run.
 pub const RICH_TEXT_ICON_GAP_PX: u32 = 2;
@@ -74,16 +74,19 @@ impl RichText {
         if self.spans.is_empty() || font_size_px == 0 {
             return (0, 0);
         }
+        let shaper = TextShaper::default();
         let mut total_w: u32 = 0;
-        let max_h: u32 = font_size_px;
+        let mut max_h: u32 = font_size_px;
         for span in &self.spans {
             match span {
                 RichTextSpan::Text { text, bold, .. } => {
                     if text.is_empty() {
                         continue;
                     }
-                    let (sw, _) = measure_text_px_scaled(text, font_size_px);
-                    total_w = total_w.saturating_add(sw);
+                    let dir = TextShaper::detect_direction(text);
+                    let shaped = shaper.shape(text, font_size_px, None, dir);
+                    total_w = total_w.saturating_add(shaped.width_px);
+                    max_h = max_h.max(shaped.height_px);
                     if *bold {
                         total_w = total_w.saturating_add(1);
                     }

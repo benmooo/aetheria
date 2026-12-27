@@ -1,10 +1,13 @@
 // Post-processing composite: HDR + Bloom -> AgX / ACES Filmic / Reinhard / Linear
-// + vignette + shake-modulated chromatic aberration + scanlines + deterministic grain.
+// + color grading + vignette + shake-modulated CA + scanlines + grain + screen transition.
 
 struct PostFxUniform {
-    curves: vec4<f32>,    // (exposure, bloom_intensity, vignette, chromatic_aberration)
-    effects: vec4<f32>,   // (scanlines, film_grain, shake_mag, height_px)
-    mode_pad: vec4<u32>,  // (tonemap_op, frame_index, 0, 0)
+    curves: vec4<f32>,           // (exposure, bloom_intensity, vignette, chromatic_aberration)
+    effects: vec4<f32>,          // (scanlines, film_grain, shake_mag, height_px)
+    mode_pad: vec4<u32>,         // (tonemap_op, frame_index, transition_enabled, transition_kind)
+    grading_params: vec4<f32>,   // (exposure_ev, contrast, saturation, transition_progress)
+    grading_tint: vec4<f32>,     // (tint_r, tint_g, tint_b, 0.0)
+    transition_color: vec4<f32>, // (r, g, b, a)
 };
 
 @group(0) @binding(0) var u_hdr_tex: texture_2d<f32>;
@@ -84,6 +87,50 @@ fn hash12(p: vec2<f32>) -> f32 {
     return fract((p3.x + p3.y) * d);
 }
 
+fn apply_color_grading(rgb_in: vec3<f32>) -> vec3<f32> {
+    let exposure_scale = exp2(u_fx.grading_params.x);
+    let contrast = u_fx.grading_params.y;
+    let saturation = u_fx.grading_params.z;
+    var c = max(rgb_in, vec3<f32>(0.0)) * exposure_scale * u_fx.grading_tint.xyz;
+    c = (c - vec3<f32>(0.5)) * contrast + vec3<f32>(0.5);
+    let luma = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
+    c = vec3<f32>(luma) + (c - vec3<f32>(luma)) * saturation;
+    return clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
+fn eval_transition_alpha(uv: vec2<f32>) -> f32 {
+    if (u_fx.mode_pad.z == 0u) {
+        return 0.0;
+    }
+    let p = clamp(u_fx.grading_params.w, 0.0, 1.0);
+    let base_alpha = clamp(u_fx.transition_color.a, 0.0, 1.0);
+    if (p <= 0.0 || base_alpha <= 0.0) {
+        return 0.0;
+    }
+    if (p >= 1.0) {
+        return base_alpha;
+    }
+    let cu = clamp(uv.x, 0.0, 1.0);
+    let cv = clamp(uv.y, 0.0, 1.0);
+    let kind = u_fx.mode_pad.w;
+    let softness = 0.04;
+    var coverage = 0.0;
+    if (kind == 0u) {
+        coverage = p;
+    } else if (kind == 1u) {
+        let edge = p * (1.0 + softness);
+        coverage = 1.0 - smoothstep(edge - softness, edge, cu);
+    } else if (kind == 2u) {
+        let edge = p * (1.0 + softness);
+        coverage = 1.0 - smoothstep(edge - softness, edge, 1.0 - cu);
+    } else {
+        let dist = length(vec2<f32>(cu - 0.5, cv - 0.5));
+        let radius = (1.0 - p) * 0.70710678;
+        coverage = smoothstep(radius - softness, radius + softness, dist);
+    }
+    return clamp(coverage * base_alpha, 0.0, 1.0);
+}
+
 @fragment
 fn fs_main(v_in: VsOut) -> @location(0) vec4<f32> {
     let centered = v_in.uv - vec2<f32>(0.5, 0.5);
@@ -114,6 +161,9 @@ fn fs_main(v_in: VsOut) -> @location(0) vec4<f32> {
         ldr = clamp(hdr, vec3<f32>(0.0), vec3<f32>(1.0));
     }
 
+    // Post-tonemap color grading (exposure EV, tint, contrast, saturation).
+    ldr = apply_color_grading(ldr);
+
     // Vignette.
     let vig_strength = u_fx.curves.z;
     if (vig_strength > 0.001) {
@@ -134,6 +184,13 @@ fn fs_main(v_in: VsOut) -> @location(0) vec4<f32> {
         let seed_pt = v_in.clip_pos.xy + vec2<f32>(f32(u_fx.mode_pad.y % 64u) * 17.0, 0.0);
         let n = (hash12(seed_pt) - 0.5) * 2.0;
         ldr = clamp(ldr + vec3<f32>(n * grain_amp), vec3<f32>(0.0), vec3<f32>(1.0));
+    }
+
+    // Screen transition overlay (Fade / WipeLeft / WipeRight / Iris).
+    let t_alpha = eval_transition_alpha(v_in.uv);
+    if (t_alpha > 0.0) {
+        let t_rgb = clamp(u_fx.transition_color.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+        ldr = mix(ldr, t_rgb, t_alpha);
     }
 
     return vec4<f32>(ldr, 1.0);

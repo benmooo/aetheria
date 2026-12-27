@@ -327,8 +327,12 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
 /** Pass 3: Bloom bright-pass threshold extraction. */
 export const WEBGPU_BLOOM_EXTRACT_WGSL = /* wgsl */ `
 struct PostFxUniforms {
-  post0: vec4<f32>, // exposure, bloom_threshold, bloom_intensity, bloom_radius
-  post1: vec4<f32>, // vignette, hitstop_active, texel_w, texel_h
+  post0: vec4<f32>,            // exposure, bloom_threshold, bloom_intensity, bloom_radius
+  post1: vec4<f32>,            // vignette, hitstop_active, texel_w, texel_h
+  grade0: vec4<f32>,           // exposure_ev, contrast, saturation, vignette_strength
+  grade1: vec4<f32>,           // tint_r, tint_g, tint_b, chromatic_aberration
+  transition0: vec4<f32>,      // kind, progress, pad0, pad1
+  transition_color: vec4<f32>, // r, g, b, a
 };
 
 struct VertexOut {
@@ -427,8 +431,12 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
 /** Pass 6: Final composite + bloom add + vignette + AgX tonemapping + sRGB output. */
 export const WEBGPU_COMPOSITE_AGX_WGSL = /* wgsl */ `
 struct PostFxUniforms {
-  post0: vec4<f32>, // exposure, bloom_threshold, bloom_intensity, bloom_radius
-  post1: vec4<f32>, // vignette, hitstop_active, texel_w, texel_h
+  post0: vec4<f32>,            // exposure, bloom_threshold, bloom_intensity, bloom_radius
+  post1: vec4<f32>,            // vignette, hitstop_active, texel_w, texel_h
+  grade0: vec4<f32>,           // exposure_ev, contrast, saturation, vignette_strength
+  grade1: vec4<f32>,           // tint_r, tint_g, tint_b, chromatic_aberration
+  transition0: vec4<f32>,      // kind, progress, pad0, pad1
+  transition_color: vec4<f32>, // r, g, b, a
 };
 
 struct VertexOut {
@@ -495,22 +503,80 @@ fn linear_to_srgb(c: vec3<f32>) -> vec3<f32> {
   return pow(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(1.0 / 2.2));
 }
 
+fn apply_color_grading(rgb_in: vec3<f32>) -> vec3<f32> {
+  let exposure_scale = exp2(clamp(postfx.grade0.x, -8.0, 8.0));
+  let contrast = clamp(postfx.grade0.y, 0.0, 4.0);
+  let saturation = clamp(postfx.grade0.z, 0.0, 4.0);
+  let tint = clamp(postfx.grade1.xyz, vec3<f32>(0.0), vec3<f32>(4.0));
+
+  var c = max(rgb_in, vec3<f32>(0.0)) * exposure_scale * tint;
+  c = (c - vec3<f32>(0.5)) * contrast + vec3<f32>(0.5);
+  let luma = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
+  c = vec3<f32>(luma) + (c - vec3<f32>(luma)) * saturation;
+  return clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
+fn eval_transition_alpha(uv: vec2<f32>) -> f32 {
+  let p = clamp(postfx.transition0.y, 0.0, 1.0);
+  let base_alpha = clamp(postfx.transition_color.a, 0.0, 1.0);
+  if (p <= 0.0 || base_alpha <= 0.0) {
+    return 0.0;
+  }
+  if (p >= 1.0) {
+    return base_alpha;
+  }
+  let cu = clamp(uv.x, 0.0, 1.0);
+  let cv = clamp(uv.y, 0.0, 1.0);
+  let kind = i32(round(postfx.transition0.x));
+  let softness = 0.04;
+  var coverage: f32 = p;
+  if (kind == 1) {
+    let edge = p * (1.0 + softness);
+    coverage = 1.0 - smoothstep(edge - softness, edge, cu);
+  } else if (kind == 2) {
+    let edge = p * (1.0 + softness);
+    coverage = 1.0 - smoothstep(edge - softness, edge, 1.0 - cu);
+  } else if (kind == 3) {
+    let dist = length(vec2<f32>(cu - 0.5, cv - 0.5));
+    let radius = (1.0 - p) * 0.70710678;
+    coverage = smoothstep(radius - softness, radius + softness, dist);
+  }
+  return clamp(coverage * base_alpha, 0.0, 1.0);
+}
+
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
-  let lit = textureSample(lit_tex, linear_sampler, in.uv).rgb;
-  let bloom = textureSample(bloom_tex, linear_sampler, in.uv).rgb;
-  var hdr = (lit + bloom * postfx.post0.z) * postfx.post0.x;
+  let centered = in.uv - vec2<f32>(0.5);
+  let ca = clamp(postfx.grade1.w, 0.0, 0.1);
+  let ca_off = centered * ca;
+  var lit = vec3<f32>(0.0);
+  if (ca > 0.0001) {
+    lit.r = textureSampleLevel(lit_tex, linear_sampler, clamp(in.uv + ca_off, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).r;
+    lit.g = textureSampleLevel(lit_tex, linear_sampler, in.uv, 0.0).g;
+    lit.b = textureSampleLevel(lit_tex, linear_sampler, clamp(in.uv - ca_off, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).b;
+  } else {
+    lit = textureSampleLevel(lit_tex, linear_sampler, in.uv, 0.0).rgb;
+  }
+  let bloom = textureSampleLevel(bloom_tex, linear_sampler, in.uv, 0.0).rgb;
+  var hdr = (lit + bloom * postfx.post0.z) * max(postfx.post0.x, 0.0);
 
   // Vignette darkening around viewport borders.
-  let centered = in.uv - vec2<f32>(0.5);
   let vig = 1.0 - dot(centered, centered) * postfx.post1.x * 1.4;
   hdr *= clamp(vig, 0.25, 1.0);
 
   // Subtle desaturation pulse when hitstop is active.
-  let luma = dot(hdr, vec3<f32>(0.2126, 0.7152, 0.0722));
-  hdr = mix(hdr, vec3<f32>(luma) * 1.15, postfx.post1.y * 0.35);
+  let luma_hs = dot(hdr, vec3<f32>(0.2126, 0.7152, 0.0722));
+  hdr = mix(hdr, vec3<f32>(luma_hs) * 1.15, postfx.post1.y * 0.35);
 
   let mapped = tonemap_agx(hdr);
-  return vec4<f32>(linear_to_srgb(mapped), 1.0);
+  var graded = apply_color_grading(mapped);
+  let vig_grade = clamp(postfx.grade0.w, 0.0, 1.0);
+  if (vig_grade > 0.001) {
+    graded *= clamp(1.0 - dot(centered, centered) * 2.2 * vig_grade, 0.25, 1.0);
+  }
+  let srgb = linear_to_srgb(graded);
+  let trans_alpha = eval_transition_alpha(in.uv);
+  let out_rgb = mix(srgb, clamp(postfx.transition_color.rgb, vec3<f32>(0.0), vec3<f32>(1.0)), trans_alpha);
+  return vec4<f32>(out_rgb, 1.0);
 }
 `;

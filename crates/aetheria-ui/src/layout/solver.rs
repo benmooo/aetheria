@@ -9,7 +9,7 @@ use super::flex::apply_flex_or_grid_layout;
 use super::geometry::IntRect;
 use super::types::{DEFAULT_FONT_SIZE_PX, LayoutOptions, UiLayout, UiWidgetLayout};
 use super::widgets::{
-    anchor_position, compute_visibility, infer_widget_size, measure_widget_text,
+    anchor_position, compute_visibility, infer_widget_size, measure_widget_text_wrapped,
     resolve_widget_text,
 };
 
@@ -127,16 +127,25 @@ fn solve_layout_inner(
 
             let rect = IntRect::new(x, y, size[0], size[1]);
             let visible = compute_visibility(widget, parent_vis, opts.data);
-            let measured_text_px = resolved_text
-                .as_deref()
-                .map(|t| measure_widget_text(widget, t, font_size_px))
-                .unwrap_or((0, 0));
             let text_avail = match widget.kind {
                 UiWidgetKind::Label | UiWidgetKind::Button => {
                     rect.inset_sides(widget.effective_padding_sides())
                 }
                 _ => rect,
             };
+            let wrap_max_w = if !widget.rich_text
+                && widget.kind != UiWidgetKind::Bar
+                && widget.size.is_some()
+                && text_avail.w > 0
+            {
+                Some(text_avail.w as u32)
+            } else {
+                None
+            };
+            let measured_text_px = resolved_text
+                .as_deref()
+                .map(|t| measure_widget_text_wrapped(widget, t, font_size_px, wrap_max_w))
+                .unwrap_or((0, 0));
             let text_clipped = resolved_text.is_some()
                 && (measured_text_px.0 as i32 > text_avail.w
                     || (widget.kind != UiWidgetKind::Bar

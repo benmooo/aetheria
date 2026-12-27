@@ -3,6 +3,7 @@
 use bytemuck::{bytes_of, cast_slice};
 use wgpu::util::DeviceExt;
 
+use super::batching::prepare_sorted_scene_instances;
 use super::device::WgpuRenderBackend;
 use super::pipelines::{
     create_validated_shader, make_fullscreen_pipeline, storage_entry, tex_entry, uniform_entry,
@@ -12,6 +13,7 @@ use super::post_passes::{
 };
 use super::readback::readback_ldr_to_rgba;
 use super::types::{LightingUniform, NEUTRAL_NORMAL_CLEAR, Normal2DParityUniform};
+use crate::batch::GpuPrimitiveInstance;
 use crate::lighting2d::{GpuNormalPointLight2D, NORMAL2D_PARITY_WGSL, NormalPointLight2D};
 use crate::scene::{GpuLight2D, GpuOccluder2D, RenderScene};
 use crate::types::RenderError;
@@ -101,12 +103,14 @@ impl WgpuRenderBackend {
             ],
         });
 
-        let scene_buf = if !scene.scene_instances.is_empty() {
+        let (sorted_scene_instances, _sort_report) = prepare_sorted_scene_instances(scene);
+
+        let scene_buf = if !sorted_scene_instances.is_empty() {
             Some(
                 self.device
                     .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                         label: Some("scene_instances"),
-                        contents: cast_slice(&scene.scene_instances),
+                        contents: cast_slice(&sorted_scene_instances),
                         usage: wgpu::BufferUsages::VERTEX,
                     }),
             )
@@ -150,7 +154,8 @@ impl WgpuRenderBackend {
         // Pass 1: scene_hdr_pass (MRT: HdrScene + EmissiveMask + optional Normal2D).
         draw_calls += self.record_scene_hdr_pass(
             &mut encoder,
-            scene,
+            scene.background,
+            &sorted_scene_instances,
             scene_buf.as_ref(),
             &scene_sdf_bg,
             frame_index,
@@ -166,12 +171,12 @@ impl WgpuRenderBackend {
             self.record_bloom_passes(&mut encoder, use_hdr_lit, w, h, frame_index);
         draw_calls += bloom_draws;
 
-        // Pass 5: post_tonemap_pass (AgX / ACES Filmic / Reinhard / Linear).
+        // Pass 5: post_tonemap_pass (AgX / ACES Filmic / Reinhard / Linear + grading + transition).
         draw_calls += self.record_post_tonemap_pass(
             &mut encoder,
             use_hdr_lit,
             use_bloom_half_b,
-            scene.shake_magnitude,
+            scene,
             h,
             frame_index,
         );
@@ -206,14 +211,14 @@ impl WgpuRenderBackend {
     fn record_scene_hdr_pass(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
-        scene: &RenderScene,
+        bg: [f32; 4],
+        instances: &[GpuPrimitiveInstance],
         scene_buf: Option<&wgpu::Buffer>,
         scene_sdf_bg: &wgpu::BindGroup,
         frame_index: u64,
     ) -> u64 {
         let mut draw_calls = 0u64;
         let prof_start = self.profiler.begin_pass();
-        let bg = scene.background;
         let hdr_att = Some(wgpu::RenderPassColorAttachment {
             view: &self.targets.hdr_scene,
             depth_slice: None,
@@ -271,7 +276,6 @@ impl WgpuRenderBackend {
             };
             rpass.set_bind_group(0, scene_sdf_bg, &[]);
             rpass.set_vertex_buffer(0, buf.slice(..));
-            let instances = &scene.scene_instances;
             let mut run_start = 0usize;
             while run_start < instances.len() {
                 let mode = instances[run_start].blend_mode();

@@ -7,14 +7,18 @@
 
 mod core;
 mod defaults;
+mod presentation_audio;
 mod scene_ui;
 mod sinks;
 mod types;
 
-use aetheria_audio::{AudioPlanner, MusicIntensity};
+use aetheria_audio::{AudioBusSnapshotBlend, AudioPlanner, MusicIntensity};
 use aetheria_math::StateHash;
 use aetheria_perception::DrawList;
-use aetheria_render::{FrameClock, ParticleRingBuffer, PresentationState};
+use aetheria_render::{
+    ColorGradingConfig, FrameClock, ParticleRingBuffer, PresentationState, ScreenTransition,
+    TilemapBatcher,
+};
 use aetheria_sim::{InputFrameV2, InvariantViolation, SimEvent, SimWorld};
 use aetheria_ui::{LocaleCatalog, UiFocusState, UiScreenSpec};
 
@@ -57,4 +61,9 @@ pub struct PlayerRuntime {
     pub(in crate::runtime) curr_tick_draw_list: Option<DrawList>,
     pub(in crate::runtime) last_input_v2: InputFrameV2,
     pub(in crate::runtime) audio_clock_ms: u64,
+    pub(in crate::runtime) color_grading: ColorGradingConfig,
+    pub(in crate::runtime) screen_transition: Option<ScreenTransition>,
+    pub(in crate::runtime) tilemap_batcher: Option<TilemapBatcher>,
+    pub(in crate::runtime) mixer_blend: AudioBusSnapshotBlend,
+    pub(in crate::runtime) audio_snapshot_dirty: bool,
 }

@@ -5,8 +5,9 @@ use aetheria_perception::Rgba8;
 use crate::bindings::UiDataContext;
 use crate::rich_text::parse_rich_text;
 use crate::schema::{UiAnchor, UiTextAlign, UiWidgetDef, UiWidgetKind, parse_hex_rgba8};
+use crate::shaping::TextShaper;
 
-use super::geometry::{IntRect, measure_text_px_scaled};
+use super::geometry::{IntRect, measure_text_px_wrapped};
 use super::types::{
     DEFAULT_BAR_SIZE, DEFAULT_BUTTON_MIN_HEIGHT, DEFAULT_ICON_SIZE, DEFAULT_PANEL_SIZE,
     DEFAULT_SLOT_GAP_PX, DEFAULT_SLOT_SIZE_PX, LayoutOptions, UiWidgetLayout,
@@ -74,10 +75,24 @@ pub(super) fn measure_widget_text(
     text: &str,
     font_size_px: u32,
 ) -> (u32, u32) {
+    measure_widget_text_wrapped(widget, text, font_size_px, None)
+}
+
+pub(super) fn measure_widget_text_wrapped(
+    widget: &UiWidgetDef,
+    text: &str,
+    font_size_px: u32,
+    max_width_px: Option<u32>,
+) -> (u32, u32) {
     if widget.rich_text {
         parse_rich_text(text).measure_px(font_size_px)
+    } else if max_width_px.is_some() {
+        let shaper = TextShaper::default();
+        let dir = TextShaper::detect_direction(text);
+        let shaped = shaper.shape(text, font_size_px, max_width_px, dir);
+        (shaped.width_px, shaped.height_px)
     } else {
-        measure_text_px_scaled(text, font_size_px)
+        measure_text_px_wrapped(text, font_size_px, None)
     }
 }
 
@@ -200,6 +215,15 @@ pub(super) fn update_text_clipped(widget: &UiWidgetDef, wl: &mut UiWidgetLayout)
         }
         _ => wl.rect,
     };
+    if !widget.rich_text
+        && widget.kind != UiWidgetKind::Bar
+        && text_avail.w > 0
+        && (widget.size.is_some() || wl.measured_text_px.0 as i32 > text_avail.w)
+        && let Some(text) = wl.resolved_text.as_deref()
+    {
+        wl.measured_text_px =
+            measure_widget_text_wrapped(widget, text, wl.font_size_px, Some(text_avail.w as u32));
+    }
     wl.text_clipped = wl.resolved_text.is_some()
         && (wl.measured_text_px.0 as i32 > text_avail.w
             || (widget.kind != UiWidgetKind::Bar && wl.measured_text_px.1 as i32 > text_avail.h));

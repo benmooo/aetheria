@@ -18,6 +18,7 @@ import {
   isWebGpuAvailable,
   packSceneBuffers,
 } from '../webgpuPresenter';
+import { POSTFX_UNIFORM_BYTES } from '../webgpuPresenter/types';
 import { WEBGL2_FRAGMENT_SHADER, WEBGL2_VERTEX_SHADER } from '../webgl2Presenter';
 
 function fakePresenter(backend: 'webgpu' | 'webgl2' | 'cpu'): FramePresenter & {
@@ -228,8 +229,12 @@ describe('presenter fallback chain (WebGPU -> WebGL2 -> Tier-1 CPU)', () => {
     expect(WEBGPU_SCENE_INSTANCED_WGSL).toContain('dissolve');
     expect(WEBGPU_LIGHTING_WGSL).toContain('PointLight');
     expect(WEBGPU_BLOOM_EXTRACT_WGSL).toContain('bloom');
+    expect(WEBGPU_BLOOM_EXTRACT_WGSL).toContain('grade0');
     expect(WEBGPU_BLOOM_BLUR_WGSL).toContain('step_uv');
     expect(WEBGPU_COMPOSITE_AGX_WGSL).toContain('tonemap_agx');
+    expect(WEBGPU_COMPOSITE_AGX_WGSL).toContain('apply_color_grading');
+    expect(WEBGPU_COMPOSITE_AGX_WGSL).toContain('eval_transition_alpha');
+    expect(WEBGPU_COMPOSITE_AGX_WGSL).toContain('transition_color');
     expect(WEBGL2_VERTEX_SHADER).toContain('#version 300 es');
     expect(WEBGL2_FRAGMENT_SHADER).toContain('u_exposure');
   });
@@ -263,6 +268,8 @@ describe('WebGpuPresenter multi-pass Live 2D Scene pipeline', () => {
     let passCount = 0;
     let buffersDestroyed = 0;
     let texturesDestroyed = 0;
+    const bufferSizes: number[] = [];
+    const writePayloads: Float32Array[] = [];
     const drawCalls: Array<{ vertices: number; instances?: number }> = [];
 
     const makeTex = () => ({
@@ -271,16 +278,23 @@ describe('WebGpuPresenter multi-pass Live 2D Scene pipeline', () => {
         texturesDestroyed += 1;
       },
     });
-    const makeBuf = () => ({
-      destroy: () => {
-        buffersDestroyed += 1;
-      },
-    });
+    const makeBuf = (desc?: { size: number }) => {
+      if (desc) bufferSizes.push(desc.size);
+      return {
+        destroy: () => {
+          buffersDestroyed += 1;
+        },
+      };
+    };
 
     const mockDevice = {
       queue: {
         writeTexture: () => {},
-        writeBuffer: () => {},
+        writeBuffer: (_buf: unknown, _off: number, data: ArrayBufferView) => {
+          if (data instanceof Float32Array) {
+            writePayloads.push(new Float32Array(data));
+          }
+        },
         submit: () => {
           submitted += 1;
         },
@@ -340,8 +354,44 @@ describe('WebGpuPresenter multi-pass Live 2D Scene pipeline', () => {
       expect(presenter).not.toBeNull();
       expect(shadersCompiled).toBe(6); // 1 RGBA + 5 multi-pass scene WGSL modules
       expect(pipelinesCreated).toBe(7); // 1 RGBA + 2 scene blend + light + extract + blur + composite
+      expect(bufferSizes).toContain(POSTFX_UNIFORM_BYTES);
 
       const scene = makeSampleScene();
+      scene.color_grading = {
+        exposure_ev: 0.75,
+        contrast: 1.15,
+        saturation: 0.9,
+        tint_rgb: [1.05, 1.0, 0.95],
+        vignette_strength: 0.25,
+        chromatic_aberration: 0.015,
+      };
+      scene.transition = {
+        kind: 'wipe_left',
+        progress: 0.4,
+        color_rgba: [0, 0, 0, 1],
+      };
+      scene.tile_chunks = [
+        {
+          chunk_x: 0,
+          chunk_y: 0,
+          chunk_cols: 8,
+          chunk_rows: 8,
+          tile_size: [16, 16],
+          cells: [
+            { col: 2, row: 3, tile_id: 1, atlas_id: 1, layer: 0, uv_rect: [0, 0, 0.5, 0.5] },
+          ],
+        },
+        {
+          chunk_x: 50,
+          chunk_y: 50,
+          chunk_cols: 8,
+          chunk_rows: 8,
+          tile_size: [16, 16],
+          cells: [
+            { col: 0, row: 0, tile_id: 2, atlas_id: 1, layer: 0, uv_rect: [0, 0, 0.5, 0.5] },
+          ],
+        },
+      ];
       presenter!.presentScene(scene);
 
       expect(submitted).toBe(1);
@@ -351,10 +401,19 @@ describe('WebGpuPresenter multi-pass Live 2D Scene pipeline', () => {
       expect(drawCalls[1]?.vertices).toBe(6); // additive instanced quad SDFs
       expect(drawCalls[1]?.instances).toBe(2);
 
+      const postFxUpload = writePayloads.find((p) => p.length === 24 && Math.abs(p[8]! - 0.75) < 1e-5);
+      expect(postFxUpload).toBeDefined();
+      expect(postFxUpload!.byteLength).toBe(POSTFX_UNIFORM_BYTES);
+      expect(postFxUpload![15]).toBeCloseTo(0.015, 5);
+      expect(postFxUpload![16]).toBe(1); // wipe_left
+      expect(postFxUpload![17]).toBeCloseTo(0.4, 5);
+
       const telemetry = presenter!.getTelemetry();
       expect(telemetry.lastMode).toBe('scene');
       expect(telemetry.lastPassCount).toBe(6);
       expect(telemetry.lastLightCount).toBe(2);
+      expect(telemetry.lastTileCount).toBe(1); // off-screen chunk (50, 50) culled
+      expect(telemetry.lastBatchCount).toBeGreaterThanOrEqual(1);
       expect(telemetry.frameCount).toBe(1);
 
       // Legacy RGBA path still works seamlessly.

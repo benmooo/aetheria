@@ -9,6 +9,7 @@ pub mod focus;
 pub mod layout;
 pub mod rich_text;
 pub mod schema;
+pub mod shaping;
 pub mod tween;
 pub mod validate;
 
@@ -28,6 +29,10 @@ pub use schema::{
     LocaleCatalog, LocaleTable, NineSliceDef, UiAlignItems, UiAnchor, UiContainerKind, UiError,
     UiJustifyContent, UiLayer, UiNavLinks, UiScreenHeader, UiScreenSpec, UiTextAlign, UiWidgetDef,
     UiWidgetKind, parse_hex_rgba8, parse_ui_screen_toml, ui_screen_json_schema,
+};
+pub use shaping::{
+    FontFaceId, FontFallbackChain, GlyphAtlas, GlyphCacheKey, GlyphMetrics, RasterizedGlyph,
+    ShapedGlyph, ShapedLine, ShapedText, TextDirection, TextShaper,
 };
 pub use tween::{
     TWEEN_UNIT_BP, UiEasing, UiTweenDef, UiTweenKind, UiTweenSample, UiTweenState,

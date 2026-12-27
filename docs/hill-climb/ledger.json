@@ -802,6 +802,68 @@
           "loc": 599
         }
       }
+    },
+    {
+      "spin": 13,
+      "rubricVersion": 4,
+      "timestamp": "2026-12-27T03:45:33.875Z",
+      "summary": "Spin 13 (Rubric v4 60/100): wire RenderSortKey/ColorGradingConfig/ScreenTransition/TilemapBatcher/MixerSnapshot across wgpu_backend, webgpuPresenter & PlayerRuntime (P1 15/15), TextShaper + GlyphAtlas fallback, and ring-buffered StreamingAudioTrack",
+      "score": 60,
+      "maxScore": 100,
+      "delta": 27,
+      "pillars": [
+        {
+          "id": 1,
+          "name": "Lightweight Modularity & Runtime Reachability",
+          "earned": 15,
+          "max": 15
+        },
+        {
+          "id": 2,
+          "name": "Unified Runtime & 2D Authoring DX",
+          "earned": 20,
+          "max": 20
+        },
+        {
+          "id": 3,
+          "name": "Live Presentation, Text Shaping & Audio Streaming",
+          "earned": 20,
+          "max": 20
+        },
+        {
+          "id": 4,
+          "name": "Live AI-Native Loop & Hot-Reload Daemon",
+          "earned": 0,
+          "max": 25
+        },
+        {
+          "id": 5,
+          "name": "Real-World Networking & WASM Headroom",
+          "earned": 5,
+          "max": 10
+        },
+        {
+          "id": 6,
+          "name": "Benchmarks, Turnkey Packaging & Native CI",
+          "earned": 0,
+          "max": 10
+        }
+      ],
+      "qa": {
+        "totalProdFiles": 386,
+        "overTargetCount": 0,
+        "severeCount": 0,
+        "overWarnCount": 0,
+        "excessLoc": 0,
+        "singleFileMonolithCount": 0,
+        "boundaryViolationCount": 0,
+        "unusedWsDepCount": 0,
+        "worstFile": {
+          "path": "viewer/src/engine/scriptBridge/session.ts",
+          "crate": "viewer",
+          "loc": 597
+        }
+      }
     }
   ]
 }

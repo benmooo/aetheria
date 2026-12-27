@@ -3,45 +3,45 @@ use std::sync::Arc;
 
 use aetheria_math::canonicalize_f32;
 
-use crate::adaptive::{
-    ADAPTIVE_LAYER_COUNT, AdaptiveMusicConfig, AdaptiveMusicController, MusicIntensity,
-};
+use crate::adaptive::{AdaptiveMusicConfig, AdaptiveMusicController, MusicIntensity};
 use crate::backend::{AudioBackend, AudioBus, AudioError, AudioPlayRequest, VoiceHandle};
-use crate::dsp::{
-    BiquadFilterKind, SchroederReverb, SidechainDucker, StereoBiquadFilter, soft_limit,
-};
+use crate::dsp::{BiquadFilterKind, SchroederReverb, SidechainDucker, StereoBiquadFilter};
 use crate::priority::{
     VoicePlayOptions, VoicePriority, VoiceRuntimeMeta, VoiceSlotSpec, VoiceStealStats,
     push_voice_slot, retain_voice_slots,
 };
+use crate::streaming::StreamingAudioTrack;
 use crate::wav::{parse_wav_header, wav_pcm_bytes};
 
 use super::types::{
     ActiveVoice, DEFAULT_MIXER_MAX_VOICES, DEFAULT_SAMPLE_RATE, DecodedBuffer,
-    decode_wav_to_stereo_f32, sample_voice, sanitize_unit,
+    decode_wav_to_stereo_f32, sanitize_unit,
 };
 
 /// Pure-Rust software mixer implementing [`AudioBackend`] and rendering stereo `f32` PCM.
-#[derive(Clone, Debug)]
 pub struct SoftwareMixerBackend {
-    sample_rate: u32,
-    max_voices: usize,
-    assets: BTreeMap<String, DecodedBuffer>,
-    bus_gains: BTreeMap<AudioBus, f32>,
-    bus_reverb_sends: BTreeMap<AudioBus, f32>,
-    listener: [f32; 2],
-    current_bgm: Option<String>,
-    next_handle: u64,
-    next_voice_seq: u64,
-    voices: Vec<ActiveVoice>,
-    voice_meta: Vec<VoiceRuntimeMeta>,
-    steal_stats: VoiceStealStats,
-    reverb: SchroederReverb,
-    bgm_ducker: SidechainDucker,
-    sidechain_enabled: bool,
-    master_filter: StereoBiquadFilter,
-    master_filter_enabled: bool,
-    adaptive: AdaptiveMusicController,
+    pub(super) sample_rate: u32,
+    pub(super) max_voices: usize,
+    pub(super) assets: BTreeMap<String, DecodedBuffer>,
+    pub(super) bus_gains: BTreeMap<AudioBus, f32>,
+    pub(super) bus_reverb_sends: BTreeMap<AudioBus, f32>,
+    pub(super) listener: [f32; 2],
+    pub(super) current_bgm: Option<String>,
+    pub(super) next_handle: u64,
+    pub(super) next_voice_seq: u64,
+    pub(super) voices: Vec<ActiveVoice>,
+    pub(super) voice_meta: Vec<VoiceRuntimeMeta>,
+    pub(super) steal_stats: VoiceStealStats,
+    pub(super) reverb: SchroederReverb,
+    pub(super) reverb_room_size: f32,
+    pub(super) reverb_damping: f32,
+    pub(super) bgm_ducker: SidechainDucker,
+    pub(super) sidechain_enabled: bool,
+    pub(super) master_filter: StereoBiquadFilter,
+    pub(super) master_filter_enabled: bool,
+    pub(super) adaptive: AdaptiveMusicController,
+    pub(super) streaming_bgm: Option<StreamingAudioTrack>,
+    pub(super) stream_scratch: Vec<f32>,
 }
 
 impl Default for SoftwareMixerBackend {
@@ -86,6 +86,8 @@ impl SoftwareMixerBackend {
             voice_meta: Vec::new(),
             steal_stats: VoiceStealStats::default(),
             reverb: SchroederReverb::new(sr as f32),
+            reverb_room_size: 0.78,
+            reverb_damping: 0.30,
             bgm_ducker: SidechainDucker::new(sr as f32),
             sidechain_enabled: true,
             master_filter: StereoBiquadFilter::low_pass(
@@ -95,6 +97,8 @@ impl SoftwareMixerBackend {
             ),
             master_filter_enabled: false,
             adaptive: AdaptiveMusicController::new(adaptive_cfg),
+            streaming_bgm: None,
+            stream_scratch: Vec::new(),
         }
     }
 
@@ -149,7 +153,18 @@ impl SoftwareMixerBackend {
 
     /// Configures Schroeder reverb room size, high-frequency damping, and wet return level.
     pub fn set_reverb_params(&mut self, room_size: f32, damping: f32, wet_mix: f32) {
-        self.reverb.set_params(room_size, damping, wet_mix);
+        self.reverb_room_size = if room_size.is_finite() {
+            room_size.clamp(0.0, 0.94)
+        } else {
+            0.78
+        };
+        self.reverb_damping = if damping.is_finite() {
+            damping.clamp(0.0, 0.99)
+        } else {
+            0.30
+        };
+        self.reverb
+            .set_params(self.reverb_room_size, self.reverb_damping, wet_mix);
     }
 
     /// Enables or disables SFX-keyed sidechain ducking of the BGM bus.
@@ -313,110 +328,6 @@ impl SoftwareMixerBackend {
         Ok(handle)
     }
 
-    /// Renders `out_interleaved.len() / 2` stereo frames into `out_interleaved`
-    /// (`[L0, R0, L1, R1, ...]`).
-    pub fn render_frames(&mut self, out_interleaved: &mut [f32]) {
-        let frame_count = out_interleaved.len() / 2;
-        if out_interleaved.len() % 2 == 1 {
-            out_interleaved[out_interleaved.len() - 1] = 0.0;
-        }
-        let master_gain = self.bus_gain(AudioBus::Master);
-        let bgm_gain = self.bus_gain(AudioBus::Bgm);
-        let sfx_gain = self.bus_gain(AudioBus::Sfx);
-        let ui_gain = self.bus_gain(AudioBus::Ui);
-        let bgm_send = self.bus_reverb_send(AudioBus::Bgm);
-        let sfx_send = self.bus_reverb_send(AudioBus::Sfx);
-        let ui_send = self.bus_reverb_send(AudioBus::Ui);
-
-        for frame_idx in 0..frame_count {
-            let layer_gains = self.adaptive.next_frame_gains();
-            let mut bgm_l = 0.0f32;
-            let mut bgm_r = 0.0f32;
-            let mut sfx_l = 0.0f32;
-            let mut sfx_r = 0.0f32;
-            let mut ui_l = 0.0f32;
-            let mut ui_r = 0.0f32;
-            let mut direct_master_l = 0.0f32;
-            let mut direct_master_r = 0.0f32;
-
-            for (voice, meta) in self.voices.iter_mut().zip(self.voice_meta.iter_mut()) {
-                let (raw_l, raw_r, finished) = sample_voice(voice);
-                if finished {
-                    voice.stop_after_fade = true;
-                    voice.fade_gain = 0.0;
-                    continue;
-                }
-                let adaptive_mult = match voice.adaptive_layer {
-                    Some(layer) if layer < ADAPTIVE_LAYER_COUNT => layer_gains[layer],
-                    _ => 1.0,
-                };
-                let v_gain = voice.fade_gain * adaptive_mult;
-                let (sl, sr) = meta
-                    .process_sample(raw_l * voice.gain_l * v_gain, raw_r * voice.gain_r * v_gain);
-
-                match voice.bus {
-                    AudioBus::Bgm => {
-                        bgm_l += sl;
-                        bgm_r += sr;
-                    }
-                    AudioBus::Sfx => {
-                        sfx_l += sl;
-                        sfx_r += sr;
-                    }
-                    AudioBus::Ui => {
-                        ui_l += sl;
-                        ui_r += sr;
-                    }
-                    AudioBus::Master => {
-                        direct_master_l += sl;
-                        direct_master_r += sr;
-                    }
-                }
-
-                voice.advance_fade();
-            }
-
-            self.retain_voices(|v| !v.stop_after_fade || v.fade_gain > 0.0);
-
-            sfx_l *= sfx_gain;
-            sfx_r *= sfx_gain;
-            ui_l *= ui_gain;
-            ui_r *= ui_gain;
-
-            let duck = if self.sidechain_enabled {
-                self.bgm_ducker.process_gain(sfx_l, sfx_r)
-            } else {
-                1.0
-            };
-            bgm_l *= bgm_gain * duck;
-            bgm_r *= bgm_gain * duck;
-
-            let send_l = bgm_l * bgm_send + sfx_l * sfx_send + ui_l * ui_send;
-            let send_r = bgm_r * bgm_send + sfx_r * sfx_send + ui_r * ui_send;
-            let (wet_l, wet_r) = self.reverb.process_send(send_l, send_r);
-
-            let mut out_l = (direct_master_l + bgm_l + sfx_l + ui_l + wet_l) * master_gain;
-            let mut out_r = (direct_master_r + bgm_r + sfx_r + ui_r + wet_r) * master_gain;
-
-            if self.master_filter_enabled {
-                let (fl, fr) = self.master_filter.process_stereo(out_l, out_r);
-                out_l = fl;
-                out_r = fr;
-            }
-
-            out_interleaved[frame_idx * 2] = soft_limit(out_l);
-            out_interleaved[frame_idx * 2 + 1] = soft_limit(out_r);
-        }
-    }
-
-    /// Convenience helper allocating and returning `frames * 2` interleaved stereo `f32` samples.
-    #[must_use]
-    pub fn render_stereo(&mut self, frames: usize) -> Vec<f32> {
-        let mut buf = vec![0.0f32; frames.saturating_mul(2)];
-        self.render_frames(&mut buf);
-        buf
-    }
-
     /// Plays an SFX cue with explicit [`VoicePriority`] and acoustic `occlusion` (`0.0..=1.0`).
     ///
     /// Returns `Ok(None)` if all active voices have strictly higher priority than `options.priority`.
@@ -484,7 +395,7 @@ impl SoftwareMixerBackend {
         h
     }
 
-    fn retain_voices(&mut self, keep: impl FnMut(&ActiveVoice) -> bool) {
+    pub(super) fn retain_voices(&mut self, keep: impl FnMut(&ActiveVoice) -> bool) {
         retain_voice_slots(&mut self.voices, &mut self.voice_meta, keep);
     }
 
@@ -547,6 +458,7 @@ impl AudioBackend for SoftwareMixerBackend {
 
         // Start matching loaded asset if present.
         if let Some(buffer) = self.assets.get(track_id).cloned() {
+            self.streaming_bgm = None;
             let handle = self.alloc_handle();
             let rate = f64::from(buffer.sample_rate) / f64::from(self.sample_rate);
             let (fade_gain, fade_step_per_frame) = if fade_frames == 0 {
@@ -592,6 +504,8 @@ impl AudioBackend for SoftwareMixerBackend {
         self.voices.clear();
         self.voice_meta.clear();
         self.current_bgm = None;
+        self.streaming_bgm = None;
+        self.stream_scratch.clear();
         self.reverb.reset();
         self.bgm_ducker.reset();
         self.master_filter.reset();

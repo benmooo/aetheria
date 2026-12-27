@@ -9,6 +9,7 @@
 //! 6. `particle_pass` (presentation-only particle ring buffer instances)
 //! 7. `overlay_debug_pass` (crisp post-tonemap hitboxes, vectors, violations, 5×7 & MSDF glyph atlases)
 
+mod batching;
 mod device;
 mod passes;
 mod pipelines;

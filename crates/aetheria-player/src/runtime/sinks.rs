@@ -1,16 +1,26 @@
+use std::io::Cursor;
+
 use aetheria_audio::{
     AudioBackend, AudioBus, AudioError, AudioPlayRequest, NullAudioBackend, SoftwareMixerBackend,
     VoiceHandle,
 };
 use aetheria_perception::{DrawCmd, DrawLayer, DrawList, DrawShape, Rgba8};
 use aetheria_render::{
-    ParticleRingBuffer, PostFxConfig, PresentationState, RenderBackend, RenderOutput,
-    RenderTargetConfig, SoftwareDrawListBackend,
+    ColorGradingConfig, ParticleRingBuffer, PostFxConfig, PresentationState, RenderBackend,
+    RenderError, RenderOutput, RenderTargetConfig, ScreenTransition, SoftwareDrawListBackend,
+    TilemapBatcher,
 };
 #[cfg(feature = "wgpu-backend")]
 use aetheria_render::{RenderScene, Tier2Backend};
+use png::{BitDepth, ColorType, Encoder};
 
 use super::types::{PlayerConfig, RenderBackendChoice};
+
+pub(super) struct RenderPresentationParams<'a> {
+    pub(super) color_grading: ColorGradingConfig,
+    pub(super) transition: Option<ScreenTransition>,
+    pub(super) tilemap_batcher: Option<&'a TilemapBatcher>,
+}
 
 /// Audio sink backing [`super::PlayerRuntime`], giving direct DSP/mixer access when using
 /// [`SoftwareMixerBackend`] while remaining open to any custom [`AudioBackend`].
@@ -127,27 +137,39 @@ impl PlayerRenderSink {
         &mut self,
         list: &DrawList,
         particles: &ParticleRingBuffer,
-        _presentation: &PresentationState,
+        presentation: &PresentationState,
         postfx: &PostFxConfig,
-    ) -> Result<RenderOutput, aetheria_render::RenderError> {
+        params: RenderPresentationParams<'_>,
+    ) -> Result<RenderOutput, RenderError> {
+        #[cfg(not(feature = "wgpu-backend"))]
+        let _ = (presentation, params.tilemap_batcher);
         match self {
             Self::Cpu(cpu) => {
-                if postfx.enable_particles && particles.alive_count() > 0 {
+                let mut output = if postfx.enable_particles && particles.alive_count() > 0 {
                     let mut with_particles = list.clone();
                     append_particle_draw_cmds(&mut with_particles, particles);
-                    cpu.render_draw_list(&with_particles)
+                    cpu.render_draw_list(&with_particles)?
                 } else {
-                    cpu.render_draw_list(list)
-                }
+                    cpu.render_draw_list(list)?
+                };
+                apply_cpu_presentation_post(&mut output, params.color_grading, params.transition)?;
+                Ok(output)
             }
             #[cfg(feature = "wgpu-backend")]
             Self::Tier2(t2) => match t2.as_mut() {
                 Tier2Backend::Wgpu(gpu) => {
                     let mut scene = RenderScene::from_draw_list(
                         list,
-                        Some(_presentation),
+                        Some(presentation),
                         postfx.enable_lighting,
-                    );
+                    )
+                    .with_color_grading(params.color_grading)
+                    .with_transition(params.transition);
+                    if let Some(batcher) = params.tilemap_batcher {
+                        scene = scene.with_tilemap(batcher);
+                    } else {
+                        scene.sort_and_batch_instances();
+                    }
                     if postfx.enable_particles {
                         scene.particle_instances =
                             particles.to_instances(DrawLayer::Sprites as u32);
@@ -155,13 +177,19 @@ impl PlayerRenderSink {
                     gpu.render_scene(&scene)
                 }
                 Tier2Backend::Software(sw) => {
-                    if postfx.enable_particles && particles.alive_count() > 0 {
+                    let mut output = if postfx.enable_particles && particles.alive_count() > 0 {
                         let mut with_particles = list.clone();
                         append_particle_draw_cmds(&mut with_particles, particles);
-                        sw.render_draw_list(&with_particles)
+                        sw.render_draw_list(&with_particles)?
                     } else {
-                        sw.render_draw_list(list)
-                    }
+                        sw.render_draw_list(list)?
+                    };
+                    apply_cpu_presentation_post(
+                        &mut output,
+                        params.color_grading,
+                        params.transition,
+                    )?;
+                    Ok(output)
                 }
             },
         }
@@ -195,4 +223,79 @@ fn append_particle_draw_cmds(list: &mut DrawList, particles: &ParticleRingBuffer
         });
         seq = seq.saturating_add(1);
     }
+}
+
+fn apply_cpu_presentation_post(
+    output: &mut RenderOutput,
+    color_grading: ColorGradingConfig,
+    transition: Option<ScreenTransition>,
+) -> Result<(), RenderError> {
+    let grading = color_grading.sanitized();
+    let has_grading = grading != ColorGradingConfig::default();
+    let has_transition = transition.is_some();
+    if !has_grading && !has_transition {
+        return Ok(());
+    }
+
+    let w = output.width.max(1) as usize;
+    let h = output.height.max(1) as usize;
+    let vignette = grading.vignette_strength;
+
+    for y in 0..h {
+        let v = (y as f32 + 0.5) / h as f32;
+        for x in 0..w {
+            let u = (x as f32 + 0.5) / w as f32;
+            let idx = (y * w + x) * 4;
+            if idx + 3 >= output.rgba.len() {
+                break;
+            }
+            let mut rgb = [
+                f32::from(output.rgba[idx]) / 255.0,
+                f32::from(output.rgba[idx + 1]) / 255.0,
+                f32::from(output.rgba[idx + 2]) / 255.0,
+            ];
+            if has_grading {
+                rgb = grading.apply_rgb(rgb);
+                if vignette > 0.0 {
+                    let dx = u - 0.5;
+                    let dy = v - 0.5;
+                    let dist2 = (dx * dx + dy * dy) * 2.0;
+                    let factor = (1.0 - vignette * dist2.clamp(0.0, 1.0)).clamp(0.0, 1.0);
+                    rgb[0] *= factor;
+                    rgb[1] *= factor;
+                    rgb[2] *= factor;
+                }
+            }
+            if let Some(tr) = transition {
+                let alpha = tr.alpha_at(u, v);
+                if alpha > 0.0 {
+                    let inv = 1.0 - alpha;
+                    rgb[0] = rgb[0] * inv + tr.color_rgba[0].clamp(0.0, 1.0) * alpha;
+                    rgb[1] = rgb[1] * inv + tr.color_rgba[1].clamp(0.0, 1.0) * alpha;
+                    rgb[2] = rgb[2] * inv + tr.color_rgba[2].clamp(0.0, 1.0) * alpha;
+                }
+            }
+            output.rgba[idx] = (rgb[0].clamp(0.0, 1.0) * 255.0).round() as u8;
+            output.rgba[idx + 1] = (rgb[1].clamp(0.0, 1.0) * 255.0).round() as u8;
+            output.rgba[idx + 2] = (rgb[2].clamp(0.0, 1.0) * 255.0).round() as u8;
+        }
+    }
+
+    if output.png_bytes.is_some() {
+        let mut png_out = Vec::new();
+        {
+            let mut encoder = Encoder::new(Cursor::new(&mut png_out), output.width, output.height);
+            encoder.set_color(ColorType::Rgba);
+            encoder.set_depth(BitDepth::Eight);
+            let mut writer = encoder
+                .write_header()
+                .map_err(|err| RenderError::Backend(format!("png header failed: {err}")))?;
+            writer
+                .write_image_data(&output.rgba)
+                .map_err(|err| RenderError::Backend(format!("png write failed: {err}")))?;
+        }
+        output.png_bytes = Some(png_out);
+    }
+
+    Ok(())
 }

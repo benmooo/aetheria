@@ -16,6 +16,7 @@ pub mod planner;
 pub mod priority;
 pub mod schema;
 pub mod snapshots;
+pub mod streaming;
 pub mod wav;
 
 pub use adaptive::{
@@ -47,6 +48,12 @@ pub use schema::{
     parse_audio_table, validate_audio_table, validate_audio_table_with_manifest,
 };
 pub use snapshots::{AudioBusSnapshotBlend, MixerSnapshot};
+#[cfg(feature = "audio-codecs")]
+pub use streaming::SymphoniaStreamReader;
+pub use streaming::{
+    AudioStreamSource, DEFAULT_RING_CAPACITY_FRAMES, DEFAULT_STREAM_CHUNK_FRAMES,
+    RingBufferedBgmStream, StreamingAudioTrack, WavChunkStreamReader,
+};
 pub use wav::{WavError, WavFormat, WavInfo, parse_wav_header, wav_pcm_bytes};
 
 /// Returns this crate's canonical workspace name.

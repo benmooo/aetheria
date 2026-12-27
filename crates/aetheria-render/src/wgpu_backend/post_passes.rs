@@ -5,6 +5,7 @@ use wgpu::util::DeviceExt;
 
 use super::device::WgpuRenderBackend;
 use super::types::{BloomUniform, PostFxUniform};
+use crate::scene::RenderScene;
 
 impl WgpuRenderBackend {
     pub(super) fn record_bloom_passes(
@@ -112,7 +113,7 @@ impl WgpuRenderBackend {
         encoder: &mut wgpu::CommandEncoder,
         use_hdr_lit: bool,
         use_bloom_half_b: bool,
-        shake_magnitude: f32,
+        scene: &RenderScene,
         h: u32,
         frame_index: u64,
     ) -> u64 {
@@ -127,30 +128,14 @@ impl WgpuRenderBackend {
             &self.targets.black_bloom
         };
         let prof_post = self.profiler.begin_pass();
-        let fx_uni = PostFxUniform {
-            curves: [
-                self.postfx.exposure,
-                if self.postfx.bloom.enabled {
-                    self.postfx.bloom.intensity
-                } else {
-                    0.0
-                },
-                self.postfx.vignette_strength,
-                self.postfx.chromatic_aberration,
-            ],
-            effects: [
-                self.postfx.scanline_intensity,
-                self.postfx.film_grain,
-                shake_magnitude,
-                h as f32,
-            ],
-            mode_pad: [
-                self.postfx.tonemap.id(),
-                self.stats.frame_index as u32,
-                0,
-                0,
-            ],
-        };
+        let fx_uni = PostFxUniform::from_parts(
+            &self.postfx,
+            &scene.color_grading,
+            scene.transition.as_ref(),
+            scene.shake_magnitude,
+            h,
+            self.stats.frame_index as u32,
+        );
         let fx_buf = self
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {

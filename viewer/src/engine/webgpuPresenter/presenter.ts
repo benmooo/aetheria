@@ -1,4 +1,4 @@
-import { packSceneBuffers } from './packScene';
+import { packPostFxUniforms, packSceneBuffers } from './packScene';
 import {
   destroySceneResources,
   ensureSceneCapacity,
@@ -10,6 +10,8 @@ import {
   GPU_BUFFER_USAGE_UNIFORM,
   GPU_TEXTURE_USAGE_COPY_DST,
   GPU_TEXTURE_USAGE_TEXTURE_BINDING,
+  sanitizeColorGrading,
+  type ColorGradingConfig,
   type FramePresenter,
   type GpuLikeBindGroup,
   type GpuLikeBuffer,
@@ -23,6 +25,7 @@ import {
   type PresenterTelemetry,
   type RenderScene,
   type ScenePipelineResources,
+  type ScreenTransition,
 } from './types';
 
 export function isWebGpuAvailable(nav?: unknown): boolean {
@@ -49,6 +52,8 @@ export class WebGpuPresenter implements FramePresenter {
   private texWidth: number;
   private texHeight: number;
   private exposure: number;
+  private colorGrading?: ColorGradingConfig;
+  private transition?: ScreenTransition;
   private sceneRes: ScenePipelineResources | null;
   private disposed = false;
   private telemetry: PresenterTelemetry = {
@@ -58,6 +63,9 @@ export class WebGpuPresenter implements FramePresenter {
     lastAdditiveInstances: 0,
     lastLightCount: 0,
     lastNormalLightCount: 0,
+    lastTileCount: 0,
+    lastBatchCount: 0,
+    lastStateSwitchesSaved: 0,
     frameCount: 0,
   };
 
@@ -186,6 +194,16 @@ export class WebGpuPresenter implements FramePresenter {
     this.device.queue.writeBuffer(this.uniformBuffer, 0, this.uniformData);
   }
 
+  setColorGrading(config?: ColorGradingConfig): void {
+    if (this.disposed) return;
+    this.colorGrading = config ? sanitizeColorGrading(config) : undefined;
+  }
+
+  setTransition(transition?: ScreenTransition): void {
+    if (this.disposed) return;
+    this.transition = transition;
+  }
+
   getTelemetry(): PresenterTelemetry {
     return { ...this.telemetry };
   }
@@ -209,7 +227,20 @@ export class WebGpuPresenter implements FramePresenter {
     if (this.canvas.width !== width) this.canvas.width = width;
     if (this.canvas.height !== height) this.canvas.height = height;
 
-    const packed = packSceneBuffers(scene, width, height, this.exposure);
+    const effectiveScene: RenderScene = {
+      ...scene,
+      color_grading: scene.color_grading ?? this.colorGrading,
+      transition: scene.transition ?? this.transition,
+    };
+    const packed = packSceneBuffers(effectiveScene, width, height, this.exposure);
+    const postFxData = packPostFxUniforms(
+      effectiveScene,
+      width,
+      height,
+      this.exposure,
+      effectiveScene.color_grading,
+      effectiveScene.transition,
+    );
     ensureSceneCapacity(this.device, res, packed.alphaCount, packed.additiveCount, width, height);
 
     const halfW = Math.max(1, Math.floor(width / 2));
@@ -218,7 +249,7 @@ export class WebGpuPresenter implements FramePresenter {
 
     this.device.queue.writeBuffer(res.cameraBuffer, 0, packed.cameraUniforms);
     this.device.queue.writeBuffer(res.lightingBuffer, 0, packed.lightUniforms);
-    this.device.queue.writeBuffer(res.postFxBuffer, 0, packed.postFxUniforms);
+    this.device.queue.writeBuffer(res.postFxBuffer, 0, postFxData);
     this.device.queue.writeBuffer(
       res.blurHBuffer,
       0,
@@ -358,6 +389,9 @@ export class WebGpuPresenter implements FramePresenter {
       lastAdditiveInstances: packed.additiveCount,
       lastLightCount: packed.lightCount,
       lastNormalLightCount: packed.normalLightCount,
+      lastTileCount: packed.tileInstanceCount,
+      lastBatchCount: packed.sortReport.batch_count,
+      lastStateSwitchesSaved: packed.sortReport.state_switches_saved,
       frameCount: this.telemetry.frameCount + 1,
     };
   }

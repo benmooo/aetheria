@@ -1,8 +1,10 @@
 //! Integer pixel rectangle geometry and scaled embedded bitmap text metrics.
 
-use aetheria_perception::{FONT_ADVANCE, FONT_HEIGHT, RectF32};
+use aetheria_perception::RectF32;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+
+use crate::shaping::TextShaper;
 
 /// Axis-aligned integer pixel rectangle (Y-down screen space).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -114,43 +116,25 @@ impl IntRect {
     }
 }
 
-/// Returns `true` for East Asian / CJK / fullwidth characters that occupy ~2× ASCII advance.
-fn is_wide_glyph(ch: char) -> bool {
-    let cp = ch as u32;
-    matches!(
-        cp,
-        0x1100..=0x115F
-            | 0x2E80..=0x303E
-            | 0x3040..=0x33FF
-            | 0x3400..=0x4DBF
-            | 0x4E00..=0x9FFF
-            | 0xAC00..=0xD7A3
-            | 0xF900..=0xFAFF
-            | 0xFE10..=0xFE6F
-            | 0xFF00..=0xFF60
-            | 0xFFE0..=0xFFE6
-            | 0x20000..=0x2FFFD
-    )
+/// Deterministically measures single-line text pixel bounds via [`TextShaper`].
+///
+/// Uses integer arithmetic exclusively; for non-kerned printable ASCII at `font_size_px == 7`
+/// this matches `aetheria_perception::measure_text_px` exactly.
+pub fn measure_text_px_scaled(text: &str, font_size_px: u32) -> (u32, u32) {
+    measure_text_px_wrapped(text, font_size_px, None)
 }
 
-/// Deterministically measures single-line text pixel bounds scaled from the embedded 5×7 font.
-///
-/// Uses integer arithmetic exclusively; for printable ASCII at `font_size_px == 7` this matches
-/// `aetheria_perception::measure_text_px` exactly.
-pub fn measure_text_px_scaled(text: &str, font_size_px: u32) -> (u32, u32) {
+/// Deterministically measures text pixel bounds via [`TextShaper`] with optional line wrapping.
+pub(crate) fn measure_text_px_wrapped(
+    text: &str,
+    font_size_px: u32,
+    max_width_px: Option<u32>,
+) -> (u32, u32) {
     if text.is_empty() || font_size_px == 0 {
         return (0, 0);
     }
-    let mut base_advance: u32 = 0;
-    for ch in text.chars() {
-        let adv = if is_wide_glyph(ch) {
-            FONT_ADVANCE * 2
-        } else {
-            FONT_ADVANCE
-        };
-        base_advance = base_advance.saturating_add(adv);
-    }
-    let base_w = base_advance.saturating_sub(1);
-    let scaled_w = base_w.saturating_mul(font_size_px).div_ceil(FONT_HEIGHT);
-    (scaled_w, font_size_px)
+    let shaper = TextShaper::default();
+    let dir = TextShaper::detect_direction(text);
+    let shaped = shaper.shape(text, font_size_px, max_width_px, dir);
+    (shaped.width_px, shaped.height_px)
 }
