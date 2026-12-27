@@ -8,7 +8,7 @@ use rapier2d::pipeline::{QueryFilter, QueryFilterFlags};
 
 use super::{Rapier2dBackend, shared_shape_from_desc, to_interaction_groups};
 use crate::joint_types::ShapeCastHit;
-use crate::types::{ColliderShape, CollisionFilter, OverlapHit, RayHit};
+use crate::types::{ColliderShape, CollisionFilter, EntityKey, OverlapHit, RayHit};
 
 impl Rapier2dBackend {
     fn build_query_filter(
@@ -95,7 +95,8 @@ impl Rapier2dBackend {
         }
         let p = position.canonicalized();
         let r = canonicalize_f32(rotation);
-        let shared = shared_shape_from_desc(*shape);
+        let canonical_shape = shape.canonicalized();
+        let shared = shared_shape_from_desc(&canonical_shape);
         let pose = Pose2::from_parts(RapierVec2::new(p.x, p.y), Rot2::new(r));
         let query_filter = self.build_query_filter(filter, include_sensors);
         let qp = self.broad_phase.as_query_pipeline(
@@ -138,6 +139,30 @@ impl Rapier2dBackend {
         filter: CollisionFilter,
         include_sensors: bool,
     ) -> Option<ShapeCastHit> {
+        self.cast_shape_excluding_impl(
+            position,
+            rotation,
+            dir,
+            shape,
+            max_distance,
+            filter,
+            include_sensors,
+            &[],
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn cast_shape_excluding_impl(
+        &self,
+        position: Vec2,
+        rotation: f32,
+        dir: Vec2,
+        shape: &ColliderShape,
+        max_distance: f32,
+        filter: CollisionFilter,
+        include_sensors: bool,
+        excluded: &[EntityKey],
+    ) -> Option<ShapeCastHit> {
         if !position.is_finite()
             || !rotation.is_finite()
             || !dir.is_finite()
@@ -151,9 +176,21 @@ impl Rapier2dBackend {
         let p = position.canonicalized();
         let r = canonicalize_f32(rotation);
         let d = norm_dir.canonicalized();
-        let shared = shared_shape_from_desc(*shape);
+        let canonical_shape = shape.canonicalized();
+        let shared = shared_shape_from_desc(&canonical_shape);
         let pose = Pose2::from_parts(RapierVec2::new(p.x, p.y), Rot2::new(r));
-        let query_filter = self.build_query_filter(filter, include_sensors);
+        let mut query_filter = self.build_query_filter(filter, include_sensors);
+        let exclusion_predicate = |handle: rapier2d::geometry::ColliderHandle,
+                                   _collider: &rapier2d::geometry::Collider|
+         -> bool {
+            !self
+                .collider_to_entity
+                .get(&handle.into_raw_parts())
+                .is_some_and(|entity| excluded.contains(entity))
+        };
+        if !excluded.is_empty() {
+            query_filter.predicate = Some(&exclusion_predicate);
+        }
         let qp = self.broad_phase.as_query_pipeline(
             self.narrow_phase.query_dispatcher(),
             &self.bodies,

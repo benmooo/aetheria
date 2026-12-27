@@ -139,7 +139,7 @@ fn char_controller_slope_limit_depenetration_and_sensors() {
     let ctrl = KinematicCharacterController2D::new(
         ColliderShape::Circle { radius: 2.0 },
         MoveAndSlideConfig {
-            max_slope_angle: FRAC_PI_4,
+            max_slope: FRAC_PI_4,
             ..MoveAndSlideConfig::default()
         },
     );
@@ -222,7 +222,7 @@ fn char_controller_validation_rejects_invalid_inputs_and_configs() {
             ..MoveAndSlideConfig::default()
         },
         MoveAndSlideConfig {
-            max_slope_angle: 4.0,
+            max_slope: 4.0,
             ..MoveAndSlideConfig::default()
         },
     ];

@@ -7,6 +7,7 @@ mod char_controller;
 mod joint_types;
 mod rapier2d_backend;
 mod sensors;
+mod shape;
 mod types;
 
 pub use backend::PhysicsBackend;
@@ -18,7 +19,8 @@ pub use sensors::{
 };
 pub use types::{
     BodyDesc, BodyKind, BodyState, ColliderDesc, ColliderShape, CollisionEventKind,
-    CollisionFilter, EntityKey, OverlapHit, PhysicsError, PhysicsEvent, RayHit,
+    CollisionFilter, CompoundPart, CompoundPrimitive, EntityKey, MAX_COMPOUND_PARTS, OverlapHit,
+    PhysicsError, PhysicsEvent, RayHit,
 };
 
 /// Returns this crate's canonical workspace name.

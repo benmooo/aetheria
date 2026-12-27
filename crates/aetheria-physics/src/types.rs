@@ -6,9 +6,11 @@
 
 use core::fmt;
 
-use aetheria_math::{Vec2, canonicalize_f32};
+use aetheria_math::Vec2;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+
+pub use crate::shape::{ColliderShape, CompoundPart, CompoundPrimitive, MAX_COMPOUND_PARTS};
 
 /// Deterministic entity identifier used across the physics boundary.
 ///
@@ -118,76 +120,6 @@ pub enum BodyKind {
     Kinematic,
     /// Immovable static geometry (e.g., walls and obstacles).
     Fixed,
-}
-
-/// 2D collider primitive shape in Y-down world units (`1 tile = 16.0` units).
-#[derive(Copy, Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub enum ColliderShape {
-    /// Circle centered at the collider pose with the given radius.
-    Circle {
-        /// Radius in world units (must be finite and `> 0.0`).
-        radius: f32,
-    },
-    /// Axis-aligned rectangle (before body rotation) given by half-extents.
-    Cuboid {
-        /// Half-width along `+X` in world units (must be finite and `> 0.0`).
-        half_width: f32,
-        /// Half-height along `+Y` in world units (must be finite and `> 0.0`).
-        half_height: f32,
-    },
-}
-
-impl ColliderShape {
-    /// Validates that all shape dimensions are finite and strictly positive.
-    pub fn validate(&self) -> Result<(), PhysicsError> {
-        match *self {
-            Self::Circle { radius } => {
-                if !radius.is_finite() {
-                    return Err(PhysicsError::NonFiniteInput {
-                        context: "collider.radius",
-                    });
-                }
-                if radius <= 0.0 {
-                    return Err(PhysicsError::InvalidDimension {
-                        context: "collider.radius",
-                    });
-                }
-            }
-            Self::Cuboid {
-                half_width,
-                half_height,
-            } => {
-                if !half_width.is_finite() || !half_height.is_finite() {
-                    return Err(PhysicsError::NonFiniteInput {
-                        context: "collider.half_extents",
-                    });
-                }
-                if half_width <= 0.0 || half_height <= 0.0 {
-                    return Err(PhysicsError::InvalidDimension {
-                        context: "collider.half_extents",
-                    });
-                }
-            }
-        }
-        Ok(())
-    }
-
-    /// Returns a copy with signed zeros normalized (`-0.0` -> `+0.0`).
-    #[inline]
-    pub fn canonicalized(self) -> Self {
-        match self {
-            Self::Circle { radius } => Self::Circle {
-                radius: canonicalize_f32(radius),
-            },
-            Self::Cuboid {
-                half_width,
-                half_height,
-            } => Self::Cuboid {
-                half_width: canonicalize_f32(half_width),
-                half_height: canonicalize_f32(half_height),
-            },
-        }
-    }
 }
 
 /// Bitmask collision filtering (`memberships` vs `mask`, AND test mode).
@@ -365,7 +297,7 @@ impl BodyDesc {
 }
 
 /// Collider creation descriptor attached to a rigid body.
-#[derive(Copy, Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ColliderDesc {
     /// Geometry primitive.
     pub shape: ColliderShape,

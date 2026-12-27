@@ -11,7 +11,7 @@ mod joints;
 mod queries;
 mod snapshot;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use aetheria_math::{DT_SECS, Vec2, canonicalize_f32};
 use rapier2d::dynamics::{
@@ -22,11 +22,12 @@ use rapier2d::geometry::{
     BroadPhaseBvh, ColliderHandle, ColliderSet, DefaultBroadPhase, Group, InteractionGroups,
     InteractionTestMode, NarrowPhase, SharedShape,
 };
-use rapier2d::math::Vector as RapierVec2;
+use rapier2d::math::{Pose2, Rot2, Vector as RapierVec2};
 use rapier2d::pipeline::PhysicsPipeline;
 
 use crate::types::{
-    ColliderShape, CollisionEventKind, CollisionFilter, EntityKey, PhysicsError, PhysicsEvent,
+    ColliderShape, CollisionEventKind, CollisionFilter, CompoundPrimitive, EntityKey, PhysicsError,
+    PhysicsEvent,
 };
 
 /// 4-byte ASCII magic header identifying an Aetheria physics snapshot envelope.
@@ -34,6 +35,9 @@ pub const SNAPSHOT_MAGIC: [u8; 4] = *b"AEPH";
 
 /// Current binary envelope version for [`Rapier2dBackend`] snapshots.
 pub const SNAPSHOT_VERSION: u16 = 1;
+
+/// Snapshot envelope version carrying one-way platform metadata.
+pub(super) const SNAPSHOT_VERSION_ONE_WAY: u16 = 2;
 
 /// Deterministic Y-down zero-gravity 2D physics world backed by `rapier2d`.
 pub struct Rapier2dBackend {
@@ -55,6 +59,7 @@ pub struct Rapier2dBackend {
     body_to_entity: BTreeMap<(u32, u32), EntityKey>,
     entity_to_collider: BTreeMap<EntityKey, ColliderHandle>,
     collider_to_entity: BTreeMap<(u32, u32), EntityKey>,
+    one_way_platforms: BTreeSet<EntityKey>,
     events: Vec<PhysicsEvent>,
 }
 
@@ -96,6 +101,7 @@ impl Rapier2dBackend {
             body_to_entity: BTreeMap::new(),
             entity_to_collider: BTreeMap::new(),
             collider_to_entity: BTreeMap::new(),
+            one_way_platforms: BTreeSet::new(),
             events: Vec::new(),
         }
     }
@@ -153,12 +159,32 @@ pub(super) fn to_interaction_groups(filter: CollisionFilter) -> InteractionGroup
     )
 }
 
-pub(super) fn shared_shape_from_desc(shape: ColliderShape) -> SharedShape {
-    match shape.canonicalized() {
-        ColliderShape::Circle { radius } => SharedShape::ball(radius),
+pub(super) fn shared_shape_from_desc(shape: &ColliderShape) -> SharedShape {
+    match shape {
+        ColliderShape::Circle { radius } => SharedShape::ball(*radius),
         ColliderShape::Cuboid {
             half_width,
             half_height,
-        } => SharedShape::cuboid(half_width, half_height),
+        } => SharedShape::cuboid(*half_width, *half_height),
+        ColliderShape::Compound { parts } => {
+            let children = parts
+                .iter()
+                .map(|part| {
+                    let offset = part.offset.canonicalized();
+                    let rotation = canonicalize_f32(part.rotation);
+                    let pose =
+                        Pose2::from_parts(RapierVec2::new(offset.x, offset.y), Rot2::new(rotation));
+                    let child = match part.shape {
+                        CompoundPrimitive::Circle { radius } => SharedShape::ball(radius),
+                        CompoundPrimitive::Cuboid {
+                            half_width,
+                            half_height,
+                        } => SharedShape::cuboid(half_width, half_height),
+                    };
+                    (pose, child)
+                })
+                .collect();
+            SharedShape::compound(children)
+        }
     }
 }

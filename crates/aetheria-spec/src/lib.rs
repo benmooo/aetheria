@@ -3,6 +3,8 @@
 //! All entrypoints accept in-memory `&str` / `BTreeMap<String, String>` file contents so
 //! `aetheria-spec` stays pure, deterministic, and `wasm32-unknown-unknown` portable.
 
+pub mod asset_pack;
+pub mod asset_server;
 pub mod assets;
 pub mod autotile;
 pub mod compiler;
@@ -30,6 +32,12 @@ mod tests_importers;
 #[cfg(test)]
 mod tests_ingest;
 
+pub use asset_pack::{
+    ASSET_PACK_FLAGS, ASSET_PACK_FORMAT_VERSION, ASSET_PACK_MAGIC, AssetHandle, AssetPack,
+    AssetPackEntry, AssetPackError, AssetSource, MAX_ASSET_KIND_LEN, MAX_ASSET_PATH_LEN,
+    MAX_PACK_ENTRIES,
+};
+pub use asset_server::{AssetReloadReport, AssetServer, AssetServerStats, ResolvedAsset};
 pub use assets::{
     AssetEntry, AssetManifest, PaletteDef, validate_asset_manifest, verify_asset_bytes,
 };

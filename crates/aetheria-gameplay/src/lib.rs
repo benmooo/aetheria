@@ -5,6 +5,7 @@
 
 pub mod combat_core;
 pub mod config;
+pub mod crowd;
 pub mod error;
 pub mod inventory_economy;
 pub mod kinematics_platformer;
@@ -25,6 +26,7 @@ pub use config::{
     GameplayModuleConfig, GameplayRuntime, HazardZone, PlatformerHooks, PlatformerInputMapping,
     PlatformerState, ShardPickup,
 };
+pub use crowd::{CrowdAgent2D, CrowdStepReport, RvoSolver2D, step_crowd_avoidance};
 pub use error::GameplayError;
 pub use inventory_economy::{
     BoundedInventory, CurrencyLedger, InventoryEconomyConfig, KeyringMask, LootEntry, LootTable,

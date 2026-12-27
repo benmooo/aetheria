@@ -187,4 +187,56 @@ pub trait PhysicsBackend {
     /// Returns whether Continuous Collision Detection (CCD) is enabled for `entity`,
     /// or `None` if `entity` is not registered.
     fn is_ccd_enabled(&self, entity: EntityKey) -> Option<bool>;
+
+    /// Adds a body whose primary collider behaves as a one-way platform (solid
+    /// when approached as a walkable top surface, passable from below/sides).
+    fn add_one_way_body(
+        &mut self,
+        entity: EntityKey,
+        body: Self::BodyDesc,
+        collider: Self::ColliderDesc,
+    ) -> Result<(), PhysicsError> {
+        self.add_body(entity, body, collider)?;
+        self.set_one_way_platform(entity, true)
+    }
+
+    /// Marks or unmarks an existing entity as a one-way platform.
+    fn set_one_way_platform(
+        &mut self,
+        _entity: EntityKey,
+        _one_way: bool,
+    ) -> Result<(), PhysicsError> {
+        Ok(())
+    }
+
+    /// Returns whether `entity` is marked as a one-way platform.
+    fn is_one_way_platform(&self, _entity: EntityKey) -> bool {
+        false
+    }
+
+    /// Sweeps `shape` like [`PhysicsBackend::cast_shape`], excluding colliders
+    /// owned by `excluded` entities from the query.
+    #[allow(clippy::too_many_arguments)]
+    fn cast_shape_excluding_entities(
+        &self,
+        position: Self::Vector,
+        rotation: Self::Rotation,
+        dir: Self::Vector,
+        shape: &Self::Shape,
+        max_distance: f32,
+        filter: CollisionFilter,
+        include_sensors: bool,
+        excluded: &[EntityKey],
+    ) -> Option<Self::ShapeCastHit> {
+        let _ = excluded;
+        self.cast_shape(
+            position,
+            rotation,
+            dir,
+            shape,
+            max_distance,
+            filter,
+            include_sensors,
+        )
+    }
 }

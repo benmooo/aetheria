@@ -7,10 +7,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::backend::PhysicsBackend;
 use crate::joint_types::ShapeCastHit;
-use crate::types::{ColliderShape, CollisionFilter, PhysicsError};
+use crate::types::{ColliderShape, CollisionFilter, EntityKey, PhysicsError};
 
 const MIN_MOTION_EPS: f32 = 1e-6;
 const MIN_DEPENETRATION_STEP: f32 = 1e-3;
+const MAX_ONE_WAY_RECASTS: usize = 32;
 
 /// Configuration for [`KinematicCharacterController2D::move_and_slide`].
 #[derive(Copy, Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -18,7 +19,7 @@ pub struct MoveAndSlideConfig {
     /// Non-zero up direction in world space (defaults to `(0.0, -1.0)` for Y-down 2D).
     pub up_direction: Vec2,
     /// Maximum walkable slope angle from `up_direction` in radians (`0.0..=PI`).
-    pub max_slope_angle: f32,
+    pub max_slope: f32,
     /// Minimum separation margin kept from hit surfaces along contact normals (`>= 0.0`).
     pub skin_width: f32,
     /// Maximum iterative slide passes per `move_and_slide` call (`>= 1`).
@@ -37,7 +38,7 @@ impl Default for MoveAndSlideConfig {
     fn default() -> Self {
         Self {
             up_direction: Vec2::new(0.0, -1.0),
-            max_slope_angle: FRAC_PI_4,
+            max_slope: FRAC_PI_4,
             skin_width: 0.02,
             max_slides: 4,
             depenetration_step: 0.05,
@@ -49,6 +50,13 @@ impl Default for MoveAndSlideConfig {
 }
 
 impl MoveAndSlideConfig {
+    /// Sets the maximum walkable slope angle in radians (`0.0..=PI`).
+    #[inline]
+    pub const fn with_max_slope(mut self, max_slope: f32) -> Self {
+        self.max_slope = max_slope;
+        self
+    }
+
     /// Validates all numeric configuration fields.
     pub fn validate(&self) -> Result<(), PhysicsError> {
         if !self.up_direction.is_finite() {
@@ -61,14 +69,14 @@ impl MoveAndSlideConfig {
                 context: "char_controller.up_direction",
             });
         }
-        if !self.max_slope_angle.is_finite() {
+        if !self.max_slope.is_finite() {
             return Err(PhysicsError::NonFiniteInput {
-                context: "char_controller.max_slope_angle",
+                context: "char_controller.max_slope",
             });
         }
-        if self.max_slope_angle < 0.0 || self.max_slope_angle > PI {
+        if self.max_slope < 0.0 || self.max_slope > PI {
             return Err(PhysicsError::InvalidDimension {
-                context: "char_controller.max_slope_angle",
+                context: "char_controller.max_slope",
             });
         }
         if !self.skin_width.is_finite() {
@@ -104,7 +112,7 @@ impl MoveAndSlideConfig {
     pub fn canonicalized(self) -> Self {
         Self {
             up_direction: self.up_direction.canonicalized(),
-            max_slope_angle: canonicalize_f32(self.max_slope_angle),
+            max_slope: canonicalize_f32(self.max_slope),
             skin_width: canonicalize_f32(self.skin_width),
             max_slides: self.max_slides,
             depenetration_step: canonicalize_f32(self.depenetration_step),
@@ -124,9 +132,9 @@ pub struct MoveAndSlideResult {
     pub applied_motion: Vec2,
     /// Unconsumed motion remaining when slide budget exhausted or corner-blocked, canonicalized.
     pub remaining_motion: Vec2,
-    /// `true` if a walkable floor contact (`normal.dot(up) >= cos(max_slope_angle)`) occurred.
+    /// `true` if a walkable floor contact (`normal.dot(up) >= cos(max_slope)`) occurred.
     pub grounded: bool,
-    /// `true` if a ceiling contact (`normal.dot(up) <= -cos(max_slope_angle)`) occurred.
+    /// `true` if a ceiling contact (`normal.dot(up) <= -cos(max_slope)`) occurred.
     pub hit_ceiling: bool,
     /// `true` if a wall or overly steep slope contact occurred.
     pub hit_wall: bool,
@@ -139,7 +147,7 @@ pub struct MoveAndSlideResult {
 }
 
 /// Deterministic iterative move-and-slide 2D character controller.
-#[derive(Copy, Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct KinematicCharacterController2D {
     /// Character collider shape swept via [`PhysicsBackend::cast_shape`].
     pub shape: ColliderShape,
@@ -221,7 +229,7 @@ impl KinematicCharacterController2D {
                 context: "char_controller.up_direction",
             })?
             .canonicalized();
-        let min_floor_dot = cos_f32(cfg.max_slope_angle);
+        let min_floor_dot = cos_f32(cfg.max_slope);
 
         let start_pos = position.canonicalized();
         let rot = canonicalize_f32(rotation);
@@ -240,14 +248,17 @@ impl KinematicCharacterController2D {
             let probe_dist = cfg.skin_width.max(MIN_DEPENETRATION_STEP);
             let push_step = cfg.depenetration_step.max(MIN_DEPENETRATION_STEP);
             for _ in 0..cfg.max_depenetration_iters {
-                let Some(hit) = backend.cast_shape(
+                let Some(hit) = cast_ignoring_one_way(
+                    backend,
                     pos,
                     rot,
                     probe_dir,
                     &shape,
                     probe_dist,
-                    cfg.filter,
-                    cfg.include_sensors,
+                    &cfg,
+                    up,
+                    min_floor_dot,
+                    motion,
                 ) else {
                     break;
                 };
@@ -283,14 +294,17 @@ impl KinematicCharacterController2D {
                 break;
             };
             let cast_dist = canonicalize_f32(dist + cfg.skin_width);
-            let Some(hit) = backend.cast_shape(
+            let Some(hit) = cast_ignoring_one_way(
+                backend,
                 pos,
                 rot,
                 dir,
                 &shape,
                 cast_dist,
-                cfg.filter,
-                cfg.include_sensors,
+                &cfg,
+                up,
+                min_floor_dot,
+                remaining,
             ) else {
                 pos = (pos + remaining).canonicalized();
                 remaining = Vec2::ZERO;
@@ -323,7 +337,7 @@ impl KinematicCharacterController2D {
                 remaining = (remaining - n * into_surface).canonicalized();
             }
 
-            // Prevent horizontal push from climbing slopes steeper than `max_slope_angle`.
+            // Prevent horizontal push from climbing slopes steeper than `max_slope`.
             let n_dot_up = n.dot(up);
             if n_dot_up > 0.0
                 && n_dot_up < min_floor_dot
@@ -371,4 +385,61 @@ fn classify_contact(
     } else {
         *hit_wall = true;
     }
+}
+
+/// Returns `true` when a shape-cast hit against a one-way platform should act as
+/// solid: the contact normal aligns with `up` within `min_floor_dot` and the
+/// approach direction is moving against `up` (falling from above in Y-down).
+fn one_way_hit_is_solid(normal: Vec2, up: Vec2, min_floor_dot: f32, approach: Vec2) -> bool {
+    let n = normal.try_normalize().unwrap_or(Vec2::ZERO);
+    n.dot(up) >= min_floor_dot && approach.dot(up) < 0.0
+}
+
+/// Casts `shape`, skipping one-way platforms that the current approach cannot
+/// solidly land on. Excluded one-way entities are filtered by the backend so
+/// the sweep continues strictly past them without skipping other geometry.
+#[allow(clippy::too_many_arguments)]
+fn cast_ignoring_one_way<B>(
+    backend: &B,
+    pos: Vec2,
+    rot: f32,
+    dir: Vec2,
+    shape: &ColliderShape,
+    max_distance: f32,
+    cfg: &MoveAndSlideConfig,
+    up: Vec2,
+    min_floor_dot: f32,
+    approach: Vec2,
+) -> Option<ShapeCastHit>
+where
+    B: PhysicsBackend<
+            Vector = Vec2,
+            Rotation = f32,
+            Shape = ColliderShape,
+            ShapeCastHit = ShapeCastHit,
+        >,
+{
+    let mut ignored: Vec<EntityKey> = Vec::new();
+    for _ in 0..=MAX_ONE_WAY_RECASTS {
+        let hit = backend.cast_shape_excluding_entities(
+            pos,
+            rot,
+            dir,
+            shape,
+            max_distance,
+            cfg.filter,
+            cfg.include_sensors,
+            &ignored,
+        )?;
+        if backend.is_one_way_platform(hit.entity)
+            && !one_way_hit_is_solid(hit.normal, up, min_floor_dot, approach)
+        {
+            if !ignored.contains(&hit.entity) {
+                ignored.push(hit.entity);
+            }
+            continue;
+        }
+        return Some(hit);
+    }
+    None
 }

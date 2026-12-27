@@ -7,7 +7,7 @@ use rapier2d::math::Vector as RapierVec2;
 use rapier2d::pipeline::ActiveEvents;
 
 use super::events::CollectingEventHandler;
-use super::{Rapier2dBackend, to_interaction_groups, validate_vec2};
+use super::{Rapier2dBackend, shared_shape_from_desc, to_interaction_groups, validate_vec2};
 use crate::backend::PhysicsBackend;
 use crate::joint_types::{JointDesc, JointId, JointMotorDesc, ShapeCastHit};
 use crate::types::{
@@ -85,19 +85,15 @@ impl PhysicsBackend for Rapier2dBackend {
         let rb_handle = self.bodies.insert(rb_builder.build());
 
         let offset = collider.offset.canonicalized();
-        let mut co_builder = match collider.shape.canonicalized() {
-            ColliderShape::Circle { radius } => ColliderBuilder::ball(radius),
-            ColliderShape::Cuboid {
-                half_width,
-                half_height,
-            } => ColliderBuilder::cuboid(half_width, half_height),
-        }
-        .translation(RapierVec2::new(offset.x, offset.y))
-        .collision_groups(to_interaction_groups(collider.filter))
-        .sensor(collider.is_sensor)
-        .friction(canonicalize_f32(collider.friction))
-        .restitution(canonicalize_f32(collider.restitution))
-        .density(canonicalize_f32(collider.density));
+        let canonical_shape = collider.shape.canonicalized();
+        let shared_shape = shared_shape_from_desc(&canonical_shape);
+        let mut co_builder = ColliderBuilder::new(shared_shape)
+            .translation(RapierVec2::new(offset.x, offset.y))
+            .collision_groups(to_interaction_groups(collider.filter))
+            .sensor(collider.is_sensor)
+            .friction(canonicalize_f32(collider.friction))
+            .restitution(canonicalize_f32(collider.restitution))
+            .density(canonicalize_f32(collider.density));
 
         if collider.active_events {
             co_builder = co_builder.active_events(ActiveEvents::COLLISION_EVENTS);
@@ -122,6 +118,7 @@ impl PhysicsBackend for Rapier2dBackend {
             .entity_to_body
             .remove(&entity)
             .ok_or(PhysicsError::UnknownEntity(entity))?;
+        self.one_way_platforms.remove(&entity);
         self.body_to_entity.remove(&rb_handle.into_raw_parts());
         if let Some(co_handle) = self.entity_to_collider.remove(&entity) {
             self.collider_to_entity.remove(&co_handle.into_raw_parts());
@@ -369,5 +366,49 @@ impl PhysicsBackend for Rapier2dBackend {
         let handle = self.entity_to_body.get(&entity).copied()?;
         let body = self.bodies.get(handle)?;
         Some(body.is_ccd_enabled())
+    }
+
+    fn set_one_way_platform(
+        &mut self,
+        entity: EntityKey,
+        one_way: bool,
+    ) -> Result<(), PhysicsError> {
+        if !self.entity_to_body.contains_key(&entity) {
+            return Err(PhysicsError::UnknownEntity(entity));
+        }
+        if one_way {
+            self.one_way_platforms.insert(entity);
+        } else {
+            self.one_way_platforms.remove(&entity);
+        }
+        Ok(())
+    }
+
+    #[inline]
+    fn is_one_way_platform(&self, entity: EntityKey) -> bool {
+        self.one_way_platforms.contains(&entity)
+    }
+
+    fn cast_shape_excluding_entities(
+        &self,
+        position: Vec2,
+        rotation: f32,
+        dir: Vec2,
+        shape: &ColliderShape,
+        max_distance: f32,
+        filter: CollisionFilter,
+        include_sensors: bool,
+        excluded: &[EntityKey],
+    ) -> Option<ShapeCastHit> {
+        self.cast_shape_excluding_impl(
+            position,
+            rotation,
+            dir,
+            shape,
+            max_distance,
+            filter,
+            include_sensors,
+            excluded,
+        )
     }
 }
