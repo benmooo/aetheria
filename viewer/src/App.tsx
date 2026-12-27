@@ -28,6 +28,8 @@ export function App() {
     mode: session.mode,
     levelId: session.levelId,
     tick: session.tick,
+    stateHash: session.stateHash,
+    violations: session.violations,
     knobs: session.knobs,
     setKnobs: session.setKnobs,
     setStateHash: session.setStateHash,
@@ -147,6 +149,16 @@ export function App() {
             worktreeReport={tools.worktreeReport}
             worktreeRunning={tools.worktreeRunning}
             onAuditWorktree={(role, files) => void tools.handleAuditWorktree(role, files)}
+            currentTick={session.tick}
+            currentHash={session.stateHash}
+            traceReport={tools.traceReport}
+            traceRunning={tools.traceRunning}
+            onRunTrace={(fromTick, toTick, maxEntities) =>
+              void tools.handleRunTrace(fromTick, toTick, maxEntities)
+            }
+            branchCompare={tools.branchCompare}
+            branchRunning={tools.branchRunning}
+            onRunBranchCompare={(params) => void tools.handleRunBranchCompare(params)}
           />
         </div>
 

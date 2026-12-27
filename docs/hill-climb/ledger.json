@@ -864,6 +864,68 @@
           "loc": 597
         }
       }
+    },
+    {
+      "spin": 14,
+      "rubricVersion": 4,
+      "timestamp": "2026-12-27T07:42:12.294Z",
+      "summary": "Spin 14 (Rubric v4 85/100): SpecWatcher live hot-reload daemon, McpAgentEvalHarness + bench mcp-eval, CounterfactualTracePanel & protocol ReplayBranchReport",
+      "score": 85,
+      "maxScore": 100,
+      "delta": 25,
+      "pillars": [
+        {
+          "id": 1,
+          "name": "Lightweight Modularity & Runtime Reachability",
+          "earned": 15,
+          "max": 15
+        },
+        {
+          "id": 2,
+          "name": "Unified Runtime & 2D Authoring DX",
+          "earned": 20,
+          "max": 20
+        },
+        {
+          "id": 3,
+          "name": "Live Presentation, Text Shaping & Audio Streaming",
+          "earned": 20,
+          "max": 20
+        },
+        {
+          "id": 4,
+          "name": "Live AI-Native Loop & Hot-Reload Daemon",
+          "earned": 25,
+          "max": 25
+        },
+        {
+          "id": 5,
+          "name": "Real-World Networking & WASM Headroom",
+          "earned": 5,
+          "max": 10
+        },
+        {
+          "id": 6,
+          "name": "Benchmarks, Turnkey Packaging & Native CI",
+          "earned": 0,
+          "max": 10
+        }
+      ],
+      "qa": {
+        "totalProdFiles": 389,
+        "overTargetCount": 0,
+        "severeCount": 0,
+        "overWarnCount": 0,
+        "excessLoc": 0,
+        "singleFileMonolithCount": 0,
+        "boundaryViolationCount": 0,
+        "unusedWsDepCount": 0,
+        "worstFile": {
+          "path": "crates/aetheria-verify/src/mcp_eval.rs",
+          "crate": "aetheria-verify",
+          "loc": 600
+        }
+      }
     }
   ]
 }

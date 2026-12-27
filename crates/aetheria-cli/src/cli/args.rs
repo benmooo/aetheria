@@ -247,6 +247,12 @@ pub enum TopCommand {
         /// Idle shutdown TTL in seconds (`0` disables auto-shutdown).
         #[arg(long, default_value_t = DEFAULT_IDLE_TTL_SECS)]
         idle_ttl: u64,
+        /// Optional project directory to watch for `.toml` spec hot-reload.
+        #[arg(long)]
+        watch: Option<PathBuf>,
+        /// Spec watcher polling interval in milliseconds.
+        #[arg(long, default_value_t = crate::watcher::DEFAULT_WATCH_POLL_MS)]
+        watch_interval_ms: u64,
     },
     /// Run clean-`stdio` MCP JSON-RPC 2.0 server.
     Mcp {
@@ -421,6 +427,18 @@ pub enum BenchCommand {
         /// Include committed `baseline.json` report when present.
         #[arg(long)]
         baseline: bool,
+        /// Optional JSON parameters object (flags override matching keys).
+        #[command(flatten)]
+        args: ParamsArg,
+    },
+    /// Run live MCP agent evaluation harness (`bench mcp-eval`) over `aetheria mcp --stdio`.
+    McpEval {
+        /// Optional path to `aetheria` binary (defaults to current executable).
+        #[arg(long)]
+        bin: Option<PathBuf>,
+        /// Optional max attempts per task (defaults to `2`).
+        #[arg(long)]
+        max_attempts: Option<usize>,
         /// Optional JSON parameters object (flags override matching keys).
         #[command(flatten)]
         args: ParamsArg,

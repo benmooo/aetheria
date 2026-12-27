@@ -1,5 +1,7 @@
 //! Parameter and result types for `perceive.*` and `slice.*` commands.
 
+use aetheria_sim::InputFrame;
+use aetheria_verify::ReplayBranchReport;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -154,12 +156,34 @@ pub struct SliceExportResult {
 }
 
 /// Params for `slice.compare`.
+///
+/// Supports two modes:
+/// 1. Classic two-session A/B comparison: supply both `world_id_a` and `world_id_b`.
+/// 2. Counterfactual branch comparison: supply `world_id` (plus optional `fork_tick`,
+///    `horizon_ticks`, `baseline_inputs`, and `branch_inputs`).
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct SliceCompareParams {
-    /// First loaded session identifier.
-    pub world_id_a: String,
-    /// Second loaded session identifier.
-    pub world_id_b: String,
+    /// First loaded session identifier (classic two-session mode).
+    #[serde(default)]
+    pub world_id_a: Option<String>,
+    /// Second loaded session identifier (classic two-session mode).
+    #[serde(default)]
+    pub world_id_b: Option<String>,
+    /// Target session identifier for single-world counterfactual branch comparison.
+    #[serde(default)]
+    pub world_id: Option<String>,
+    /// Simulation tick at which to fork baseline and counterfactual branches (defaults to current tick).
+    #[serde(default)]
+    pub fork_tick: Option<u64>,
+    /// Number of ticks to step both branches after `fork_tick` (defaults to `60`).
+    #[serde(default)]
+    pub horizon_ticks: Option<u64>,
+    /// Per-tick quantized input frames for the baseline branch (defaults to empty).
+    #[serde(default)]
+    pub baseline_inputs: Option<Vec<InputFrame>>,
+    /// Per-tick quantized input frames for the counterfactual branch (defaults to empty).
+    #[serde(default)]
+    pub branch_inputs: Option<Vec<InputFrame>>,
 }
 
 /// Result for `slice.compare`.
@@ -171,4 +195,50 @@ pub struct SliceCompareResult {
     pub png_hash_a: String,
     /// PNG BLAKE3 digest for variant B.
     pub png_hash_b: String,
+    /// Counterfactual replay branch comparison report (present in counterfactual `world_id` mode).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch_report: Option<ReplayBranchReport>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use schemars::schema_for;
+    use serde_json::json;
+
+    #[test]
+    fn slice_compare_params_deserializes_classic_and_counterfactual_modes() {
+        let classic: SliceCompareParams = serde_json::from_value(json!({
+            "world_id_a": "w_0001",
+            "world_id_b": "w_0002"
+        }))
+        .expect("classic params");
+        assert_eq!(classic.world_id_a.as_deref(), Some("w_0001"));
+        assert_eq!(classic.world_id_b.as_deref(), Some("w_0002"));
+        assert!(classic.world_id.is_none());
+
+        let cf: SliceCompareParams = serde_json::from_value(json!({
+            "world_id": "w_0001",
+            "fork_tick": 10,
+            "horizon_ticks": 30,
+            "baseline_inputs": [{ "player_id": 0, "move_x": 1, "move_y": 0, "aim_x": 0, "aim_y": 0, "buttons": 0 }],
+            "branch_inputs": [{ "player_id": 0, "move_x": -1, "move_y": 0, "aim_x": 0, "aim_y": 0, "buttons": 4 }]
+        }))
+        .expect("counterfactual params");
+        assert_eq!(cf.world_id.as_deref(), Some("w_0001"));
+        assert_eq!(cf.fork_tick, Some(10));
+        assert_eq!(cf.horizon_ticks, Some(30));
+        assert_eq!(cf.baseline_inputs.as_ref().map(Vec::len), Some(1));
+        assert_eq!(cf.branch_inputs.as_ref().map(Vec::len), Some(1));
+
+        let schema = serde_json::to_value(schema_for!(SliceCompareParams)).expect("schema");
+        let props = schema["properties"].as_object().expect("properties");
+        assert!(props.contains_key("world_id_a"));
+        assert!(props.contains_key("world_id_b"));
+        assert!(props.contains_key("world_id"));
+        assert!(props.contains_key("fork_tick"));
+        assert!(props.contains_key("horizon_ticks"));
+        assert!(props.contains_key("baseline_inputs"));
+        assert!(props.contains_key("branch_inputs"));
+    }
 }

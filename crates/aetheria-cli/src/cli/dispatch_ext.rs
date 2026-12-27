@@ -1,6 +1,11 @@
+use std::path::PathBuf;
 use std::process::ExitCode;
 
-use aetheria_protocol::{CapabilitySet, ProtocolError, SessionManager};
+use aetheria_protocol::{CapabilitySet, EMBEDDED_BLUEPRINT_URI, ProtocolError, SessionManager};
+use aetheria_verify::{
+    HttpLlmDriver, McpAgentEvalHarness, McpEvalConfig, ScriptedDeterministicDriver,
+    default_mcp_eval_tasks, run_default_mcp_eval, run_mcp_agent_eval,
+};
 use serde_json::{Value, json};
 
 use crate::slice::{SliceExportArgs, export_slice_bundle};
@@ -283,6 +288,11 @@ pub(super) fn dispatch_ext_command(
                 let raw = serde_json::to_string(&params).unwrap_or_else(|_| "{}".to_string());
                 run_direct(sessions, caps, project, json_mode, "bench.agent", &raw)
             }
+            BenchCommand::McpEval {
+                bin,
+                max_attempts,
+                args,
+            } => run_bench_mcp_eval(project, json_mode, bin, max_attempts, &args.params),
         },
         TopCommand::Net { command } => match command {
             NetCommand::Session {
@@ -429,5 +439,103 @@ pub(super) fn dispatch_ext_command(
             }
         },
         _ => unreachable!("core commands handled in dispatch_core"),
+    }
+}
+
+fn run_bench_mcp_eval(
+    project: &str,
+    json_mode: bool,
+    bin: Option<PathBuf>,
+    max_attempts: Option<usize>,
+    raw_params: &str,
+) -> ExitCode {
+    let params: Value = match serde_json::from_str(raw_params) {
+        Ok(v) => v,
+        Err(err) => {
+            let proto = ProtocolError::invalid_params(format!("Invalid --params JSON: {err}"));
+            emit_error(json_mode, &proto);
+            return exit_code_from_protocol(proto.cli_exit_code);
+        }
+    };
+
+    let aetheria_bin = match bin
+        .or_else(|| params.get("bin").and_then(Value::as_str).map(PathBuf::from))
+        .map(Ok)
+        .unwrap_or_else(std::env::current_exe)
+    {
+        Ok(path) => path,
+        Err(err) => {
+            tracing::error!(error = %err, "failed to resolve current aetheria executable");
+            return ExitCode::from(1);
+        }
+    };
+
+    let project_dir = if project != EMBEDDED_BLUEPRINT_URI {
+        PathBuf::from(project)
+    } else if let Some(p) = params
+        .get("project_path")
+        .and_then(Value::as_str)
+        .filter(|s| *s != EMBEDDED_BLUEPRINT_URI)
+    {
+        PathBuf::from(p)
+    } else {
+        PathBuf::from(".")
+    };
+
+    let resolved_attempts = max_attempts.or_else(|| {
+        params
+            .get("max_attempts")
+            .and_then(Value::as_u64)
+            .map(|n| usize::try_from(n).unwrap_or(usize::MAX))
+    });
+
+    let report_res = match resolved_attempts {
+        None => run_default_mcp_eval(&aetheria_bin, &project_dir),
+        Some(attempts) => {
+            let mut cfg = McpEvalConfig::new(&aetheria_bin, &project_dir);
+            cfg.max_attempts_per_task = attempts.max(1);
+            let tasks = default_mcp_eval_tasks(&project_dir);
+            if let Some(mut live) = HttpLlmDriver::from_env() {
+                McpAgentEvalHarness::new(cfg)
+                    .with_live_endpoint_used(true)
+                    .run(&tasks, &mut live)
+            } else {
+                run_mcp_agent_eval(
+                    &cfg,
+                    &tasks,
+                    &mut ScriptedDeterministicDriver::new(&project_dir),
+                )
+            }
+        }
+    };
+
+    let report = match report_res {
+        Ok(r) => r,
+        Err(err) => {
+            tracing::error!(error = %err, "bench mcp-eval failed");
+            return ExitCode::from(1);
+        }
+    };
+
+    let payload = match serde_json::to_value(&report) {
+        Ok(v) => v,
+        Err(err) => {
+            tracing::error!(error = %err, "failed serializing McpEvalReport");
+            return ExitCode::from(1);
+        }
+    };
+
+    let mut writer = StdoutFrameWriter::stdout();
+    let write_res = if json_mode {
+        writer.write_json_line(&payload)
+    } else {
+        writer.write_json_pretty(&payload)
+    };
+    match write_res {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            tracing::error!(error = %err, "failed writing mcp-eval report to stdout");
+            ExitCode::from(1)
+        }
     }
 }

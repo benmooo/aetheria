@@ -111,6 +111,11 @@ impl SimWorld {
         &self.project
     }
 
+    /// Replaces the active [`CompiledProject`] (invoked only on explicit `spec.reload`).
+    pub fn set_project(&mut self, project: CompiledProject) {
+        self.project = project;
+    }
+
     /// Returns a shared reference to the [`ScriptRegistry`].
     #[must_use]
     pub const fn scripts(&self) -> &ScriptRegistry {

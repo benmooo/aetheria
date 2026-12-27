@@ -14,7 +14,10 @@ name = "aetheria"
 path = "src/main.rs"
 
 [dependencies]
+aetheria-blueprint.workspace = true
 aetheria-protocol.workspace = true
+aetheria-spec.workspace = true
+aetheria-verify.workspace = true
 blake3.workspace = true
 clap.workspace = true
 serde.workspace = true

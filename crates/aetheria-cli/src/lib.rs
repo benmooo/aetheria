@@ -8,6 +8,7 @@ pub mod daemon;
 pub mod mcp;
 pub mod slice;
 pub mod transport;
+pub mod watcher;
 
 /// Returns this crate's canonical workspace name.
 pub const fn crate_name() -> &'static str {

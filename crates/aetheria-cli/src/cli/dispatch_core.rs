@@ -10,9 +10,10 @@ use clap::Parser;
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
-use crate::daemon::{DaemonConfig, run_daemon};
+use crate::daemon::{DaemonConfig, run_daemon_with_watcher};
 use crate::mcp::McpServer;
 use crate::transport::{StdoutFrameWriter, init_tracing};
+use crate::watcher::SpecWatcherConfig;
 
 use super::args::{Cli, DEFAULT_SOCKET_PATH, TopCommand};
 use super::dispatch_ext::dispatch_ext_command;
@@ -171,6 +172,8 @@ pub fn run_cli(cli: Cli) -> ExitCode {
             http,
             allow_remote,
             idle_ttl,
+            watch,
+            watch_interval_ms,
         } => {
             let http_addr = match http {
                 Some(raw) => match raw.parse::<SocketAddr>() {
@@ -190,6 +193,10 @@ pub fn run_cli(cli: Cli) -> ExitCode {
             } else {
                 socket
             };
+            let watcher_cfg = watch.map(|watch_dir| SpecWatcherConfig {
+                watch_dir,
+                poll_interval_ms: watch_interval_ms,
+            });
             run_daemon_blocking(
                 socket_path,
                 http_addr,
@@ -197,6 +204,7 @@ pub fn run_cli(cli: Cli) -> ExitCode {
                 idle_ttl,
                 caps,
                 sessions,
+                watcher_cfg,
             )
         }
         TopCommand::Mcp { stdio: _ } => {
@@ -314,6 +322,7 @@ fn run_daemon_blocking(
     idle_ttl_secs: u64,
     caps: CapabilitySet,
     sessions: SessionManager,
+    watcher: Option<SpecWatcherConfig>,
 ) -> ExitCode {
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -332,7 +341,7 @@ fn run_daemon_blocking(
             let _ = tokio::signal::ctrl_c().await;
             let _ = shutdown_tx.send(true);
         });
-        run_daemon(
+        run_daemon_with_watcher(
             DaemonConfig {
                 socket_path,
                 http_addr,
@@ -340,8 +349,10 @@ fn run_daemon_blocking(
                 idle_ttl_secs,
                 caps,
             },
+            watcher,
             sessions,
             shutdown_rx,
+            None,
             None,
         )
         .await

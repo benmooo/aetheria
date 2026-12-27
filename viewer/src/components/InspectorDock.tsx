@@ -10,10 +10,16 @@ import {
   type BenchmarkResult,
   type ReachabilityReport,
   type SemanticDigest,
+  type SliceCompareCounterfactualResponse,
+  type TickTraceReport,
   type ViolationRecord,
 } from '../engine/types';
+import {
+  CounterfactualTracePanel,
+  type BranchCompareRequest,
+} from './CounterfactualTracePanel';
 
-type DockTab = 'digest' | 'verify' | 'benchmark' | 'scale';
+type DockTab = 'digest' | 'verify' | 'benchmark' | 'scale' | 'trace';
 
 export interface InspectorDockProps {
   digest: SemanticDigest | null;
@@ -34,6 +40,14 @@ export interface InspectorDockProps {
   worktreeReport: WorktreeAuditReport | null;
   worktreeRunning: boolean;
   onAuditWorktree: (role: StudioRole, files: string[]) => void;
+  currentTick: number;
+  currentHash: string;
+  traceReport: TickTraceReport | null;
+  traceRunning: boolean;
+  onRunTrace: (fromTick?: number, toTick?: number, maxEntities?: number) => void;
+  branchCompare: SliceCompareCounterfactualResponse | null;
+  branchRunning: boolean;
+  onRunBranchCompare: (params: BranchCompareRequest) => void;
 }
 
 export function InspectorDock({
@@ -55,6 +69,14 @@ export function InspectorDock({
   worktreeReport,
   worktreeRunning,
   onAuditWorktree,
+  currentTick,
+  currentHash,
+  traceReport,
+  traceRunning,
+  onRunTrace,
+  branchCompare,
+  branchRunning,
+  onRunBranchCompare,
 }: InspectorDockProps) {
   const [tab, setTab] = useState<DockTab>('digest');
   const [seedsPerVariant, setSeedsPerVariant] = useState(2);
@@ -110,6 +132,18 @@ export function InspectorDock({
           onClick={() => setTab('scale')}
         >
           Scale QA
+        </button>
+        <button
+          type="button"
+          className={`dock-tab ${tab === 'trace' ? 'active' : ''}`}
+          onClick={() => setTab('trace')}
+        >
+          Causal &amp; Counterfactual
+          {branchCompare?.branch_report?.diverged && (
+            <span className="badge warn" style={{ marginLeft: 6, padding: '0 5px' }}>
+              DIV
+            </span>
+          )}
         </button>
 
         {tab === 'digest' && digest && (
@@ -433,6 +467,21 @@ export function InspectorDock({
               </div>
             )}
           </div>
+        )}
+
+        {tab === 'trace' && (
+          <CounterfactualTracePanel
+            daemonMode={daemonMode}
+            currentTick={currentTick}
+            currentHash={currentHash}
+            violations={violations}
+            traceReport={traceReport}
+            traceRunning={traceRunning}
+            onRunTrace={onRunTrace}
+            branchCompare={branchCompare}
+            branchRunning={branchRunning}
+            onRunBranchCompare={onRunBranchCompare}
+          />
         )}
       </div>
     </section>

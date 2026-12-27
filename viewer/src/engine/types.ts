@@ -206,6 +206,93 @@ export interface FeelDeltaSummary {
   pacing_mean_b: number;
 }
 
+/** Matches `aetheria_ecs::EntityId` JSON representation (`{ index, gen }`). */
+export interface EntityIdRef {
+  index: number;
+  gen: number;
+}
+
+/** Matches `aetheria_sim::TickPhase` enum serialization. */
+export type TickPhase =
+  | 'InputIngest'
+  | 'ScriptPreStep'
+  | 'GameplayIntent'
+  | 'PhysicsStep'
+  | 'CombatAndState'
+  | 'InvariantCheck'
+  | 'HashAndCheckpoint'
+  | (string & {});
+
+/** Matches `aetheria_sim::CausalEventLink` 1:1. */
+export interface CausalEventLink {
+  tick: number;
+  phase: TickPhase;
+  kind: string;
+  source_entity: EntityIdRef | null;
+  target_entity: EntityIdRef | null;
+  seq: number;
+  payload_json: string;
+}
+
+/** Matches `aetheria_sim::CausalEntityDelta` 1:1. */
+export interface CausalEntityDelta {
+  entity_id: EntityIdRef;
+  change_kind: 'spawned' | 'despawned' | 'modified' | (string & {});
+  changed_components: string[];
+  linked_event_seqs: number[];
+}
+
+/** Matches `aetheria_physics::PhysicsEvent` 1:1. */
+export interface PhysicsEventRecord {
+  entity_a: number;
+  entity_b: number;
+  kind: string;
+  seq: number;
+  penetration_depth: number;
+  normal: { x: number; y: number };
+  total_impulse: number;
+}
+
+/** Matches `aetheria_sim::TickTraceReport` 1:1. */
+export interface TickTraceReport {
+  from_tick: number;
+  to_tick: number;
+  hash_before: string;
+  hash_after: string;
+  events: CausalEventLink[];
+  physics_events: PhysicsEventRecord[];
+  entity_deltas: CausalEntityDelta[];
+  violations: ViolationRecord[];
+  omitted_deltas: number;
+  summary: string;
+}
+
+/** Matches `aetheria_verify::ReplayBranchReport` 1:1. */
+export interface ReplayBranchReport {
+  fork_tick: number;
+  end_tick: number;
+  ticks_compared: number;
+  diverged: boolean;
+  first_divergence_tick: number | null;
+  baseline_final_hash: string;
+  branch_final_hash: string;
+  baseline_entity_count: number;
+  branch_entity_count: number;
+  entity_count_delta: number;
+  baseline_event_count: number;
+  branch_event_count: number;
+  event_count_delta: number;
+  metric_deltas: Record<string, number>;
+}
+
+/** Matches `aetheria_protocol::SliceCompareResult` counterfactual payload 1:1. */
+export interface SliceCompareCounterfactualResponse {
+  branch_report?: ReplayBranchReport;
+  png_hash_a: string;
+  png_hash_b: string;
+  metric_deltas: Record<string, unknown>;
+}
+
 /** Parses a decimal or `0x`-prefixed 64-bit seed string into `(lo, hi)` `u32` halves. */
 export function parseSeedU64(raw: string): { lo: number; hi: number; hex: string } {
   const cleaned = raw.trim().toLowerCase();

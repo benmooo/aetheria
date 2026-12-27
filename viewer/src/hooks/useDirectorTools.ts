@@ -1,6 +1,11 @@
 import { useCallback, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import { type VariantViewState } from '../components/ABCompareView';
 import {
+  buildLocalPreviewBranchCompare,
+  buildLocalPreviewTraceReport,
+  type BranchCompareRequest,
+} from '../components/CounterfactualTracePanel';
+import {
   type DaemonHttpClient,
   type GuardrailReport,
   type StudioRole,
@@ -13,6 +18,9 @@ import {
   type KnobDescriptor,
   type LevelId,
   type ReachabilityReport,
+  type SliceCompareCounterfactualResponse,
+  type TickTraceReport,
+  type ViolationRecord,
 } from '../engine/types';
 import { type AetheriaWasmClient } from '../engine/wasmClient';
 
@@ -30,6 +38,8 @@ export interface UseDirectorToolsParams {
   mode: ConsoleMode;
   levelId: LevelId;
   tick: number;
+  stateHash: string;
+  violations: ViolationRecord[];
   knobs: KnobDescriptor[];
   setKnobs: Dispatch<SetStateAction<KnobDescriptor[]>>;
   setStateHash: Dispatch<SetStateAction<string>>;
@@ -47,6 +57,8 @@ export function useDirectorTools({
   mode,
   levelId,
   tick,
+  stateHash,
+  violations,
   knobs,
   setKnobs,
   setStateHash,
@@ -68,9 +80,17 @@ export function useDirectorTools({
   const [guardrailRunning, setGuardrailRunning] = useState(false);
   const [worktreeReport, setWorktreeReport] = useState<WorktreeAuditReport | null>(null);
   const [worktreeRunning, setWorktreeRunning] = useState(false);
+  const [traceReport, setTraceReport] = useState<TickTraceReport | null>(null);
+  const [traceRunning, setTraceRunning] = useState(false);
+  const [branchCompare, setBranchCompare] = useState<SliceCompareCounterfactualResponse | null>(
+    null,
+  );
+  const [branchRunning, setBranchRunning] = useState(false);
 
   const resetReachability = useCallback(() => {
     setReachability(null);
+    setTraceReport(null);
+    setBranchCompare(null);
   }, []);
 
   const handlePatchKnob = useCallback(
@@ -224,6 +244,75 @@ export function useDirectorTools({
     }
   }, [mode, levelId, tick, daemonRef, daemonWorldRef, wasmRef, handleBRef, handleRef, setError]);
 
+  const handleRunTrace = useCallback(
+    async (fromTick?: number, toTick?: number, maxEntities?: number) => {
+      setTraceRunning(true);
+      setError(null);
+      try {
+        if (mode === 'daemon' && daemonWorldRef.current) {
+          const report = await daemonRef.current.worldTrace(
+            daemonWorldRef.current,
+            fromTick,
+            toTick,
+            maxEntities,
+          );
+          setTraceReport(report);
+        } else {
+          const preview = buildLocalPreviewTraceReport(
+            toTick ?? tick,
+            stateHash,
+            violations,
+          );
+          if (fromTick !== undefined) {
+            preview.from_tick = Math.max(0, Math.min(preview.to_tick, fromTick));
+          }
+          setTraceReport(preview);
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setTraceRunning(false);
+      }
+    },
+    [mode, tick, stateHash, violations, daemonRef, daemonWorldRef, setError],
+  );
+
+  const handleRunBranchCompare = useCallback(
+    async (params: BranchCompareRequest) => {
+      setBranchRunning(true);
+      setError(null);
+      try {
+        if (mode === 'daemon' && daemonWorldRef.current) {
+          const res = await daemonRef.current.compareReplayBranches({
+            worldId: daemonWorldRef.current,
+            forkTick: params.forkTick,
+            horizonTicks: params.horizonTicks,
+            baselineInputs: params.baselineInputs,
+            branchInputs: params.branchInputs,
+          });
+          setBranchCompare(res);
+        } else {
+          const diverge =
+            JSON.stringify(params.baselineInputs ?? []) !==
+            JSON.stringify(params.branchInputs ?? []);
+          setBranchCompare(
+            buildLocalPreviewBranchCompare(
+              params.forkTick ?? tick,
+              params.horizonTicks ?? 30,
+              stateHash,
+              diverge,
+            ),
+          );
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setBranchRunning(false);
+      }
+    },
+    [mode, tick, stateHash, daemonRef, daemonWorldRef, setError],
+  );
+
   return {
     reachability,
     resetReachability,
@@ -235,6 +324,10 @@ export function useDirectorTools({
     guardrailRunning,
     worktreeReport,
     worktreeRunning,
+    traceReport,
+    traceRunning,
+    branchCompare,
+    branchRunning,
     handlePatchKnob,
     handleResetKnobs,
     handleRunReachability,
@@ -242,6 +335,8 @@ export function useDirectorTools({
     handleRunSweep,
     handleRunGuardrails,
     handleAuditWorktree,
+    handleRunTrace,
+    handleRunBranchCompare,
     handleExportReplay,
   };
 }

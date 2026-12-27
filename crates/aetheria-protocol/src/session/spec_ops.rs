@@ -86,18 +86,22 @@ impl SessionManager {
         &mut self,
         p: SpecReloadParams,
     ) -> Result<SpecReloadResult, ProtocolError> {
-        let s = self.session(&p.world_id)?;
+        let prev_hash = self.session(&p.world_id)?.sim.project().spec_hash.to_hex();
         let files = p.files.unwrap_or_else(default_project_files);
         let reg = blueprint_schema_registry();
         match compile_project(&files, Some(&reg)) {
-            Ok(proj) => Ok(SpecReloadResult {
-                ok: true,
-                spec_hash: proj.spec_hash.to_hex(),
-                diagnostics: Vec::new(),
-            }),
+            Ok(proj) => {
+                let spec_hash = proj.spec_hash.to_hex();
+                self.session_mut(&p.world_id)?.sim.set_project(proj);
+                Ok(SpecReloadResult {
+                    ok: true,
+                    spec_hash,
+                    diagnostics: Vec::new(),
+                })
+            }
             Err(rep) => Ok(SpecReloadResult {
                 ok: false,
-                spec_hash: s.sim.project().spec_hash.to_hex(),
+                spec_hash: prev_hash,
                 diagnostics: rep.diagnostics,
             }),
         }

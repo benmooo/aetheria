@@ -17,6 +17,8 @@ pub mod farm;
 pub mod feel;
 pub mod invariants;
 #[cfg(feature = "full")]
+pub mod mcp_eval;
+#[cfg(feature = "full")]
 pub mod minimizer;
 #[cfg(feature = "full")]
 pub mod net_fuzz;
@@ -64,6 +66,12 @@ pub use feel::{
 pub use invariants::{
     EntityCapRule, FieldRangeRule, FiniteComponentsRule, InvariantCtx, InvariantMode,
     InvariantRule, InvariantSuite, MaxPenetrationRule, TickDurationMaxRule, map_severity,
+};
+#[cfg(feature = "full")]
+pub use mcp_eval::{
+    HttpLlmDriver, McpAgentDecision, McpAgentDriver, McpAgentEvalHarness, McpEvalConfig,
+    McpEvalReport, McpEvalTask, McpEvalTaskResult, McpTurnRecord, ScriptedDeterministicDriver,
+    default_mcp_eval_tasks, run_default_mcp_eval, run_mcp_agent_eval,
 };
 #[cfg(feature = "full")]
 pub use minimizer::{

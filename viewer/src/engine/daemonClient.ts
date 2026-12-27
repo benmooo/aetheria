@@ -1,6 +1,13 @@
 /** JSON-RPC 2.0 HTTP client targeting the local `aetheriad` daemon (`http://127.0.0.1:7420`). */
 
-import type { ReachabilityReport, RewindResult, SemanticDigest, StepResult } from './types';
+import type {
+  ReachabilityReport,
+  RewindResult,
+  SemanticDigest,
+  SliceCompareCounterfactualResponse,
+  StepResult,
+  TickTraceReport,
+} from './types';
 
 export interface DaemonHealth {
   ok: boolean;
@@ -289,5 +296,41 @@ export class DaemonHttpClient {
       role,
       changed_files: changedFiles,
     });
+  }
+
+  async worldTrace(
+    worldId: string,
+    fromTick?: number,
+    toTick?: number,
+    maxEntities?: number,
+  ): Promise<TickTraceReport> {
+    const params: Record<string, unknown> = { world_id: worldId };
+    if (fromTick !== undefined) params.from_tick = fromTick;
+    if (toTick !== undefined) params.to_tick = toTick;
+    if (maxEntities !== undefined) params.max_entries = maxEntities;
+
+    const res = await this.call<{ world_id: string; report: TickTraceReport } | TickTraceReport>(
+      'world.trace',
+      params,
+    );
+    return 'report' in res ? res.report : res;
+  }
+
+  compareReplayBranches(params: {
+    worldId: string;
+    forkTick?: number;
+    horizonTicks?: number;
+    baselineInputs?: unknown[];
+    branchInputs?: unknown[];
+  }): Promise<SliceCompareCounterfactualResponse> {
+    const rpcParams: Record<string, unknown> = {
+      world_id: params.worldId,
+    };
+    if (params.forkTick !== undefined) rpcParams.fork_tick = params.forkTick;
+    if (params.horizonTicks !== undefined) rpcParams.horizon_ticks = params.horizonTicks;
+    if (params.baselineInputs !== undefined) rpcParams.baseline_inputs = params.baselineInputs;
+    if (params.branchInputs !== undefined) rpcParams.branch_inputs = params.branchInputs;
+
+    return this.call<SliceCompareCounterfactualResponse>('slice.compare', rpcParams);
   }
 }

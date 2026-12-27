@@ -76,6 +76,12 @@ impl SessionManager {
         self.sessions.len()
     }
 
+    /// Returns the sorted list of currently loaded world session identifiers.
+    #[must_use]
+    pub fn world_ids(&self) -> Vec<String> {
+        self.sessions.keys().cloned().collect()
+    }
+
     /// Dispatches a JSON-RPC 2.0 request against the single command catalog with
     /// capability enforcement.
     pub fn dispatch(&mut self, req: &JsonRpcRequest, caps: &CapabilitySet) -> JsonRpcResponse {

@@ -21,6 +21,8 @@ use tokio::net::{TcpListener, TcpStream, UnixListener, UnixStream};
 use tokio::sync::{Notify, oneshot, watch};
 use tokio::task::LocalSet;
 
+use crate::watcher::{SharedSpecWatcher, SpecWatcher, SpecWatcherConfig, spawn_watch_loop};
+
 /// Maximum accepted HTTP request body size (`16 MiB`).
 const MAX_HTTP_BODY_BYTES: usize = 16 * 1024 * 1024;
 
@@ -67,13 +69,26 @@ pub async fn run_daemon(
     shutdown_rx: watch::Receiver<bool>,
     ready_notify: Option<Arc<Notify>>,
 ) -> io::Result<()> {
-    run_daemon_with_addrs(config, sessions, shutdown_rx, ready_notify, None).await
+    run_daemon_with_watcher(config, None, sessions, shutdown_rx, ready_notify, None).await
 }
 
 /// Same as [`run_daemon`], additionally sending the actual bound addresses (useful for
 /// ephemeral `127.0.0.1:0` tests).
 pub async fn run_daemon_with_addrs(
     config: DaemonConfig,
+    sessions: SessionManager,
+    shutdown_rx: watch::Receiver<bool>,
+    ready_notify: Option<Arc<Notify>>,
+    bound_tx: Option<oneshot::Sender<BoundAddresses>>,
+) -> io::Result<()> {
+    run_daemon_with_watcher(config, None, sessions, shutdown_rx, ready_notify, bound_tx).await
+}
+
+/// Same as [`run_daemon_with_addrs`], optionally starting a [`SpecWatcher`] polling loop
+/// inside the single-writer [`LocalSet`] for live `.toml` hot-reloading.
+pub async fn run_daemon_with_watcher(
+    config: DaemonConfig,
+    watcher: Option<SpecWatcherConfig>,
     sessions: SessionManager,
     mut shutdown_rx: watch::Receiver<bool>,
     ready_notify: Option<Arc<Notify>>,
@@ -133,6 +148,21 @@ pub async fn run_daemon_with_addrs(
         (None, None)
     };
 
+    let initial_watcher = match watcher {
+        Some(cfg) => {
+            let poll_ms = cfg.poll_interval_ms;
+            let w = SpecWatcher::new(&cfg.watch_dir)?;
+            tracing::info!(
+                watch_dir = %w.watch_dir().display(),
+                poll_interval_ms = poll_ms,
+                spec_hash = %w.current_hash(),
+                "aetheriad spec watcher initialized"
+            );
+            Some((w, poll_ms))
+        }
+        None => None,
+    };
+
     if let Some(tx) = bound_tx {
         let _ = tx.send(BoundAddresses {
             socket_path: config.socket_path.clone(),
@@ -144,11 +174,22 @@ pub async fn run_daemon_with_addrs(
     }
 
     let shared_sessions = Rc::new(RefCell::new(sessions));
+    let shared_watcher: Option<(SharedSpecWatcher, u64)> =
+        initial_watcher.map(|(w, ms)| (Rc::new(RefCell::new(w)), ms));
     let activity = Arc::new(Notify::new());
     let local = LocalSet::new();
 
     local
         .run_until(async move {
+            if let Some((ref w, interval_ms)) = shared_watcher {
+                spawn_watch_loop(
+                    Rc::clone(w),
+                    Rc::clone(&shared_sessions),
+                    config.caps.clone(),
+                    interval_ms,
+                    Arc::clone(&activity),
+                );
+            }
             loop {
                 let idle_sleep = if config.idle_ttl_secs > 0 {
                     Some(tokio::time::sleep(Duration::from_secs(config.idle_ttl_secs)))
@@ -193,8 +234,12 @@ pub async fn run_daemon_with_addrs(
                                 let sess = Rc::clone(&shared_sessions);
                                 let caps = config.caps.clone();
                                 let act = Arc::clone(&activity);
+                                let watch_handle = shared_watcher.as_ref().map(|(w, _)| Rc::clone(w));
                                 tokio::task::spawn_local(async move {
-                                    if let Err(err) = handle_http_client(stream, sess, caps, act).await {
+                                    if let Err(err) =
+                                        handle_http_client(stream, sess, caps, act, watch_handle)
+                                            .await
+                                    {
                                         tracing::warn!(error = %err, "http client closed with error");
                                     }
                                 });
@@ -276,6 +321,7 @@ async fn handle_http_client(
     sessions: Rc<RefCell<SessionManager>>,
     caps: CapabilitySet,
     activity: Arc<Notify>,
+    watcher: Option<SharedSpecWatcher>,
 ) -> io::Result<()> {
     let (read_half, mut write_half) = stream.into_split();
     let mut reader = BufReader::new(read_half);
@@ -352,6 +398,26 @@ async fn handle_http_client(
                 "200 OK",
                 "application/json",
                 body.as_bytes(),
+                origin.as_deref(),
+            )
+            .await?;
+        }
+        ("GET", "/watch") => {
+            let (watching, events) = match watcher.as_ref() {
+                Some(w) => (true, w.borrow().events()),
+                None => (false, Vec::new()),
+            };
+            let payload = serde_json::json!({
+                "watching": watching,
+                "events": events,
+            });
+            let encoded = serde_json::to_vec(&payload)
+                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+            write_http_response(
+                &mut write_half,
+                "200 OK",
+                "application/json",
+                &encoded,
                 origin.as_deref(),
             )
             .await?;

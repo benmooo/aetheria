@@ -73,7 +73,10 @@ dependencies = [
 name = "aetheria-cli"
 version = "0.1.0"
 dependencies = [
+ "aetheria-blueprint",
  "aetheria-protocol",
+ "aetheria-spec",
+ "aetheria-verify",
  "blake3",
  "clap",
  "serde",
