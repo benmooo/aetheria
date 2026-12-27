@@ -204,6 +204,28 @@ pub fn handle_build_package(p: BuildPackageParams) -> Result<BuildPackageResult,
         None
     });
 
+    // Embed a deterministic content-addressed `assets.apkg` covering all packaged project files.
+    let apkg_entries = all_files
+        .iter()
+        .filter(|(rel, _)| rel.as_str() != "assets.apkg")
+        .map(|(rel, bytes)| {
+            let source = aetheria_spec::AssetSource::new(rel.clone(), bytes.clone());
+            match asset_kind_for(rel) {
+                Some(kind) => source.with_kind(kind),
+                None => source,
+            }
+        })
+        .collect::<Vec<_>>();
+    let apkg = aetheria_spec::AssetPack::from_entries(apkg_entries).map_err(|err| {
+        ProtocolError::new(
+            ErrorCode::ErrInternal,
+            format!("failed building assets.apkg: {err}"),
+        )
+    })?;
+    let apkg_bytes = apkg.encode();
+    all_files.remove("assets.apkg");
+    all_files.insert("assets.apkg".to_string(), apkg_bytes);
+
     let mut asset_hashes = BTreeMap::new();
     let mut files_written = Vec::new();
     for (rel, bytes) in &all_files {
@@ -302,6 +324,18 @@ pub fn handle_build_package(p: BuildPackageParams) -> Result<BuildPackageResult,
         runtime_gzip_bytes,
         size_budget_passed,
         files_written,
+    })
+}
+
+fn asset_kind_for(rel: &str) -> Option<&'static str> {
+    let ext = rel.rsplit('.').next()?.to_ascii_lowercase();
+    Some(match ext.as_str() {
+        "toml" | "json" | "yaml" | "yml" => "config",
+        "md" | "txt" => "text",
+        "png" | "jpg" | "jpeg" | "webp" => "image",
+        "wav" | "ogg" => "audio",
+        "gd" | "lua" | "js" => "script",
+        _ => "binary",
     })
 }
 

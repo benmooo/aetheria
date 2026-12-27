@@ -34,10 +34,11 @@ jobs:
             echo "Forbidden rapier2d SIMD feature detected!"
             exit 1
           fi
-      - name: Project QA & strict boundary gate (Rubric v3 & v4)
+      - name: Project QA & strict boundary gate (Rubric v3, v4 & v5)
         run: |
           node scripts/hill_climb_audit.mjs --rubric 3 --strict-boundaries
           node scripts/hill_climb_audit.mjs --rubric 4 --strict-boundaries
+          node scripts/hill_climb_audit.mjs --rubric 5 --strict-boundaries
       - name: Check wasm32-unknown-unknown target portability
         run: cargo wasm-check
 

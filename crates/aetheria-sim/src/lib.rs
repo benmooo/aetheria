@@ -7,6 +7,7 @@ mod events;
 pub mod hierarchy_bridge;
 mod input;
 mod profiler;
+mod replay_delta;
 mod runner;
 mod snapshot;
 mod trace;
@@ -33,6 +34,9 @@ pub use profiler::{
     CANONICAL_TICK_PHASES, ChromeTrace, ChromeTraceEvent, DEFAULT_TRACE_PID, PhasePercentiles,
     ProfileCategory, ProfileCounter, ProfileSpan, ProfileSummary, Profiler, percentile_sorted_us,
     tick_phase_name,
+};
+pub use replay_delta::{
+    ReplayDeltaCodec, ReplayDeltaStats, decode_replay_delta, encode_replay_delta,
 };
 pub use runner::{
     NoopHooks, PhaseContext, ReplayVerifyReport, RewindReport, RunReport, RunRequest, SimHooks,

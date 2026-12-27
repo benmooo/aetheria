@@ -8,9 +8,9 @@ Every command below is defined **once** in `aetheria-protocol` using `serde` + `
 
 ---
 
-## 1. Full Command Catalog (17 Namespaces, 50 Registered Commands)
+## 1. Full Command Catalog (18 Namespaces, 55 Registered Commands)
 
-> Note: The 10 core namespaces are tabled below; Horizon 4–7 extension namespaces (`audio`, `ui`, `asset`, `bench`, `net`, `build`, `profile`) and `verify.{feel,net_fuzz}` complete the 50-command catalog.
+> Note: The 10 core namespaces are tabled below; Horizon 4–7 extension namespaces (`audio`, `ui`, `asset`, `bench`, `net`, `build`, `profile`), plus `qa`, `pcg`, `scene`, and `verify.{feel,net_fuzz,bisect,branch_compare}` together with the new `ui.inspect` and `scene.patch` complete the 55-command catalog.
 
 ### `world` — Session & Time-as-an-API
 | Command | Cap | Mutates | Summary | Key Return Fields |
@@ -69,6 +69,8 @@ Every command below is defined **once** in `aetheria-protocol` using `serde` + `
 | `verify.sweep` | `verify` | No | Run `rayon`-parallel Cartesian balance parameter sweep with Pareto ranking (`SweepConfig`). | `SweepReport` (`variants[]`, `recommendations[]`) |
 | `verify.farm_shard` | `verify` | No | Execute one deterministic shard of a distributed headless bot farm (`FarmShardRequest`). | `FarmShardResult` (`worker_indices[]`, `sessions[]`, `shard_hash`) |
 | `verify.farm_merge` | `verify` | No | Merge and integrity-check shards `0..total_shards` into a canonical `PlaytestReport`. | `PlaytestReport` |
+| `verify.bisect` | `verify` | No | Logarithmic bisection locating the first invariant violation or hash divergence tick (`bisect_first_violation`). | `report` (`BisectReport`) |
+| `verify.branch_compare` | `verify` | No | Fork two replay branches at a tick and compare hashes, events, and metric deltas (`compare_replay_branches`). | `report` (`ReplayBranchReport`) |
 
 ### `perceive` — Three-Tier Eyes
 | Command | Cap | Mutates | Summary | Key Return Fields |
@@ -92,6 +94,22 @@ Every command below is defined **once** in `aetheria-protocol` using `serde` + `
 | Command | Cap | Mutates | Summary | Key Return Fields |
 | :--- | :--- | :--- | :--- | :--- |
 | `qa.audit` | `read` | No | Run native Project QA checks (file modularity `<= 600` LOC, simulation dependency boundaries, and unused workspace deps). | `ok`, `total_prod_files`, `files_over_limit[]`, `boundary_violations[]`, `unused_workspace_deps[]` |
+
+### `ui` — Declarative UI Inspection
+| Command | Cap | Mutates | Summary | Key Return Fields |
+| :--- | :--- | :--- | :--- | :--- |
+| `ui.validate` | `read` | No | Validate `ui/*.toml` layout bounds, i18n keys, focus graph, and gameplay safe-zone occlusion. | `ok`, `screens[]`, `diagnostics[]` |
+| `ui.inspect` | `read` | No | Solve UI layout and inspect stateful `ScrollView`, `TextInput`, and `Slider` interactions deterministically. | `ok`, `screen_id`, `viewport`, `widget_bounds[]`, `draw_command_count`, `interactive_widgets[]`, `diagnostics[]` |
+
+### `scene` — Semantic Scene Patching
+| Command | Cap | Mutates | Summary | Key Return Fields |
+| :--- | :--- | :--- | :--- | :--- |
+| `scene.patch` | `mutate` | Yes | Apply atomic prefab spawn, reparent, transform, and component patches with deterministic dry-run diff preview and invariant preflight rollback. | `world_id`, `applied`, `dry_run`, `rolled_back`, `operations_applied`, `spawned_entities[]`, `touched_entities[]`, `reparented[]`, `diff`, `preflight`, `hash_before`, `hash_after` |
+
+### `pcg` — Deterministic PCG
+| Command | Cap | Mutates | Summary | Key Return Fields |
+| :--- | :--- | :--- | :--- | :--- |
+| `pcg.generate` | `read` | No | Generate deterministic `wfc_2d` (Wave Function Collapse) or `bsp_dungeon` (BSP rooms/corridors) layouts with 4-neighbor BFS reachability verification. | `algorithm`, `seed`, `width`, `height`, `tiles[]`, `walkable[]`, `solved`, `rooms[]`, `corridors[]`, `entry`, `exit`, `reachability`, `hash`, `metadata` |
 
 ---
 
@@ -150,7 +168,15 @@ aetheria daemon [--socket <PATH>] [--http 127.0.0.1:7420] [--allow-remote] [--id
 aetheria mcp [--stdio | --http <ADDR>] [--project <DIR>] [--capabilities <LIST>]
 aetheria slice export --output <DIR> [--level <ID>] [--seed <U64>] [--wasm <PATH>]
 aetheria studio audit-worktree --role <ROLE> --files <CSV>
+aetheria ui inspect [--screen-toml <TOML>] [--viewport-w <PX>] [--viewport-h <PX>] [--params <JSON>]
+aetheria pcg generate --algorithm bsp_dungeon|wfc_2d [--seed <U64>] [--width <W>] [--height <H>] [--params <JSON>]
+aetheria verify bisect [--params <JSON>]
+aetheria verify branch_compare [--params <JSON>]
+aetheria call scene.patch --params <JSON>
+aetheria build [--profile release|dev]
 ```
+
+- `aetheria build` packages a clean release bundle and embeds a deterministic content-addressed `assets.apkg` alongside the project files, WASM runtime, and `release_manifest.json` (with WASM gzip budget enforcement).
 
 - Loopback HTTP daemon (`--http`) serves `GET /health` (`{"ok":true,"sessions":N}`), `OPTIONS /rpc` (CORS preflight), and `POST /rpc` (JSON-RPC 2.0) on a single-writer `LocalSet`; non-loopback binds are refused unless `--allow-remote` is explicitly supplied ([ADR-0004 §5](../adr/0004-agent-protocol-and-session-lifecycle.md)).
 - `aetheria slice export` writes a self-contained browser-runnable bundle (`index.html`, `manifest.json`, `replay.json`, and `aetheria_wasm.wasm` when available).
@@ -196,6 +222,15 @@ aetheria studio audit-worktree --role <ROLE> --files <CSV>
 
 - **`aetheria daemon --watch`** — Runs `aetheriad` with `SpecWatcher` polling/monitoring project TOML files, computing `SpecDiffReport` via `SpecHotReloader`, validating atomically, and live-reloading valid changes into active sessions.
 - **`aetheria bench mcp-eval`** — Executes `McpAgentEvalHarness` (`run_mcp_agent_eval`) over `aetheria mcp` stdio/JSON-RPC using either the deterministic replayable `ScriptedDeterministicDriver` or optional `HttpLlmDriver`, emitting `McpEvalReport` (`pass_at_1`, `pass_rate`, `total_retries`, `total_tokens`, per-task turns).
+
+### Rubric v5 Authoring & Root-Cause CLI Additions
+
+- **`.apkg` AssetPack** — Deterministic content-addressed `AssetPack` (`.apkg`) with `AssetServer` / `AssetHandle` hot-reload invalidation in `aetheria-spec`; `aetheria build` embeds `assets.apkg` in packaged bundles and `scripts/verify_web_bundle_boot.mjs` instantiates the packaged WASM and calls `aetheria_step` as a headless boot smoke check.
+- **Deterministic PCG** — `pcg.generate` exposes `Wfc2D` (`--algorithm wfc_2d`) and `BspDungeonGenerator` (`--algorithm bsp_dungeon`) with 4-neighbor BFS reachability verification across protocol and CLI.
+- **Semantic scene patching** — `scene.patch` (`ScenePatchParams` / `ScenePatchResult`) applies atomic spawn/reparent/transform/component operations with `dry_run` diff preview and invariant preflight rollback; invoke generically via `aetheria call scene.patch --params <JSON>`.
+- **Autonomous root-cause MCP tools** — `verify.bisect` (`bisect_first_violation`) locates the first invariant violation or hash divergence tick, and `verify.branch_compare` (`compare_replay_branches`) diffs counterfactual replay branches (`aetheria verify bisect` / `aetheria verify branch_compare`).
+- **Interactive UI inspection** — `ui.inspect` solves layout and steps stateful `ScrollView`, `TextInput`, and `Slider` actions deterministically (`aetheria ui inspect`).
+- **Replay compression** — Lossless `ReplayDeltaCodec` (`encode_replay_delta` / `decode_replay_delta`) in `aetheria-sim` for compact delta-encoded replay artifacts.
 
 Every diagnostic entry returned in `error.diagnostics[]` or `spec.validate` follows this exact shape:
 

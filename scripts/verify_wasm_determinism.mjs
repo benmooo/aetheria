@@ -4,9 +4,11 @@ import { pathToFileURL } from "node:url";
 import zlib from "node:zlib";
 
 export const MAX_WASM_GZIP_BYTES = 2 * 1024 * 1024;
-export const MAX_WASM_GZIP_BUDGET_PCT = 70.0;
+// Tightened from the Rubric v4 < 70% gate to <= 68% headroom in Rubric v5.
+export const MAX_WASM_GZIP_BUDGET_RATIO = 0.68;
+export const MAX_WASM_GZIP_BUDGET_PCT = MAX_WASM_GZIP_BUDGET_RATIO * 100;
 export const MAX_WASM_GZIP_TARGET_BYTES = Math.floor(
-  MAX_WASM_GZIP_BYTES * (MAX_WASM_GZIP_BUDGET_PCT / 100),
+  MAX_WASM_GZIP_BYTES * MAX_WASM_GZIP_BUDGET_RATIO,
 );
 export const MIN_TICKS_PER_SEC = 1_000;
 

@@ -82,9 +82,9 @@ Promoted once Rubrics v1, v2, and v3 all reached `100.00 / 100.00` via `node scr
 
 ---
 
-## Rubric v5 (100 Points — Proposed: 2D Authoring Craft, Asset Packs, PCG & Autonomous Root-Cause)
+## Rubric v5 (100 Points — Completed at 100.00 / 100.00 in Spin 19)
 
-Runnable now via `node scripts/hill_climb_audit.mjs --rubric 5` (implemented in `scripts/hill_climb/rubric_v5.mjs`) and promotable once approved via `node scripts/hill_climb_audit.mjs --promote-v5` (requires Rubrics v1–v4 all `100.00 / 100.00`). Keeps Pillar 1 intentionally lightweight (`10 pts` preserving Rubric v4 summit invariants with zero hygiene churn) while concentrating `90 pts` on 2D authoring craft, deterministic PCG, autonomous MCP root-cause debugging, replay compression, and turnkey `.apkg` boot smoke verification.
+Promoted once Rubrics v1–v4 all reached `100.00 / 100.00` via `node scripts/hill_climb_audit.mjs --promote-v5`. All 14 checks were completed in **Spin 19**, scoring **`100.00 / 100.00`**, and Rubric v5 remains runnable via `node scripts/hill_climb_audit.mjs --rubric 5` (implemented in `scripts/hill_climb/rubric_v5.mjs`). Keeps Pillar 1 intentionally lightweight (`10 pts` preserving Rubric v4 summit invariants with zero hygiene churn) while concentrating `90 pts` on 2D authoring craft, deterministic PCG, autonomous MCP root-cause debugging, replay compression, and turnkey `.apkg` boot smoke verification.
 
 | Pillar | Weight | Checks & Automated Evidence Targets |
 | :--- | ---: | :--- |

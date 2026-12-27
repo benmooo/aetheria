@@ -39,6 +39,33 @@ fn turnkey_web_bundle_emits_bootable_runtime_js_without_dev_chrome() {
             .any(|f| f == "release_manifest.json")
     );
     assert!(res.files_written.iter().any(|f| f == "LICENSE_NOTICE.txt"));
+    assert!(res.files_written.iter().any(|f| f == "assets.apkg"));
+
+    // Packaged project files are embedded in a deterministic content-addressed `.apkg`.
+    let apkg_bytes = fs::read(out_dir.join("assets.apkg")).expect("read assets.apkg");
+    assert!(apkg_bytes.starts_with(b"APKG"), "assets.apkg magic header");
+    let apkg = aetheria_spec::AssetPack::decode(&apkg_bytes).expect("decode assets.apkg");
+    assert!(
+        apkg.get("game.toml").is_some(),
+        "assets.apkg contains game.toml"
+    );
+    assert!(
+        apkg.get("assets.apkg").is_none(),
+        "assets.apkg must not recursively include itself"
+    );
+    let manifest: serde_json::Value = serde_json::from_slice(
+        &fs::read(out_dir.join("release_manifest.json")).expect("read release_manifest.json"),
+    )
+    .expect("parse release_manifest.json");
+    let expected_apkg_hash = blake3::hash(&apkg_bytes).to_hex().to_string();
+    assert_eq!(
+        manifest["asset_hashes"]["assets.apkg"].as_str(),
+        Some(expected_apkg_hash.as_str())
+    );
+    assert!(
+        manifest["asset_hashes"]["game.toml"].is_string(),
+        "manifest hashes packaged project files"
+    );
 
     let html = fs::read_to_string(out_dir.join("index.html")).expect("read index.html");
     assert!(html.contains(r#"src="./runtime.js""#));
@@ -53,4 +80,36 @@ fn turnkey_web_bundle_emits_bootable_runtime_js_without_dev_chrome() {
     assert!(!runtime_js.to_ascii_lowercase().contains("inspector"));
 
     let _ = fs::remove_dir_all(&out_dir);
+}
+
+#[test]
+fn assets_apkg_packaging_is_byte_deterministic_across_builds() {
+    let dir_a = temp_out_dir("apkg_a");
+    let dir_b = temp_out_dir("apkg_b");
+    let build = |out: &PathBuf| {
+        handle_build_package(BuildPackageParams {
+            project_path: EMBEDDED_BLUEPRINT_URI.to_string(),
+            target: "web".to_string(),
+            profile: Some("release".to_string()),
+            out_dir: out.display().to_string(),
+            wasm_path: None,
+            max_runtime_gzip_bytes: Some(2 * 1024 * 1024),
+            license_notice: None,
+        })
+        .expect("build turnkey web bundle")
+    };
+    let res_a = build(&dir_a);
+    let res_b = build(&dir_b);
+    let apkg_a = fs::read(dir_a.join("assets.apkg")).expect("read assets.apkg a");
+    let apkg_b = fs::read(dir_b.join("assets.apkg")).expect("read assets.apkg b");
+    assert_eq!(apkg_a, apkg_b, "assets.apkg bytes must be deterministic");
+    assert_eq!(res_a.release_manifest, res_b.release_manifest);
+    assert_eq!(
+        res_a.release_manifest.asset_hashes.get("assets.apkg"),
+        res_b.release_manifest.asset_hashes.get("assets.apkg")
+    );
+    let decoded = aetheria_spec::AssetPack::decode(&apkg_a).expect("decode deterministic apkg");
+    assert!(decoded.get("game.toml").is_some());
+    let _ = fs::remove_dir_all(&dir_a);
+    let _ = fs::remove_dir_all(&dir_b);
 }

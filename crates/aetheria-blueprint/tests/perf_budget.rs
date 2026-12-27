@@ -22,6 +22,9 @@ pub const TICK_P95_BUDGET_US: u64 = 50_000;
 /// Debug-safe p99 per-tick CPU budget (100 ms).
 pub const TICK_P99_BUDGET_US: u64 = 100_000;
 
+/// Release-mode throughput floor for the 600-tick benchmark (ticks per second).
+pub const MIN_RELEASE_TICKS_PER_SEC: f64 = 1_000.0;
+
 const PERF_BUDGET_TICKS: u64 = 600;
 
 #[test]
@@ -45,20 +48,28 @@ fn perf_budget_snapshot_size_and_tick_stability() {
             report.violations
         );
     }
-    let elapsed_ms = start.elapsed().as_millis();
+    let elapsed = start.elapsed();
+    let elapsed_ms = elapsed.as_millis();
+    let ticks_per_sec = PERF_BUDGET_TICKS as f64 / elapsed.as_secs_f64().max(f64::EPSILON);
 
     tick_us.sort_unstable();
     let p50_us = percentile_sorted_us(&tick_us, 50);
     let p95_us = percentile_sorted_us(&tick_us, 95);
     let p99_us = percentile_sorted_us(&tick_us, 99);
     eprintln!(
-        "bench-cpu: {PERF_BUDGET_TICKS} ticks | total={elapsed_ms}ms | p50={p50_us}us | p95={p95_us}us | p99={p99_us}us"
+        "bench-cpu: {PERF_BUDGET_TICKS} ticks | total={elapsed_ms}ms | {ticks_per_sec:.1} ticks/s | p50={p50_us}us | p95={p95_us}us | p99={p99_us}us"
     );
 
     assert!(
         elapsed_ms <= BENCHMARK_TICK_BUDGET_MS,
         "{PERF_BUDGET_TICKS} benchmark ticks took {elapsed_ms} ms, exceeding budget {BENCHMARK_TICK_BUDGET_MS} ms"
     );
+    if !cfg!(debug_assertions) {
+        assert!(
+            ticks_per_sec >= MIN_RELEASE_TICKS_PER_SEC,
+            "release throughput {ticks_per_sec:.1} ticks/s is below floor {MIN_RELEASE_TICKS_PER_SEC} ticks/s"
+        );
+    }
     assert!(
         p95_us <= TICK_P95_BUDGET_US,
         "tick p95={p95_us}us exceeds budget {TICK_P95_BUDGET_US}us"
