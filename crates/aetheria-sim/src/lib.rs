@@ -10,6 +10,7 @@ mod profiler;
 mod replay_delta;
 mod runner;
 mod snapshot;
+mod streaming;
 mod trace;
 
 pub use aetheria_ecs::{
@@ -44,6 +45,10 @@ pub use runner::{
 };
 pub use snapshot::{
     SIM_HASH_DOMAIN, SimHashHeader, SimSnapshot, SnapshotRingBuffer, compute_sim_hash,
+};
+pub use streaming::{
+    ChunkCoord, ChunkGridBounds, ChunkStreamer, MAX_LOADED_CHUNKS, MAX_STREAM_RADIUS_CHUNKS,
+    SceneChunk, StreamerStats, StreamingError, StreamingStep, WorldBounds, WorldStreamingRegion,
 };
 pub use trace::{
     CausalEntityDelta, CausalEventLink, CausalTrace, CausalTraceConfig, TickTraceReport,

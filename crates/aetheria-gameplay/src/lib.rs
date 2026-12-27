@@ -8,6 +8,7 @@ pub mod combat_core;
 pub mod config;
 pub mod crowd;
 pub mod error;
+pub mod input_buffer;
 pub mod inventory_economy;
 pub mod kinematics_platformer;
 pub mod kinematics_topdown;
@@ -32,6 +33,12 @@ pub use config::{
 };
 pub use crowd::{CrowdAgent2D, CrowdStepReport, RvoSolver2D, step_crowd_avoidance};
 pub use error::GameplayError;
+pub use input_buffer::{
+    ActionGesture, ActionGestureConfig, ActionGestureEvent, ActionGestureKind, CoyoteTimer,
+    DEFAULT_CHORD_WINDOW_TICKS, DEFAULT_COYOTE_TIMER_TICKS, DEFAULT_DOUBLE_TAP_WINDOW_TICKS,
+    DEFAULT_HOLD_TICKS, DEFAULT_INPUT_BUFFER_WINDOW_TICKS, DEFAULT_MAX_BUFFERED_PRESSES,
+    DEFAULT_TAP_MAX_TICKS, InputBuffer,
+};
 pub use inventory_economy::{
     BoundedInventory, CurrencyLedger, InventoryEconomyConfig, KeyringMask, LootEntry, LootTable,
     roll_loot, validate_loot_table,

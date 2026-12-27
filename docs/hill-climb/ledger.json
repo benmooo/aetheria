@@ -1,5 +1,5 @@
 {
-  "rubric_version": 5,
+  "rubric_version": 6,
   "max_score": 100,
   "spins": [
     {
@@ -1233,6 +1233,68 @@
         "worstFile": {
           "path": "crates/aetheria-verify/src/mcp_eval.rs",
           "crate": "aetheria-verify",
+          "loc": 600
+        }
+      }
+    },
+    {
+      "spin": 20,
+      "rubricVersion": 6,
+      "timestamp": "2026-12-27T14:42:10.699Z",
+      "summary": "Spin 20 (Rubric v6 30/100): deterministic WorldStreamingRegion/SceneChunk/ChunkStreamer with hysteresis and entity ownership, 2D VisibilityPolygon2D ray sweep, and tick-based InputBuffer/CoyoteTimer/ActionGesture",
+      "score": 30,
+      "maxScore": 100,
+      "delta": 0,
+      "pillars": [
+        {
+          "id": 1,
+          "name": "Lightweight Modularity & Runtime Hygiene",
+          "earned": 10,
+          "max": 10
+        },
+        {
+          "id": 2,
+          "name": "World Streaming, 2D Visibility/LOS & Responsive Input Buffering",
+          "earned": 20,
+          "max": 20
+        },
+        {
+          "id": 3,
+          "name": "Skeletal Pose Blending, Sprite Atlas Packing, Live UI Router & Audio FX",
+          "earned": 0,
+          "max": 25
+        },
+        {
+          "id": 4,
+          "name": "Semantic World Graph, Behavior Trees/GOAP & Autonomous Repair Loop",
+          "earned": 0,
+          "max": 25
+        },
+        {
+          "id": 5,
+          "name": "4-Peer Rollback Delta Snapshots & In-WASM .apkg Loading",
+          "earned": 0,
+          "max": 10
+        },
+        {
+          "id": 6,
+          "name": "Desktop Turnkey Smoke, Stricter Perf Floor & Rubric v6 CI/Docs",
+          "earned": 0,
+          "max": 10
+        }
+      ],
+      "qa": {
+        "totalProdFiles": 431,
+        "overTargetCount": 0,
+        "severeCount": 0,
+        "overWarnCount": 0,
+        "excessLoc": 0,
+        "singleFileMonolithCount": 0,
+        "boundaryViolationCount": 0,
+        "unusedWsDepCount": 0,
+        "worstFile": {
+          "path": "crates/aetheria-sim/src/replay_delta.rs",
+          "crate": "aetheria-sim",
           "loc": 600
         }
       }

@@ -9,6 +9,7 @@ mod rapier2d_backend;
 mod sensors;
 mod shape;
 mod types;
+mod visibility;
 
 pub use backend::PhysicsBackend;
 pub use char_controller::{KinematicCharacterController2D, MoveAndSlideConfig, MoveAndSlideResult};
@@ -21,6 +22,9 @@ pub use types::{
     BodyDesc, BodyKind, BodyState, ColliderDesc, ColliderShape, CollisionEventKind,
     CollisionFilter, CompoundPart, CompoundPrimitive, EntityKey, MAX_COMPOUND_PARTS, OverlapHit,
     PhysicsError, PhysicsEvent, RayHit,
+};
+pub use visibility::{
+    OccluderSegment2D, VisibilityBounds2D, VisibilityPolygon2D, compute_visibility_2d,
 };
 
 /// Returns this crate's canonical workspace name.
