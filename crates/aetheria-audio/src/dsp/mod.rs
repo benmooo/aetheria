@@ -6,11 +6,17 @@
 
 use aetheria_math::canonicalize_f32;
 
+mod chain;
+mod delay;
+mod eq;
 mod filters;
 mod reverb;
 #[cfg(test)]
 mod tests;
 
+pub use chain::{AudioEffectChain, AudioEffectStage};
+pub use delay::DelayLine;
+pub use eq::{EqBand, EqBandKind, ParametricEq};
 pub use filters::{BiquadFilter, BiquadFilterKind, StereoBiquadFilter};
 pub use reverb::{SchroederReverb, SidechainDucker, soft_limit};
 

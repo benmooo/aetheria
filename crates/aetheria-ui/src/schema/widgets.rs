@@ -6,7 +6,7 @@ use crate::tween::UiTweenDef;
 use super::style::{UiAlignItems, UiAnchor, UiError, UiJustifyContent, UiLayer, UiTextAlign};
 
 /// Top-level `ui/*.toml` screen specification (Horizons 4–7 execution spec §2.3).
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UiScreenSpec {
     /// Screen metadata header (`[screen]`).
@@ -63,6 +63,12 @@ pub enum UiWidgetKind {
     Button,
     /// Grid of inventory / equipment slots.
     SlotGrid,
+    /// Clipped scrollable viewport container.
+    ScrollView,
+    /// Single-line editable text input field.
+    TextInput,
+    /// Stepped horizontal value slider.
+    Slider,
 }
 
 /// Layout mode for child widgets referencing a parent container.
@@ -119,7 +125,7 @@ pub struct UiNavLinks {
 }
 
 /// Single declarative widget entry (`[[widget]]`).
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UiWidgetDef {
     /// Unique widget identifier within this screen.
@@ -264,6 +270,30 @@ pub struct UiWidgetDef {
     /// Explicit directional focus navigation overrides.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nav: Option<UiNavLinks>,
+    /// Minimum slider value (defaults to `0.0` when unset).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_value: Option<f32>,
+    /// Maximum slider value (defaults to `100.0` when unset).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_value: Option<f32>,
+    /// Initial / current slider value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<f32>,
+    /// Slider snap increment (`> 0.0` when set).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<f32>,
+    /// Placeholder text shown when a `TextInput` has no literal text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placeholder: Option<String>,
+    /// Maximum character count for a `TextInput` (`> 0` when set).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_length: Option<u32>,
+    /// Initial `[x, y]` scroll offset in pixels for a `ScrollView`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scroll_offset: Option<[i32; 2]>,
+    /// Scrollable `[width, height]` content size in pixels for a `ScrollView`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_size: Option<[u32; 2]>,
 }
 
 impl UiWidgetDef {
@@ -272,7 +302,11 @@ impl UiWidgetDef {
     pub fn is_focusable(&self) -> bool {
         self.focusable.unwrap_or(matches!(
             self.kind,
-            UiWidgetKind::Button | UiWidgetKind::SlotGrid
+            UiWidgetKind::Button
+                | UiWidgetKind::SlotGrid
+                | UiWidgetKind::ScrollView
+                | UiWidgetKind::TextInput
+                | UiWidgetKind::Slider
         ))
     }
 
@@ -308,6 +342,23 @@ impl UiWidgetDef {
 /// Parses a `ui/*.toml` screen specification with strict unknown-field rejection.
 pub fn parse_ui_screen_toml(toml_src: &str) -> Result<UiScreenSpec, UiError> {
     let spec: UiScreenSpec = toml::from_str(toml_src)?;
+    for w in &spec.widget {
+        for (field, value) in [
+            ("min_value", w.min_value),
+            ("max_value", w.max_value),
+            ("value", w.value),
+            ("step", w.step),
+        ] {
+            if let Some(v) = value
+                && !v.is_finite()
+            {
+                return Err(UiError::InvalidField(format!(
+                    "widget `{}` {field} must be finite",
+                    w.id
+                )));
+            }
+        }
+    }
     Ok(spec)
 }
 

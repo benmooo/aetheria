@@ -5,7 +5,10 @@ use aetheria_math::canonicalize_f32;
 
 use crate::adaptive::{AdaptiveMusicConfig, AdaptiveMusicController, MusicIntensity};
 use crate::backend::{AudioBackend, AudioBus, AudioError, AudioPlayRequest, VoiceHandle};
-use crate::dsp::{BiquadFilterKind, SchroederReverb, SidechainDucker, StereoBiquadFilter};
+use crate::bus_graph_mix::{LiveBusGraph, MixScratch};
+use crate::dsp::{
+    AudioEffectChain, BiquadFilterKind, SchroederReverb, SidechainDucker, StereoBiquadFilter,
+};
 use crate::priority::{
     VoicePlayOptions, VoicePriority, VoiceRuntimeMeta, VoiceSlotSpec, VoiceStealStats,
     push_voice_slot, retain_voice_slots,
@@ -42,6 +45,9 @@ pub struct SoftwareMixerBackend {
     pub(super) adaptive: AdaptiveMusicController,
     pub(super) streaming_bgm: Option<StreamingAudioTrack>,
     pub(super) stream_scratch: Vec<f32>,
+    pub(super) live_graph: Option<LiveBusGraph>,
+    pub(super) live_graph_scratch: MixScratch,
+    pub(super) master_effect_chain: Option<AudioEffectChain>,
 }
 
 impl Default for SoftwareMixerBackend {
@@ -99,6 +105,9 @@ impl SoftwareMixerBackend {
             adaptive: AdaptiveMusicController::new(adaptive_cfg),
             streaming_bgm: None,
             stream_scratch: Vec::new(),
+            live_graph: None,
+            live_graph_scratch: MixScratch::new(0),
+            master_effect_chain: None,
         }
     }
 
@@ -509,5 +518,8 @@ impl AudioBackend for SoftwareMixerBackend {
         self.reverb.reset();
         self.bgm_ducker.reset();
         self.master_filter.reset();
+        if let Some(chain) = self.master_effect_chain.as_mut() {
+            chain.reset();
+        }
     }
 }

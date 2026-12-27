@@ -14,6 +14,7 @@ use aetheria_math::canonicalize_f32;
 use crate::bus_graph::AudioBusGraph;
 use crate::bus_graph_types::AudioBusGraphError;
 
+#[derive(Clone, Debug)]
 struct SendEdge {
     target: usize,
     gain: f32,
@@ -31,7 +32,8 @@ pub(crate) struct MixPlan<'a> {
     master: Option<usize>,
 }
 
-/// Reusable per-call scratch buffers for [`MixPlan`].
+/// Reusable per-call scratch buffers for [`MixPlan`] and [`LiveBusGraph`].
+#[derive(Clone, Debug)]
 pub(crate) struct MixScratch {
     inputs: Vec<[f32; 2]>,
     post: Vec<[f32; 2]>,
@@ -184,57 +186,18 @@ impl<'a> MixPlan<'a> {
 
     /// Mixes one frame from the scratch input buffer through the compiled graph.
     pub(crate) fn mix_scratch(&self, scratch: &mut MixScratch) {
-        let bus_count = self.ids.len();
-        scratch.send_a.fill([0.0, 0.0]);
-        let max_passes = if self.has_sends { bus_count + 1 } else { 1 };
-
-        for _ in 0..max_passes {
-            for &idx in &self.order {
-                if !self.audible[idx] {
-                    scratch.work[idx] = [0.0, 0.0];
-                    continue;
-                }
-                let input = scratch.inputs[idx];
-                let mut left = input[0];
-                let mut right = input[1];
-                for &kid in &self.children[idx] {
-                    let frame = scratch.work[kid];
-                    left += frame[0];
-                    right += frame[1];
-                }
-                let sent = scratch.send_a[idx];
-                left += sent[0];
-                right += sent[1];
-                let gain = self.gains[idx];
-                scratch.work[idx] = [clean(gain * left), clean(gain * right)];
-            }
-
-            if self.has_sends {
-                scratch.send_b.fill([0.0, 0.0]);
-                for idx in 0..bus_count {
-                    let frame = scratch.work[idx];
-                    for edge in &self.sends[idx] {
-                        let target = &mut scratch.send_b[edge.target];
-                        target[0] = clean(target[0] + frame[0] * edge.gain);
-                        target[1] = clean(target[1] + frame[1] * edge.gain);
-                    }
-                }
-            }
-
-            std::mem::swap(&mut scratch.post, &mut scratch.work);
-            if !self.has_sends {
-                break;
-            }
-            let stable = scratch
-                .send_a
-                .iter()
-                .zip(scratch.send_b.iter())
-                .all(|(a, b)| a[0].to_bits() == b[0].to_bits() && a[1].to_bits() == b[1].to_bits());
-            std::mem::swap(&mut scratch.send_a, &mut scratch.send_b);
-            if stable {
-                break;
-            }
-        }
+        mix_compiled(
+            &CompiledView {
+                bus_count: self.ids.len(),
+                order: &self.order,
+                gains: &self.gains,
+                audible: &self.audible,
+                children: &self.children,
+                sends: &self.sends,
+                has_sends: self.has_sends,
+            },
+            scratch,
+        );
     }
 
     /// Reads the mixed post-gain frame for bus `idx` after [`Self::mix_scratch`].
@@ -322,6 +285,209 @@ pub(crate) fn mix_source_stereo(
         out.push(MixPlan::post_frame(&scratch, master_idx));
     }
     Ok(out)
+}
+
+/// Post-routing stereo frames for the standard mixer buses after one graph pass.
+#[derive(Copy, Clone, Debug, Default, PartialEq)]
+pub(crate) struct LiveBusPost {
+    /// Master output (post master gain and all routed children/sends).
+    pub(crate) master: [f32; 2],
+    /// Post-routing `bgm` bus output, or silence when no `bgm` bus exists.
+    pub(crate) bgm: [f32; 2],
+    /// Post-routing `sfx` bus output, or silence when no `sfx` bus exists.
+    pub(crate) sfx: [f32; 2],
+    /// Post-routing `ui` bus output, or silence when no `ui` bus exists.
+    pub(crate) ui: [f32; 2],
+}
+
+/// Owned, precompiled, allocation-free live bus graph installed in the mixer.
+///
+/// [`LiveBusGraph::compile`] validates the graph, resolves the master bus and the
+/// standard `bgm`/`sfx`/`ui` bus indices once, and stores owned identifiers so the
+/// mixer can render frames without `BTreeMap` lookups, validation, or heap allocation.
+#[derive(Clone, Debug)]
+pub(crate) struct LiveBusGraph {
+    graph: AudioBusGraph,
+    ids: Vec<String>,
+    order: Vec<usize>,
+    gains: Vec<f32>,
+    audible: Vec<bool>,
+    children: Vec<Vec<usize>>,
+    sends: Vec<Vec<SendEdge>>,
+    has_sends: bool,
+    master: usize,
+    bgm: Option<usize>,
+    sfx: Option<usize>,
+    ui: Option<usize>,
+}
+
+impl LiveBusGraph {
+    /// Validates and precompiles `graph` for live per-frame mixing.
+    ///
+    /// Fails with [`AudioBusGraphError::MissingMaster`] when no unambiguous master/root
+    /// bus exists, and propagates validation errors such as parent cycles or bad gains.
+    pub(crate) fn compile(graph: &AudioBusGraph) -> Result<Self, AudioBusGraphError> {
+        let plan = MixPlan::compile(graph)?;
+        let master = plan
+            .master_index()
+            .ok_or(AudioBusGraphError::MissingMaster)?;
+        let ids: Vec<String> = plan.ids().iter().map(|id| (*id).to_owned()).collect();
+        let index_of = |name: &str| ids.binary_search_by(|id| id.as_str().cmp(name)).ok();
+        Ok(Self {
+            bgm: index_of("bgm"),
+            sfx: index_of("sfx"),
+            ui: index_of("ui"),
+            master,
+            graph: graph.clone(),
+            ids,
+            order: plan.order,
+            gains: plan.gains,
+            audible: plan.audible,
+            children: plan.children,
+            sends: plan.sends,
+            has_sends: plan.has_sends,
+        })
+    }
+
+    /// Returns the validated source graph.
+    pub(crate) const fn graph(&self) -> &AudioBusGraph {
+        &self.graph
+    }
+
+    /// Returns the number of compiled buses.
+    pub(crate) fn bus_count(&self) -> usize {
+        self.ids.len()
+    }
+
+    /// Mixes one stereo frame with raw `bgm`/`sfx`/`ui`/`master` bus sums.
+    ///
+    /// The supplied frames are added into the pre-resolved standard bus inputs of a
+    /// zeroed scratch input buffer, routed through the compiled graph, and the post-routing
+    /// master plus standard bus outputs are returned. Inputs for buses absent from the
+    /// graph are omitted; a direct `master` frame is added to the graph's master bus.
+    pub(crate) fn mix_frame(
+        &self,
+        scratch: &mut MixScratch,
+        bgm: [f32; 2],
+        sfx: [f32; 2],
+        ui: [f32; 2],
+        master: [f32; 2],
+    ) -> LiveBusPost {
+        scratch.inputs.fill([0.0, 0.0]);
+        if let Some(idx) = self.bgm {
+            add_input(scratch, idx, bgm);
+        }
+        if let Some(idx) = self.sfx {
+            add_input(scratch, idx, sfx);
+        }
+        if let Some(idx) = self.ui {
+            add_input(scratch, idx, ui);
+        }
+        add_input(scratch, self.master, master);
+        self.mix_scratch(scratch);
+        LiveBusPost {
+            master: scratch.post[self.master],
+            bgm: self.bgm.map_or([0.0, 0.0], |idx| scratch.post[idx]),
+            sfx: self.sfx.map_or([0.0, 0.0], |idx| scratch.post[idx]),
+            ui: self.ui.map_or([0.0, 0.0], |idx| scratch.post[idx]),
+        }
+    }
+
+    /// Routes a single frame injected at the master bus input and returns master output.
+    ///
+    /// Used for returning the external reverb wet signal through the graph's master
+    /// gain/routing without re-injecting dry voices.
+    pub(crate) fn mix_master_input(&self, scratch: &mut MixScratch, master: [f32; 2]) -> [f32; 2] {
+        scratch.inputs.fill([0.0, 0.0]);
+        add_input(scratch, self.master, master);
+        self.mix_scratch(scratch);
+        scratch.post[self.master]
+    }
+
+    fn mix_scratch(&self, scratch: &mut MixScratch) {
+        mix_compiled(
+            &CompiledView {
+                bus_count: self.ids.len(),
+                order: &self.order,
+                gains: &self.gains,
+                audible: &self.audible,
+                children: &self.children,
+                sends: &self.sends,
+                has_sends: self.has_sends,
+            },
+            scratch,
+        );
+    }
+}
+
+fn add_input(scratch: &mut MixScratch, idx: usize, frame: [f32; 2]) {
+    scratch.inputs[idx][0] += frame[0];
+    scratch.inputs[idx][1] += frame[1];
+}
+
+struct CompiledView<'a> {
+    bus_count: usize,
+    order: &'a [usize],
+    gains: &'a [f32],
+    audible: &'a [bool],
+    children: &'a [Vec<usize>],
+    sends: &'a [Vec<SendEdge>],
+    has_sends: bool,
+}
+
+fn mix_compiled(compiled: &CompiledView<'_>, scratch: &mut MixScratch) {
+    let bus_count = compiled.bus_count;
+    let has_sends = compiled.has_sends;
+    scratch.send_a.fill([0.0, 0.0]);
+    let max_passes = if has_sends { bus_count + 1 } else { 1 };
+
+    for _ in 0..max_passes {
+        for &idx in compiled.order {
+            if !compiled.audible[idx] {
+                scratch.work[idx] = [0.0, 0.0];
+                continue;
+            }
+            let input = scratch.inputs[idx];
+            let mut left = input[0];
+            let mut right = input[1];
+            for &kid in &compiled.children[idx] {
+                let frame = scratch.work[kid];
+                left += frame[0];
+                right += frame[1];
+            }
+            let sent = scratch.send_a[idx];
+            left += sent[0];
+            right += sent[1];
+            let gain = compiled.gains[idx];
+            scratch.work[idx] = [clean(gain * left), clean(gain * right)];
+        }
+
+        if has_sends {
+            scratch.send_b.fill([0.0, 0.0]);
+            for idx in 0..bus_count {
+                let frame = scratch.work[idx];
+                for edge in &compiled.sends[idx] {
+                    let target = &mut scratch.send_b[edge.target];
+                    target[0] = clean(target[0] + frame[0] * edge.gain);
+                    target[1] = clean(target[1] + frame[1] * edge.gain);
+                }
+            }
+        }
+
+        std::mem::swap(&mut scratch.post, &mut scratch.work);
+        if !has_sends {
+            break;
+        }
+        let stable = scratch
+            .send_a
+            .iter()
+            .zip(scratch.send_b.iter())
+            .all(|(a, b)| a[0].to_bits() == b[0].to_bits() && a[1].to_bits() == b[1].to_bits());
+        std::mem::swap(&mut scratch.send_a, &mut scratch.send_b);
+        if stable {
+            break;
+        }
+    }
 }
 
 fn clean(value: f32) -> f32 {

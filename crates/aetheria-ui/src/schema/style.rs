@@ -17,6 +17,9 @@ pub enum UiError {
     /// Invalid locale table root (expected a TOML table).
     #[error("invalid locale table: expected TOML table of string keys/values")]
     InvalidLocaleTable,
+    /// Invalid widget field value (e.g., non-finite numeric config).
+    #[error("invalid UI widget field: {0}")]
+    InvalidField(String),
 }
 
 /// Screen stacking layer.

@@ -10,7 +10,8 @@ use crate::shaping::TextShaper;
 use super::geometry::{IntRect, measure_text_px_wrapped};
 use super::types::{
     DEFAULT_BAR_SIZE, DEFAULT_BUTTON_MIN_HEIGHT, DEFAULT_ICON_SIZE, DEFAULT_PANEL_SIZE,
-    DEFAULT_SLOT_GAP_PX, DEFAULT_SLOT_SIZE_PX, LayoutOptions, UiWidgetLayout,
+    DEFAULT_SCROLL_VIEW_SIZE, DEFAULT_SLIDER_SIZE, DEFAULT_SLOT_GAP_PX, DEFAULT_SLOT_SIZE_PX,
+    DEFAULT_TEXT_INPUT_SIZE, LayoutOptions, UiWidgetLayout,
 };
 
 pub(super) fn anchor_position(
@@ -67,6 +68,9 @@ pub(super) fn resolve_widget_text(
         }
         return Some(widget.text.clone().unwrap_or_else(|| k.to_string()));
     }
+    if widget.kind == UiWidgetKind::TextInput && widget.text.as_deref().is_none_or(str::is_empty) {
+        return widget.placeholder.clone();
+    }
     widget.text.clone()
 }
 
@@ -105,6 +109,9 @@ pub(super) fn infer_widget_size(
         return size;
     }
     match widget.kind {
+        UiWidgetKind::ScrollView => DEFAULT_SCROLL_VIEW_SIZE,
+        UiWidgetKind::TextInput => DEFAULT_TEXT_INPUT_SIZE,
+        UiWidgetKind::Slider => DEFAULT_SLIDER_SIZE,
         UiWidgetKind::Panel => DEFAULT_PANEL_SIZE,
         UiWidgetKind::Bar => DEFAULT_BAR_SIZE,
         UiWidgetKind::Icon => DEFAULT_ICON_SIZE,

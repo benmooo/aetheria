@@ -10,6 +10,7 @@
 
 mod anim;
 mod atlas;
+mod atlas_packer;
 mod backend;
 mod batch;
 mod camera;
@@ -26,6 +27,8 @@ mod presenter;
 mod profile;
 mod scene;
 mod skeleton;
+mod skeleton_blend;
+mod skeleton_clip;
 mod sort_batch;
 mod tilemap;
 mod tracks;
@@ -41,6 +44,10 @@ pub use anim::{
 pub use atlas::{
     LoadedTexture, SpriteFrameEval, decode_png_to_rgba, eval_clip_uv_at_tick, eval_sprite_frame_uv,
     load_atlas_from_manifest, load_png_atlas_verified, slice_sprite_sheet_atlas,
+};
+pub use atlas_packer::{
+    ATLAS_LAYOUT_HASH_DOMAIN, AtlasItem, AtlasPackError, AtlasPage, AtlasRect,
+    DEFAULT_ATLAS_EXTRUSION, DEFAULT_ATLAS_MAX_PAGE_SIZE, DEFAULT_ATLAS_PADDING, SpriteAtlasPacker,
 };
 pub use backend::{RenderBackend, SoftwareDrawListBackend};
 pub use batch::{GpuPrimitiveInstance, PrimitiveKind, rgba8_to_f32};
@@ -80,6 +87,10 @@ pub use scene::{
 pub use skeleton::{
     Bone2D, EvaluatedBone, Skeleton2D, SkeletonError, SkeletonPose, TwoBoneIk2D,
     evaluate_skeleton_2d,
+};
+pub use skeleton_blend::{SkeletonBlendEntry, SkeletonBlendTree, blend_skeleton_poses};
+pub use skeleton_clip::{
+    BoneKeyframe2D, BoneTrack2D, SkeletonClip2D, lerp_angle_shortest, wrap_angle,
 };
 pub use sort_batch::{
     BatchSortReport, DrawBatch, RenderSortKey, SortableDrawItem, sort_and_batch_draws,

@@ -5,6 +5,7 @@
 //! `wasm32-unknown-unknown` and never mutates simulation state.
 
 pub mod bindings;
+pub mod event_router;
 pub mod focus;
 pub mod layout;
 pub mod rich_text;
@@ -20,6 +21,9 @@ mod tests;
 mod tests_rich;
 
 pub use bindings::{UiDataContext, UiSlotItem};
+pub use event_router::{
+    UiEventRouter, UiKey, UiKeyCode, UiKeyEvent, UiPointerEvent, UiRoutedEvent, compute_tab_order,
+};
 pub use focus::{UiFocusEvent, UiFocusState, UiNavAction};
 pub use layout::{
     IntRect, LayoutOptions, UiDrawCmd, UiDrawShape, UiLayout, UiWidgetLayout,

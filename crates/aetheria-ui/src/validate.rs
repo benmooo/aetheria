@@ -49,6 +49,14 @@ pub enum UiDiagnosticCode {
     MissingI18nKey,
     /// Visible widgets exceed the configured center gameplay safe-zone occlusion threshold.
     CenterOcclusionExceeded,
+    /// A numeric widget configuration field is NaN or infinite.
+    NonFiniteValue,
+    /// A `Slider` has an invalid range, value, or step.
+    InvalidSliderConfig,
+    /// A `TextInput` has an invalid `max_length`.
+    InvalidTextInputConfig,
+    /// A `ScrollView` has an invalid content size or scroll offset.
+    InvalidScrollViewConfig,
 }
 
 /// Single structured diagnostic entry.
@@ -198,6 +206,104 @@ pub fn validate_ui_screen(
                         ),
                     });
                 }
+            }
+        }
+
+        for (field, value) in [
+            ("min_value", w.min_value),
+            ("max_value", w.max_value),
+            ("value", w.value),
+            ("step", w.step),
+        ] {
+            if let Some(v) = value
+                && !v.is_finite()
+            {
+                diagnostics.push(UiDiagnostic {
+                    severity: UiDiagnosticSeverity::Error,
+                    code: UiDiagnosticCode::NonFiniteValue,
+                    widget_id: Some(w.id.clone()),
+                    message: format!("widget `{}` {field} must be finite", w.id),
+                });
+            }
+        }
+
+        if w.kind == UiWidgetKind::Slider {
+            let min = w.min_value.unwrap_or(0.0);
+            let max = w.max_value.unwrap_or(100.0);
+            if min.is_finite() && max.is_finite() && min >= max {
+                diagnostics.push(UiDiagnostic {
+                    severity: UiDiagnosticSeverity::Error,
+                    code: UiDiagnosticCode::InvalidSliderConfig,
+                    widget_id: Some(w.id.clone()),
+                    message: format!(
+                        "slider `{}` requires min_value < max_value (got {min} >= {max})",
+                        w.id
+                    ),
+                });
+            }
+            if let Some(step) = w.step
+                && (!step.is_finite() || step <= 0.0)
+            {
+                diagnostics.push(UiDiagnostic {
+                    severity: UiDiagnosticSeverity::Error,
+                    code: UiDiagnosticCode::InvalidSliderConfig,
+                    widget_id: Some(w.id.clone()),
+                    message: format!("slider `{}` step must be > 0 (got {step})", w.id),
+                });
+            }
+            if let Some(value) = w.value
+                && value.is_finite()
+                && min.is_finite()
+                && max.is_finite()
+                && (value < min || value > max)
+            {
+                diagnostics.push(UiDiagnostic {
+                    severity: UiDiagnosticSeverity::Error,
+                    code: UiDiagnosticCode::InvalidSliderConfig,
+                    widget_id: Some(w.id.clone()),
+                    message: format!(
+                        "slider `{}` value {value} lies outside [{min}, {max}]",
+                        w.id
+                    ),
+                });
+            }
+        }
+
+        if w.kind == UiWidgetKind::TextInput && w.max_length == Some(0) {
+            diagnostics.push(UiDiagnostic {
+                severity: UiDiagnosticSeverity::Error,
+                code: UiDiagnosticCode::InvalidTextInputConfig,
+                widget_id: Some(w.id.clone()),
+                message: format!("text input `{}` max_length must be > 0", w.id),
+            });
+        }
+
+        if w.kind == UiWidgetKind::ScrollView {
+            if let Some([cw, ch]) = w.content_size
+                && (cw == 0 || ch == 0)
+            {
+                diagnostics.push(UiDiagnostic {
+                    severity: UiDiagnosticSeverity::Error,
+                    code: UiDiagnosticCode::InvalidScrollViewConfig,
+                    widget_id: Some(w.id.clone()),
+                    message: format!(
+                        "scroll view `{}` content_size must be non-zero (got {cw}x{ch})",
+                        w.id
+                    ),
+                });
+            }
+            if let Some([sx, sy]) = w.scroll_offset
+                && (sx < 0 || sy < 0)
+            {
+                diagnostics.push(UiDiagnostic {
+                    severity: UiDiagnosticSeverity::Error,
+                    code: UiDiagnosticCode::InvalidScrollViewConfig,
+                    widget_id: Some(w.id.clone()),
+                    message: format!(
+                        "scroll view `{}` scroll_offset must be non-negative (got [{sx}, {sy}])",
+                        w.id
+                    ),
+                });
             }
         }
 

@@ -5,7 +5,9 @@
 //! master biquad filter (e.g., low-pass muffle when paused). 100% `wasm32`-clean with zero
 //! `unsafe` code or audio-driver dependencies.
 
+mod fx_ops;
 mod mixer_impl;
+mod render_ops;
 mod streaming_ops;
 mod synth_ops;
 #[cfg(test)]

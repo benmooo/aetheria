@@ -19,6 +19,9 @@ pub(super) const DEFAULT_ICON_SIZE: [i32; 2] = [24, 24];
 pub(super) const DEFAULT_BUTTON_MIN_HEIGHT: i32 = 24;
 pub(super) const DEFAULT_SLOT_SIZE_PX: [u32; 2] = [24, 24];
 pub(super) const DEFAULT_SLOT_GAP_PX: u32 = 4;
+pub(super) const DEFAULT_SCROLL_VIEW_SIZE: [i32; 2] = [160, 120];
+pub(super) const DEFAULT_TEXT_INPUT_SIZE: [i32; 2] = [160, 24];
+pub(super) const DEFAULT_SLIDER_SIZE: [i32; 2] = [160, 16];
 
 pub(super) const DEFAULT_PANEL_BG: Rgba8 = Rgba8::new(15, 23, 42, 220);
 pub(super) const DEFAULT_BAR_BG: Rgba8 = Rgba8::new(30, 41, 59, 255);

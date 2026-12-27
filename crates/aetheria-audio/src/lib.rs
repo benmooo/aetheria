@@ -39,8 +39,8 @@ pub use bus_graph::{
 #[cfg(feature = "audio-codecs")]
 pub use codecs::{DecodedAudioPcm, decode_audio_bytes};
 pub use dsp::{
-    BiquadFilter, BiquadFilterKind, SchroederReverb, SidechainDucker, StereoBiquadFilter,
-    soft_limit,
+    AudioEffectChain, AudioEffectStage, BiquadFilter, BiquadFilterKind, DelayLine, EqBand,
+    EqBandKind, ParametricEq, SchroederReverb, SidechainDucker, StereoBiquadFilter, soft_limit,
 };
 pub use mixer::{DEFAULT_MIXER_MAX_VOICES, DEFAULT_SAMPLE_RATE, SoftwareMixerBackend};
 pub use planner::{

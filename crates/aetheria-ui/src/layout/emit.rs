@@ -9,6 +9,9 @@ use crate::schema::{UiScreenSpec, UiTextAlign, UiWidgetDef, UiWidgetKind, parse_
 use crate::shaping::TextShaper;
 use crate::tween::{apply_tween_to_color, apply_tween_to_rect, evaluate_tweens};
 
+use super::emit_extended::{
+    emit_scroll_view_commands, emit_slider_commands, emit_text_input_commands,
+};
 use super::geometry::IntRect;
 use super::nine_slice::compute_nine_slice_patches;
 use super::types::{
@@ -117,7 +120,7 @@ fn apply_tween_to_shape(shape: &mut UiDrawShape, rect_sample: crate::tween::UiTw
 }
 
 #[allow(clippy::too_many_arguments)]
-fn emit_shaped_text_cmds(
+pub(super) fn emit_shaped_text_cmds(
     widget: &UiWidgetDef,
     rect: IntRect,
     padding_px: i32,
@@ -450,6 +453,15 @@ pub(super) fn emit_widget_commands(
                         &mut push_cmd,
                     );
                 }
+            }
+            UiWidgetKind::ScrollView => {
+                emit_scroll_view_commands(widget, layout, is_focused, &mut push_cmd);
+            }
+            UiWidgetKind::TextInput => {
+                emit_text_input_commands(widget, layout, is_focused, &mut push_cmd);
+            }
+            UiWidgetKind::Slider => {
+                emit_slider_commands(widget, layout, is_focused, opts.data, &mut push_cmd);
             }
             UiWidgetKind::SlotGrid => {
                 let (cols, rows) = layout.grid_dims.unwrap_or((1, 1));

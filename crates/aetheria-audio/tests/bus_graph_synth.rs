@@ -1013,3 +1013,208 @@ fn mixer_registers_and_plays_mono_synthesized_clip() {
         "mono rms {rms} vs expected {expected_rms}"
     );
 }
+
+fn pan_left_cue(asset_id: &str, looping: bool) -> AudioPlayRequest {
+    let mut cue = synth_sfx_cue(asset_id);
+    cue.pan = -1.0;
+    cue.looping = looping;
+    cue
+}
+
+fn master_gain_graph(master_gain: f32) -> AudioBusGraph {
+    let mut graph = AudioBusGraph::new();
+    graph.add_bus("master", master_gain).unwrap();
+    graph.add_bus("sfx", 1.0).unwrap();
+    graph.add_bus("bgm", 0.7).unwrap();
+    graph.add_bus("ui", 0.8).unwrap();
+    graph.set_parent("sfx", Some("master")).unwrap();
+    graph.set_parent("bgm", Some("master")).unwrap();
+    graph.set_parent("ui", Some("master")).unwrap();
+    graph
+}
+
+#[test]
+fn set_bus_graph_applies_custom_gains_routes_and_sends_live() {
+    let mut graph = AudioBusGraph::new();
+    graph.add_bus("master", 1.0).unwrap();
+    graph.add_bus("sfx", 0.4).unwrap();
+    graph.add_bus("aux", 0.5).unwrap();
+    graph.set_parent("sfx", Some("master")).unwrap();
+    graph.set_parent("aux", Some("master")).unwrap();
+    graph.add_send("sfx", "aux", 0.25).unwrap();
+
+    let mut live = clean_synth_mixer();
+    live.set_bus_gain(AudioBus::Sfx, 0.9);
+    live.register_stereo_pcm("tone", 44_100, vec![0.2, 0.0]);
+    live.play_sfx(&pan_left_cue("tone", false)).unwrap();
+    live.set_bus_graph(Some(graph.clone())).unwrap();
+    assert!(live.has_bus_graph());
+    assert_eq!(live.live_bus_count(), 3);
+    assert_eq!(live.bus_graph(), Some(&graph));
+    let live_out = live.render_stereo(1);
+
+    // Graph node gain (0.4), aux gain (0.5), and send (0.25) produce 0.4 + 0.4*0.25*0.5 = 0.45.
+    let expected = graph.mix_source("sfx", [0.2, 0.0]).unwrap();
+    assert_close(expected[0], 0.09, 1e-6, "graph source expectation");
+    assert_close(live_out[0], expected[0], 1e-6, "live graph left");
+    assert_close(live_out[1], expected[1], 1e-6, "live graph right");
+
+    // Scalar bus gain is superseded by the live graph node gain.
+    let mut scalar = clean_synth_mixer();
+    scalar.set_bus_gain(AudioBus::Sfx, 0.9);
+    scalar.register_stereo_pcm("tone", 44_100, vec![0.2, 0.0]);
+    scalar.play_sfx(&pan_left_cue("tone", false)).unwrap();
+    let scalar_out = scalar.render_stereo(1);
+    assert_close(scalar_out[0], 0.18, 1e-6, "scalar default gain");
+    assert!((live_out[0] - scalar_out[0]).abs() > 1e-4);
+
+    // Identical configuration renders bit-identically.
+    let mut repeat = clean_synth_mixer();
+    repeat.set_bus_gain(AudioBus::Sfx, 0.9);
+    repeat.register_stereo_pcm("tone", 44_100, vec![0.2, 0.0]);
+    repeat.play_sfx(&pan_left_cue("tone", false)).unwrap();
+    repeat.set_bus_graph(Some(graph)).unwrap();
+    let repeat_out = repeat.render_stereo(1);
+    assert_eq!(live_out[0].to_bits(), repeat_out[0].to_bits());
+    assert_eq!(live_out[1].to_bits(), repeat_out[1].to_bits());
+}
+
+#[test]
+fn set_bus_graph_master_gain_halves_output_and_invalid_graphs_preserve_state() {
+    let mut full = clean_synth_mixer();
+    full.register_stereo_pcm("tone", 44_100, vec![0.2, 0.0]);
+    full.play_sfx(&pan_left_cue("tone", true)).unwrap();
+    full.set_bus_graph(Some(master_gain_graph(1.0))).unwrap();
+    let out_full = full.render_stereo(64);
+
+    let mut half = clean_synth_mixer();
+    half.register_stereo_pcm("tone", 44_100, vec![0.2, 0.0]);
+    half.play_sfx(&pan_left_cue("tone", true)).unwrap();
+    half.set_bus_graph(Some(master_gain_graph(0.5))).unwrap();
+    let out_half = half.render_stereo(64);
+
+    assert!(out_full[0].abs() > 0.05);
+    for (i, (a, b)) in out_full.iter().zip(out_half.iter()).enumerate() {
+        assert_close(*b, *a * 0.5, 1e-5, &format!("master gain half sample {i}"));
+        assert!(a.is_finite() && b.is_finite());
+    }
+
+    // Invalid graphs return errors and leave the installed graph unchanged.
+    let previous = master_gain_graph(1.0);
+    let before = full.bus_graph().cloned();
+    assert_eq!(before.as_ref(), Some(&previous));
+
+    let empty = AudioBusGraph::new();
+    assert!(matches!(
+        full.set_bus_graph(Some(empty)),
+        Err(AudioBusGraphError::MissingMaster)
+    ));
+
+    let mut two_roots = AudioBusGraph::new();
+    two_roots.add_bus("left", 1.0).unwrap();
+    two_roots.add_bus("right", 1.0).unwrap();
+    assert!(matches!(
+        full.set_bus_graph(Some(two_roots)),
+        Err(AudioBusGraphError::MissingMaster)
+    ));
+
+    let mut cycle_map = BTreeMap::new();
+    let mut a = AudioBusNode::new(1.0);
+    a.parent = Some("b".to_owned());
+    let mut b = AudioBusNode::new(1.0);
+    b.parent = Some("a".to_owned());
+    cycle_map.insert("master".to_owned(), AudioBusNode::new(1.0));
+    cycle_map.insert("a".to_owned(), a);
+    cycle_map.insert("b".to_owned(), b);
+    let cyclic = AudioBusGraph::from_buses(cycle_map);
+    assert!(matches!(
+        full.set_bus_graph(Some(cyclic)),
+        Err(AudioBusGraphError::ParentCycle(_))
+    ));
+
+    assert_eq!(full.bus_graph(), Some(&previous));
+    assert_eq!(full.live_bus_count(), 4);
+    let after_failure = full.render_stereo(16);
+    let mut control = clean_synth_mixer();
+    control.register_stereo_pcm("tone", 44_100, vec![0.2, 0.0]);
+    control.play_sfx(&pan_left_cue("tone", true)).unwrap();
+    control.set_bus_graph(Some(previous)).unwrap();
+    let control_out = control.render_stereo(16);
+    for (i, (a, b)) in after_failure.iter().zip(control_out.iter()).enumerate() {
+        assert_eq!(a.to_bits(), b.to_bits(), "preserved graph sample {i}");
+    }
+
+    // Clearing restores default behavior bit-identically to a fresh mixer.
+    let mut cleared = clean_synth_mixer();
+    cleared
+        .set_bus_graph(Some(master_gain_graph(0.25)))
+        .unwrap();
+    cleared.set_bus_graph(None).unwrap();
+    assert!(!cleared.has_bus_graph());
+    assert!(cleared.bus_graph().is_none());
+    assert_eq!(cleared.live_bus_count(), 0);
+    cleared.register_stereo_pcm("tone", 44_100, vec![0.2, 0.0]);
+    cleared.play_sfx(&pan_left_cue("tone", true)).unwrap();
+    let cleared_out = cleared.render_stereo(32);
+
+    let mut fresh = clean_synth_mixer();
+    fresh.register_stereo_pcm("tone", 44_100, vec![0.2, 0.0]);
+    fresh.play_sfx(&pan_left_cue("tone", true)).unwrap();
+    let fresh_out = fresh.render_stereo(32);
+    for (i, (a, b)) in cleared_out.iter().zip(fresh_out.iter()).enumerate() {
+        assert_eq!(a.to_bits(), b.to_bits(), "restored default sample {i}");
+    }
+}
+
+#[test]
+fn live_bus_graph_renders_4096_frames_deterministically_against_manual_expectation() {
+    let graph = build_compiled_mix_graph();
+    let mut first = clean_synth_mixer();
+    first.register_stereo_pcm("tone", 44_100, vec![0.2, 0.0]);
+    first.play_sfx(&pan_left_cue("tone", true)).unwrap();
+    first.set_bus_graph(Some(graph.clone())).unwrap();
+    let out_first = first.render_stereo(4096);
+    assert_eq!(out_first.len(), 8192);
+
+    let mut second = clean_synth_mixer();
+    second.register_stereo_pcm("tone", 44_100, vec![0.2, 0.0]);
+    second.play_sfx(&pan_left_cue("tone", true)).unwrap();
+    second.set_bus_graph(Some(graph.clone())).unwrap();
+    let out_second = second.render_stereo(4096);
+    for (i, (a, b)) in out_first.iter().zip(out_second.iter()).enumerate() {
+        assert_eq!(a.to_bits(), b.to_bits(), "deterministic frame sample {i}");
+        assert!(a.is_finite() && a.abs() <= 1.0);
+    }
+
+    let expected = graph.mix_source("sfx", [0.2, 0.0]).unwrap();
+    let expected_l = aetheria_audio::soft_limit(expected[0]);
+    let expected_r = aetheria_audio::soft_limit(expected[1]);
+    for (frame, pair) in out_first.as_chunks::<2>().0.iter().enumerate() {
+        assert_close(pair[0], expected_l, 1e-6, &format!("frame {frame} left"));
+        assert_close(pair[1], expected_r, 1e-6, &format!("frame {frame} right"));
+    }
+}
+
+#[test]
+fn live_bus_graph_without_standard_buses_omits_those_inputs() {
+    let mut graph = AudioBusGraph::new();
+    graph.add_bus("master", 0.5).unwrap();
+
+    let mut mixer = clean_synth_mixer();
+    mixer.register_stereo_pcm("tone", 44_100, vec![0.2, 0.0]);
+    mixer.play_sfx(&pan_left_cue("tone", false)).unwrap();
+    mixer.set_bus_graph(Some(graph.clone())).unwrap();
+    let out = mixer.render_stereo(1);
+    assert_eq!(out, [0.0, 0.0]);
+
+    // Direct master-bus voices feed the graph master bus even without a `bgm`/`sfx`/`ui` bus.
+    let mut direct = clean_synth_mixer();
+    direct.register_stereo_pcm("tone", 44_100, vec![0.2, 0.0]);
+    let mut cue = pan_left_cue("tone", false);
+    cue.bus = AudioBus::Master;
+    direct.play_sfx(&cue).unwrap();
+    direct.set_bus_graph(Some(graph)).unwrap();
+    let direct_out = direct.render_stereo(1);
+    assert_close(direct_out[0], 0.1, 1e-6, "direct master through graph");
+    assert_close(direct_out[1], 0.0, 1e-6, "direct master right silence");
+}

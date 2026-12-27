@@ -2,6 +2,7 @@
 
 mod draw;
 mod emit;
+mod emit_extended;
 mod flex;
 mod geometry;
 mod nine_slice;
