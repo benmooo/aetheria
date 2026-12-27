@@ -401,78 +401,7 @@ impl AudioBusGraph {
         &self,
         inputs: &BTreeMap<String, [f32; 2]>,
     ) -> Result<BTreeMap<String, [f32; 2]>, AudioBusGraphError> {
-        self.validate()?;
-        for (id, frame) in inputs {
-            if !self.buses.contains_key(id) {
-                return Err(AudioBusGraphError::UnknownBus(id.clone()));
-            }
-            if !frame[0].is_finite() || !frame[1].is_finite() {
-                return Err(AudioBusGraphError::NonFiniteInput { bus: id.clone() });
-            }
-        }
-        if self.buses.is_empty() {
-            return Ok(BTreeMap::new());
-        }
-        let order = self.topological_order()?;
-        let audible = self.audible_set();
-        let mut children: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-        for (id, node) in &self.buses {
-            if let Some(parent) = node.parent.as_deref() {
-                children.entry(parent).or_default().push(id.as_str());
-            }
-        }
-        let mut send_buf: BTreeMap<String, [f32; 2]> = self
-            .buses
-            .keys()
-            .map(|id| (id.clone(), [0.0, 0.0]))
-            .collect();
-        let mut post = send_buf.clone();
-        for _ in 0..=self.buses.len() {
-            let mut next: BTreeMap<String, [f32; 2]> = BTreeMap::new();
-            for id in &order {
-                if !audible.contains(id) {
-                    next.insert(id.clone(), [0.0, 0.0]);
-                    continue;
-                }
-                let node = &self.buses[id];
-                let mut left = inputs.get(id).map_or(0.0, |frame| frame[0]);
-                let mut right = inputs.get(id).map_or(0.0, |frame| frame[1]);
-                if let Some(kids) = children.get(id.as_str()) {
-                    for kid in kids {
-                        if let Some(frame) = next.get(*kid) {
-                            left += frame[0];
-                            right += frame[1];
-                        }
-                    }
-                }
-                if let Some(frame) = send_buf.get(id) {
-                    left += frame[0];
-                    right += frame[1];
-                }
-                next.insert(
-                    id.clone(),
-                    [clean(node.gain * left), clean(node.gain * right)],
-                );
-            }
-            send_buf = self
-                .buses
-                .keys()
-                .map(|id| (id.clone(), [0.0, 0.0]))
-                .collect();
-            for (id, node) in &self.buses {
-                let frame = next.get(id).copied().unwrap_or([0.0, 0.0]);
-                let mut sends: Vec<&AudioBusSend> = node.sends.iter().collect();
-                sends.sort_by(|a, b| a.target.cmp(&b.target));
-                for send in sends {
-                    if let Some(target) = send_buf.get_mut(&send.target) {
-                        target[0] = clean(target[0] + frame[0] * send.gain);
-                        target[1] = clean(target[1] + frame[1] * send.gain);
-                    }
-                }
-            }
-            post = next;
-        }
-        Ok(post)
+        crate::bus_graph_mix::mix_channels(self, inputs)
     }
 
     /// Mixes a single stereo `frame` injected at `source_bus` and returns the master output.
@@ -481,18 +410,7 @@ impl AudioBusGraph {
         source_bus: &str,
         frame: [f32; 2],
     ) -> Result<[f32; 2], AudioBusGraphError> {
-        self.validate()?;
-        let master = self
-            .master_bus()
-            .ok_or(AudioBusGraphError::MissingMaster)?
-            .to_owned();
-        let mut inputs = BTreeMap::new();
-        inputs.insert(source_bus.to_owned(), frame);
-        let mixed = self.mix_channels(&inputs)?;
-        mixed
-            .get(&master)
-            .copied()
-            .ok_or(AudioBusGraphError::UnknownBus(master))
+        crate::bus_graph_mix::mix_source(self, source_bus, frame)
     }
 
     /// Mixes a stereo buffer injected at `source_bus` through the master output.
@@ -501,49 +419,7 @@ impl AudioBusGraph {
         source_bus: &str,
         frames: &[[f32; 2]],
     ) -> Result<Vec<[f32; 2]>, AudioBusGraphError> {
-        self.validate()?;
-        if !self.buses.contains_key(source_bus) {
-            return Err(AudioBusGraphError::UnknownBus(source_bus.to_owned()));
-        }
-        let master = self
-            .master_bus()
-            .ok_or(AudioBusGraphError::MissingMaster)?
-            .to_owned();
-        let mut out = Vec::with_capacity(frames.len());
-        for &frame in frames {
-            let mut inputs = BTreeMap::new();
-            inputs.insert(source_bus.to_owned(), frame);
-            let mixed = self.mix_channels(&inputs)?;
-            out.push(mixed.get(&master).copied().unwrap_or([0.0, 0.0]));
-        }
-        Ok(out)
-    }
-
-    fn audible_set(&self) -> BTreeSet<String> {
-        let any_solo = self.buses.values().any(|node| node.solo && !node.muted);
-        let mut allowed = BTreeSet::new();
-        if any_solo {
-            for (id, node) in &self.buses {
-                if !node.solo || node.muted {
-                    continue;
-                }
-                let mut cursor = Some(id.clone());
-                while let Some(current) = cursor {
-                    if !allowed.insert(current.clone()) {
-                        break;
-                    }
-                    cursor = self.buses.get(&current).and_then(|n| n.parent.clone());
-                }
-            }
-        }
-        self.buses
-            .keys()
-            .filter(|id| {
-                let node = &self.buses[*id];
-                !node.muted && (!any_solo || allowed.contains(*id))
-            })
-            .cloned()
-            .collect()
+        crate::bus_graph_mix::mix_source_stereo(self, source_bus, frames)
     }
 }
 
@@ -555,14 +431,6 @@ fn validate_gain(id: &str, gain: f32) -> Result<(), AudioBusGraphError> {
         });
     }
     Ok(())
-}
-
-fn clean(value: f32) -> f32 {
-    if value.is_finite() {
-        canonicalize_f32(value)
-    } else {
-        0.0
-    }
 }
 
 fn feed_bytes(hash: &mut u64, bytes: &[u8]) {

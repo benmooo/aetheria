@@ -144,6 +144,8 @@ fn assert_valid_dungeon(dungeon: &BspDungeon, config: &BspDungeonConfig) {
         dungeon.tiles.iter().filter(|t| t.is_walkable()).count()
     );
 
+    assert_doors_valid(dungeon);
+
     assert_eq!(dungeon.hash.len(), 64);
     assert!(
         dungeon
@@ -153,6 +155,55 @@ fn assert_valid_dungeon(dungeon: &BspDungeon, config: &BspDungeonConfig) {
         "hash must be lowercase hex: {}",
         dungeon.hash
     );
+}
+
+fn assert_doors_valid(dungeon: &BspDungeon) {
+    for y in 0..dungeon.height {
+        for x in 0..dungeon.width {
+            if dungeon.tile(x, y) != Some(BspTile::Door) {
+                continue;
+            }
+            assert!(
+                dungeon.is_walkable(x, y),
+                "door tile ({x}, {y}) must be walkable"
+            );
+            let floor_left = x > 0 && dungeon.tile(x - 1, y) == Some(BspTile::Floor);
+            let floor_right =
+                x + 1 < dungeon.width && dungeon.tile(x + 1, y) == Some(BspTile::Floor);
+            let floor_up = y > 0 && dungeon.tile(x, y - 1) == Some(BspTile::Floor);
+            let floor_down =
+                y + 1 < dungeon.height && dungeon.tile(x, y + 1) == Some(BspTile::Floor);
+            let floor_neighbors = u8::from(floor_left)
+                + u8::from(floor_right)
+                + u8::from(floor_up)
+                + u8::from(floor_down);
+            assert_eq!(
+                floor_neighbors, 1,
+                "door tile ({x}, {y}) must have exactly one orthogonal floor neighbor"
+            );
+            if floor_left || floor_right {
+                assert_eq!(dungeon.tile(x, y.wrapping_sub(1)), Some(BspTile::Wall));
+                assert_eq!(dungeon.tile(x, y + 1), Some(BspTile::Wall));
+            } else {
+                assert_eq!(dungeon.tile(x.wrapping_sub(1), y), Some(BspTile::Wall));
+                assert_eq!(dungeon.tile(x + 1, y), Some(BspTile::Wall));
+            }
+        }
+    }
+}
+
+fn door_count(dungeon: &BspDungeon) -> usize {
+    let mut count = 0;
+    for y in 0..dungeon.height {
+        for x in 0..dungeon.width {
+            if dungeon.tile(x, y) != Some(BspTile::Door) {
+                continue;
+            }
+            assert!(dungeon.is_walkable(x, y));
+            count += 1;
+        }
+    }
+    count
 }
 
 fn assert_corridor_valid(dungeon: &BspDungeon, corridor: &BspCorridor) {
@@ -171,6 +222,32 @@ fn assert_corridor_valid(dungeon: &BspDungeon, corridor: &BspCorridor) {
     for pair in corridor.waypoints.windows(2) {
         assert_walkable_line(dungeon, pair[0], pair[1]);
     }
+}
+
+#[test]
+fn doors_are_placed_deterministically() {
+    let mut total_doors = 0;
+    for seed in 0..16_u64 {
+        let config = BspDungeonConfig::new(64, 48, seed);
+        let first = BspDungeonGenerator::generate(&config).expect("valid default config");
+        let second = BspDungeonGenerator::generate(&config).expect("valid default config");
+        assert_eq!(first, second);
+        assert_eq!(first.tiles, second.tiles);
+        assert_eq!(first.hash, second.hash);
+        assert_valid_dungeon(&first, &config);
+        assert_doors_valid(&first);
+        let doors = door_count(&first);
+        assert!(doors > 0, "seed {seed} should place at least one door");
+        total_doors += doors;
+    }
+    assert!(total_doors > 0);
+
+    let single_room = BspDungeonConfig {
+        max_depth: 0,
+        ..BspDungeonConfig::new(32, 32, 5)
+    };
+    let dungeon = BspDungeonGenerator::generate(&single_room).expect("single room valid");
+    assert_eq!(door_count(&dungeon), 0);
 }
 
 #[test]

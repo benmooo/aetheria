@@ -75,6 +75,18 @@ fn turnkey_web_bundle_emits_bootable_runtime_js_without_dev_chrome() {
     let runtime_js = fs::read_to_string(out_dir.join("runtime.js")).expect("read runtime.js");
     assert!(runtime_js.contains("aetheria_create_world"));
     assert!(runtime_js.contains("aetheria_step"));
+    assert!(
+        runtime_js.contains("assets.apkg"),
+        "runtime.js must fetch/validate packaged assets.apkg"
+    );
+    assert!(
+        runtime_js.contains("aetheria_step(world, mx, my, 32767, 0, btn, 1)"),
+        "runtime.js must call aetheria_step with the real WASM ABI argument order"
+    );
+    assert!(
+        !runtime_js.contains("aetheria_step(world, 1, mx, my"),
+        "runtime.js must not use the broken aetheria_step argument order"
+    );
     assert!(runtime_js.contains("aetheria_render_rgba"));
     assert!(!runtime_js.to_ascii_lowercase().contains("director"));
     assert!(!runtime_js.to_ascii_lowercase().contains("inspector"));

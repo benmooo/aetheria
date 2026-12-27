@@ -192,10 +192,10 @@ impl Wfc2D {
         let mut iterations: u32 = 0;
         let mut backtracks: u32 = 0;
 
-        // Apply optional boundary constraints and propagate them to a fixpoint.
+        // Seed boundary constraints (or every cell) and propagate AC-3 to a fixpoint.
+        let mut seeds = Vec::new();
         if let Some(boundary) = &config.boundary {
             let boundary_bit = 1u64 << index[boundary];
-            let mut seeds = Vec::new();
             for y in 0..height {
                 for x in 0..width {
                     if x == 0 || y == 0 || x + 1 == width || y + 1 == height {
@@ -203,16 +203,18 @@ impl Wfc2D {
                         if domains[cell] != boundary_bit {
                             trail.push((cell, domains[cell]));
                             domains[cell] = boundary_bit;
-                            seeds.push(cell);
                         }
+                        seeds.push(cell);
                     }
                 }
             }
-            if !propagate(&mut domains, &mut trail, seeds, width, height, &support) {
-                return Ok(build_output(
-                    config, &names, &walkable, None, false, backtracks, iterations,
-                ));
-            }
+        } else {
+            seeds.extend(0..cell_count);
+        }
+        if !propagate(&mut domains, &mut trail, seeds, width, height, &support) {
+            return Ok(build_output(
+                config, &names, &walkable, None, false, backtracks, iterations,
+            ));
         }
 
         let mut decisions: Vec<Decision> = Vec::new();

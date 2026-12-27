@@ -1,6 +1,7 @@
 //! Scene extraction, 2D lighting/occluders, sprite atlas, and GPU 5×7 font atlas.
 
 mod commands;
+mod runtime_wiring;
 #[cfg(test)]
 mod tests;
 mod types;

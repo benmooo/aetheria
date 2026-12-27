@@ -1,8 +1,9 @@
 use std::collections::BTreeMap;
 
 use aetheria_audio::{
-    AdsrEnvelope, AudioBusGraph, AudioBusGraphError, AudioBusNode, AudioBusSend, AudioError,
-    ProceduralSynth, SynthWaveform, SynthesizedClip, WavFormat, parse_wav_header, wav_pcm_bytes,
+    AdsrEnvelope, AudioBackend, AudioBus, AudioBusGraph, AudioBusGraphError, AudioBusNode,
+    AudioBusSend, AudioError, AudioPlayRequest, ProceduralSynth, SoftwareMixerBackend,
+    SynthWaveform, SynthesizedClip, WavFormat, parse_wav_header, wav_pcm_bytes,
 };
 
 fn flat_envelope() -> AdsrEnvelope {
@@ -803,4 +804,212 @@ fn aux_send_adds_wet_signal_while_preserving_dry_routed_clip() {
     assert!(wet.samples.iter().all(|s| s.is_finite()));
     assert!(dry.rms() > 0.01);
     assert!(wet.rms() > dry.rms());
+}
+
+fn build_compiled_mix_graph() -> AudioBusGraph {
+    let mut graph = AudioBusGraph::new();
+    for (id, gain) in [
+        ("master", 1.0),
+        ("bgm", 0.7),
+        ("sfx", 0.9),
+        ("ui", 0.8),
+        ("sub", 0.5),
+        ("reverb", 0.6),
+    ] {
+        graph.add_bus(id, gain).unwrap();
+    }
+    graph.set_parent("bgm", Some("master")).unwrap();
+    graph.set_parent("sfx", Some("sub")).unwrap();
+    graph.set_parent("sub", Some("master")).unwrap();
+    graph.set_parent("ui", Some("master")).unwrap();
+    graph.set_parent("reverb", Some("master")).unwrap();
+    graph.add_send("sfx", "reverb", 0.25).unwrap();
+    graph.add_send("reverb", "sfx", 0.2).unwrap();
+    graph.add_send("sub", "ui", 0.15).unwrap();
+    graph.set_mute("bgm", true).unwrap();
+    graph.set_solo("sfx", true).unwrap();
+    graph.set_solo("reverb", true).unwrap();
+    graph
+}
+
+#[test]
+fn compiled_stereo_mix_matches_per_frame_mix_bit_for_bit() {
+    let graph = build_compiled_mix_graph();
+    let frame_count = 4096usize;
+    let frames: Vec<[f32; 2]> = (0..frame_count)
+        .map(|i| {
+            let t = i as f32;
+            let left = ((t * 0.013).fract() - 0.5) * 1.2;
+            let right = (((t * 0.029) + 0.25).fract() - 0.5) * 1.2;
+            [left, right]
+        })
+        .collect();
+
+    let batched = graph.mix_source_stereo("sfx", &frames).unwrap();
+    assert_eq!(batched.len(), frame_count);
+
+    let repeated = graph.mix_source_stereo("sfx", &frames).unwrap();
+    assert_eq!(repeated.len(), batched.len());
+    for (i, (a, b)) in batched.iter().zip(repeated.iter()).enumerate() {
+        assert_eq!(a[0].to_bits(), b[0].to_bits(), "repeat left frame {i}");
+        assert_eq!(a[1].to_bits(), b[1].to_bits(), "repeat right frame {i}");
+    }
+
+    for (i, frame) in frames.iter().enumerate() {
+        let single = graph.mix_source("sfx", *frame).unwrap();
+        let wave = batched[i];
+        assert_eq!(wave[0].to_bits(), single[0].to_bits(), "source left {i}");
+        assert_eq!(wave[1].to_bits(), single[1].to_bits(), "source right {i}");
+
+        let mut inputs = BTreeMap::new();
+        inputs.insert("sfx".to_owned(), *frame);
+        let mixed = graph.mix_channels(&inputs).unwrap();
+        let master = mixed["master"];
+        assert_eq!(wave[0].to_bits(), master[0].to_bits(), "channels left {i}");
+        assert_eq!(wave[1].to_bits(), master[1].to_bits(), "channels right {i}");
+    }
+
+    let mut bad_frames = frames[..4].to_vec();
+    bad_frames[2][1] = f32::NAN;
+    assert!(matches!(
+        graph.mix_source_stereo("sfx", &bad_frames),
+        Err(AudioBusGraphError::NonFiniteInput { bus }) if bus == "sfx"
+    ));
+    assert!(matches!(
+        graph.mix_source_stereo("ghost", &frames[..1]),
+        Err(AudioBusGraphError::UnknownBus(bus)) if bus == "ghost"
+    ));
+}
+
+fn clean_synth_mixer() -> SoftwareMixerBackend {
+    let mut mixer = SoftwareMixerBackend::new(44_100).with_max_voices(8);
+    mixer.set_bus_gain(AudioBus::Master, 1.0);
+    mixer.set_bus_gain(AudioBus::Sfx, 1.0);
+    mixer.set_bus_reverb_send(AudioBus::Sfx, 0.0);
+    mixer.set_sidechain_enabled(false);
+    mixer
+}
+
+fn synth_sfx_cue(asset_id: &str) -> AudioPlayRequest {
+    AudioPlayRequest {
+        cue_id: "sfx.test".to_owned(),
+        asset_id: asset_id.to_owned(),
+        bus: AudioBus::Sfx,
+        gain: 1.0,
+        pan: 0.0,
+        pitch: 1.0,
+        looping: false,
+        now_ms: 0,
+        tick: None,
+        world_pos: None,
+    }
+}
+
+fn interleaved_rms(samples: &[f32]) -> f32 {
+    let sum: f64 = samples.iter().map(|&s| f64::from(s) * f64::from(s)).sum();
+    (sum / samples.len() as f64).sqrt() as f32
+}
+
+#[test]
+fn mixer_registers_and_plays_stereo_synthesized_clip_deterministically() {
+    let synth = ProceduralSynth::laser(9);
+    let clip = synth.render().unwrap();
+    assert_eq!(clip.channels, 2);
+    assert_eq!(clip.samples.len(), clip.frames * 2);
+
+    let mut first = clean_synth_mixer();
+    first
+        .register_synthesized_clip("sfx.laser", &synth)
+        .unwrap();
+    assert!(first.has_asset("sfx.laser"));
+    let mut second = clean_synth_mixer();
+    second
+        .register_synthesized_clip("sfx.laser", &synth)
+        .unwrap();
+    assert!(second.has_asset("sfx.laser"));
+
+    first.play_sfx(&synth_sfx_cue("sfx.laser")).unwrap();
+    second.play_sfx(&synth_sfx_cue("sfx.laser")).unwrap();
+    assert_eq!(first.active_voice_count(), 1);
+
+    let mut out_first = vec![0.0_f32; clip.frames * 2];
+    let mut out_second = vec![0.0_f32; clip.frames * 2];
+    first.render_frames(&mut out_first);
+    second.render_frames(&mut out_second);
+    assert_eq!(out_first.len(), clip.frames * 2);
+    assert!(out_first.iter().any(|&sample| sample != 0.0));
+    for (i, (a, b)) in out_first.iter().zip(out_second.iter()).enumerate() {
+        assert_eq!(a.to_bits(), b.to_bits(), "deterministic sample {i}");
+    }
+    let mut tail = [0.0_f32; 2];
+    first.render_frames(&mut tail);
+    assert_eq!(first.active_voice_count(), 0);
+    assert_eq!(tail, [0.0, 0.0]);
+
+    let center_gain = std::f32::consts::FRAC_1_SQRT_2;
+    let rms = interleaved_rms(&out_first);
+    let expected_rms = clip.rms() * center_gain;
+    assert!(
+        (rms - expected_rms).abs() <= expected_rms * 0.05 + 1e-4,
+        "rms {rms} vs expected {expected_rms}"
+    );
+    let peak = out_first.iter().fold(0.0_f32, |m, &s| m.max(s.abs()));
+    let expected_peak = clip.peak() * center_gain;
+    assert!(
+        (peak - expected_peak).abs() <= expected_peak * 0.05 + 1e-4,
+        "peak {peak} vs expected {expected_peak}"
+    );
+    for pair in out_first.as_chunks::<2>().0 {
+        assert!(
+            (pair[0] - pair[1]).abs() <= 1e-5,
+            "center pan should keep channels balanced"
+        );
+    }
+
+    assert!(matches!(
+        first.register_synthesized_clip("", &synth),
+        Err(AudioError::InvalidParameter(_))
+    ));
+    assert!(matches!(
+        first.register_synthesized_clip("  ", &synth),
+        Err(AudioError::InvalidParameter(_))
+    ));
+    let invalid = synth.clone().with_gain(f32::NAN);
+    assert!(matches!(
+        first.register_synthesized_clip("invalid", &invalid),
+        Err(AudioError::InvalidParameter(_))
+    ));
+    assert!(!first.has_asset("invalid"));
+}
+
+#[test]
+fn mixer_registers_and_plays_mono_synthesized_clip() {
+    let synth = ProceduralSynth::laser(9).with_channels(1);
+    let clip = synth.render().unwrap();
+    assert_eq!(clip.channels, 1);
+    assert_eq!(clip.samples.len(), clip.frames);
+
+    let mut mixer = clean_synth_mixer();
+    mixer
+        .register_synthesized_clip("mono.laser", &synth)
+        .unwrap();
+    assert!(mixer.has_asset("mono.laser"));
+    mixer.play_sfx(&synth_sfx_cue("mono.laser")).unwrap();
+
+    let mut out = vec![0.0_f32; clip.frames * 2];
+    mixer.render_frames(&mut out);
+    assert!(out.iter().any(|&sample| sample != 0.0));
+    for pair in out.as_chunks::<2>().0 {
+        assert!(
+            (pair[0] - pair[1]).abs() <= 1e-5,
+            "mono clip must be duplicated to both stereo channels"
+        );
+    }
+    let center_gain = std::f32::consts::FRAC_1_SQRT_2;
+    let rms = interleaved_rms(&out);
+    let expected_rms = clip.rms() * center_gain;
+    assert!(
+        (rms - expected_rms).abs() <= expected_rms * 0.05 + 1e-4,
+        "mono rms {rms} vs expected {expected_rms}"
+    );
 }

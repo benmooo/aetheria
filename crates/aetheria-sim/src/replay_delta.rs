@@ -57,14 +57,12 @@ pub struct ReplayDeltaStats {
     /// Number of single-entry tokens.
     pub single_count: usize,
 }
-
 impl ReplayDeltaCodec {
     /// Returns the four-byte `AERD` magic prefix.
     #[must_use]
     pub const fn magic() -> [u8; 4] {
         MAGIC
     }
-
     /// Returns the container format version written by this codec.
     #[must_use]
     pub const fn format_version() -> u16 {
@@ -155,6 +153,7 @@ fn encode_inputs(out: &mut Vec<u8>, inputs: &[ReplayInputEntryV2]) {
         let mut run_len = 0_usize;
         let mut stride = 0_i64;
         if let Some(second) = inputs.get(index + 1)
+            && second.player_id == first.player_id
             && Payload::from_entry(second) == payload
         {
             stride = second.tick.wrapping_sub(first.tick) as i64;
@@ -162,7 +161,10 @@ fn encode_inputs(out: &mut Vec<u8>, inputs: &[ReplayInputEntryV2]) {
             let mut last_tick = second.tick;
             while let Some(next) = inputs.get(index + run_len) {
                 let next_stride = next.tick.wrapping_sub(last_tick) as i64;
-                if next_stride != stride || Payload::from_entry(next) != payload {
+                if next.player_id != first.player_id
+                    || next_stride != stride
+                    || Payload::from_entry(next) != payload
+                {
                     break;
                 }
                 last_tick = next.tick;

@@ -9,6 +9,7 @@
 pub mod adaptive;
 pub mod backend;
 pub mod bus_graph;
+mod bus_graph_mix;
 pub mod bus_graph_types;
 #[cfg(feature = "audio-codecs")]
 pub mod codecs;

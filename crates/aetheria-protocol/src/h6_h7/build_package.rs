@@ -437,6 +437,38 @@ async function boot() {{
   const canvas = document.getElementById("aetheria-canvas");
   const ctx = canvas.getContext("2d");
   const manifest = await (await fetch("./release_manifest.json")).json();
+  const apkgResp = await fetch("./assets.apkg");
+  if (!apkgResp.ok) {{
+    throw new Error(`Failed loading assets.apkg: ${{apkgResp.status}}`);
+  }}
+  const apkgBytes = new Uint8Array(await apkgResp.arrayBuffer());
+  if (apkgBytes.length < 16) {{
+    throw new Error(`Invalid assets.apkg: expected at least 16 header bytes, got ${{apkgBytes.length}}`);
+  }}
+  if (
+    apkgBytes[0] !== 0x41 ||
+    apkgBytes[1] !== 0x50 ||
+    apkgBytes[2] !== 0x4b ||
+    apkgBytes[3] !== 0x47
+  ) {{
+    throw new Error("Invalid assets.apkg: bad magic (expected APKG)");
+  }}
+  const apkgView = new DataView(apkgBytes.buffer, apkgBytes.byteOffset, apkgBytes.byteLength);
+  const apkgVersion = apkgView.getUint16(4, true);
+  const apkgFlags = apkgView.getUint16(6, true);
+  const apkgBlobs = apkgView.getUint32(8, true);
+  const apkgEntries = apkgView.getUint32(12, true);
+  if (apkgVersion !== 1) {{
+    throw new Error(`Invalid assets.apkg: unsupported format version ${{apkgVersion}}`);
+  }}
+  manifest.apkg = {{
+    bytes: apkgBytes.length,
+    version: apkgVersion,
+    flags: apkgFlags,
+    blobs: apkgBlobs,
+    entries: apkgEntries,
+  }};
+  window.__AETHERIA_RELEASE__ = manifest;
   const wasmResp = await fetch("./{wasm_name}");
   if (!wasmResp.ok) {{
     throw new Error(`Failed loading {wasm_name}: ${{wasmResp.status}}`);
@@ -453,6 +485,9 @@ async function boot() {{
   const lvl = writeStr("floor_01_hub");
   const world = ex.aetheria_create_world(lvl.ptr, lvl.len, 0xae74e21a, 0x00000001, 120);
   ex.aetheria_dealloc(lvl.ptr, lvl.len);
+  if (!(world >= 1)) {{
+    throw new Error(`Failed creating world (handle=${{world}})`);
+  }}
 
   const keys = new Set();
   window.addEventListener("keydown", (e) => keys.add(e.code));
@@ -474,7 +509,7 @@ async function boot() {{
     last = now;
     while (acc >= TICK_MS) {{
       const {{ mx, my, btn }} = sampleInput();
-      ex.aetheria_step(world, 1, mx, my, 1.0, 0.0, btn);
+      ex.aetheria_step(world, mx, my, 32767, 0, btn, 1);
       acc -= TICK_MS;
     }}
     const len = ex.aetheria_render_rgba(world, WIDTH, HEIGHT, LAYER_WORLD);
@@ -486,7 +521,6 @@ async function boot() {{
     requestAnimationFrame(frame);
   }}
 
-  window.__AETHERIA_RELEASE__ = manifest;
   requestAnimationFrame(frame);
 }}
 

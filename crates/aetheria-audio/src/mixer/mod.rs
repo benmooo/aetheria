@@ -7,6 +7,7 @@
 
 mod mixer_impl;
 mod streaming_ops;
+mod synth_ops;
 #[cfg(test)]
 mod tests;
 mod types;

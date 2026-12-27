@@ -319,6 +319,7 @@ fn unsolvable_boundary_conflict_returns_unsolved_output() {
 #[test]
 fn unsolvable_adjacency_exhausts_backtracks_deterministically() {
     // Every tile forbids every neighbor, so no 2x2 grid can exist.
+    // Initial arc consistency prunes a neighbor domain to empty before search.
     let config = Wfc2DConfig {
         width: 2,
         height: 2,
@@ -335,8 +336,8 @@ fn unsolvable_adjacency_exhausts_backtracks_deterministically() {
     assert!(!out.solved);
     assert_eq!(out.tiles, vec![String::new(); 4]);
     assert_eq!(out.walkable_count, 0);
-    assert!(out.backtracks > 0);
-    assert!(out.backtracks <= config.max_backtracks);
+    assert_eq!(out.backtracks, 0);
+    assert_eq!(out.iterations, 0);
     assert_hash_shape(&out.hash);
     assert_eq!(out, Wfc2D::generate(&config).expect("repeat"));
 
@@ -569,4 +570,58 @@ fn hash_is_stable_and_sensitive_to_dimensions_seed_and_tiles() {
     let wider = Wfc2D::generate(&other_width).expect("wider");
     assert_ne!(out.hash, wider.hash);
     assert_hash_shape(&wider.hash);
+}
+
+#[test]
+fn initial_arc_consistency_prunes_impossible_support_without_boundary() {
+    let config = Wfc2DConfig {
+        width: 2,
+        height: 1,
+        seed: 0,
+        max_backtracks: 0,
+        boundary: None,
+        rules: vec![rule("x", &["x"], &[], &["x"], &["x"], 1, true)],
+    };
+    let out = Wfc2D::generate(&config).expect("unsolved is Ok");
+    assert!(!out.solved);
+    assert_eq!(out.iterations, 0);
+    assert_eq!(out.backtracks, 0);
+    assert_eq!(out.tiles, vec![String::new(); 2]);
+    assert_eq!(out.walkable_count, 0);
+    assert_hash_shape(&out.hash);
+    assert_eq!(out, Wfc2D::generate(&config).expect("repeat"));
+
+    // A valid rule set with no boundary still solves deterministically and validly.
+    let valid = Wfc2DConfig {
+        width: 2,
+        height: 2,
+        seed: 9,
+        max_backtracks: 0,
+        boundary: None,
+        rules: vec![rule("x", &["x"], &["x"], &["x"], &["x"], 1, true)],
+    };
+    let out = Wfc2D::generate(&valid).expect("valid config solves");
+    assert!(out.solved);
+    assert_eq!(out.tiles, vec!["x".to_string(); 4]);
+    assert_grid_valid(&valid, &out);
+    assert_eq!(out, Wfc2D::generate(&valid).expect("repeat"));
+}
+
+#[test]
+fn initial_arc_consistency_does_not_prune_missing_out_of_bounds_edge() {
+    // Empty north support must not prune the cell when no north neighbor exists.
+    let config = Wfc2DConfig {
+        width: 1,
+        height: 1,
+        seed: 0,
+        max_backtracks: 0,
+        boundary: None,
+        rules: vec![rule("x", &[], &["x"], &["x"], &["x"], 1, true)],
+    };
+    let out = Wfc2D::generate(&config).expect("1x1 solves");
+    assert!(out.solved);
+    assert_eq!(out.tiles, vec!["x".to_string()]);
+    assert_eq!(out.iterations, 0);
+    assert_eq!(out.backtracks, 0);
+    assert_grid_valid(&config, &out);
 }

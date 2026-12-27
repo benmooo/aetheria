@@ -1,5 +1,6 @@
 //! Integration tests for deterministic `.apkg` asset packs and the asset server VFS.
 
+use aetheria_math::StateHash;
 use aetheria_spec::{
     ASSET_PACK_FLAGS, ASSET_PACK_FORMAT_VERSION, ASSET_PACK_MAGIC, AssetHandle, AssetPack,
     AssetPackError, AssetServer, AssetSource, MAX_ASSET_KIND_LEN, MAX_ASSET_PATH_LEN,
@@ -532,4 +533,182 @@ fn asset_server_load_pack_can_replace_existing_state() {
     assert_eq!(stats.reload_count, 0);
     assert_eq!(stats.invalidation_count, 1);
     assert_eq!(stats.entry_count, 2);
+}
+
+#[test]
+fn from_entries_matches_repeated_insert_bit_for_bit() {
+    let sources = vec![
+        AssetSource::new("a.txt", b"shared".to_vec()).with_kind("text"),
+        AssetSource::new("dir/b.bin", b"shared".to_vec()).with_kind("data"),
+        AssetSource::new("keep.txt", b"shared".to_vec()),
+        AssetSource::new("a.txt", b"override-unique".to_vec()).with_kind("text2"),
+        AssetSource::new("c.txt", b"transient".to_vec()),
+        AssetSource::new("c.txt", b"final".to_vec()).with_kind("final-kind"),
+        AssetSource::new("empty.dat", Vec::new()),
+        AssetSource::new("dir/b.bin", b"final".to_vec()).with_kind("binary"),
+    ];
+    let batched = AssetPack::from_entries(sources.clone()).unwrap();
+    let mut repeated = AssetPack::new();
+    for source in &sources {
+        repeated
+            .insert(&source.path, source.kind.as_deref(), &source.bytes)
+            .unwrap();
+    }
+
+    assert_eq!(batched.len(), repeated.len());
+    assert_eq!(batched.blob_count(), repeated.blob_count());
+    assert_eq!(batched.total_entry_bytes(), repeated.total_entry_bytes());
+    assert_eq!(batched.total_blob_bytes(), repeated.total_blob_bytes());
+    assert_eq!(
+        batched.entries().collect::<Vec<_>>(),
+        repeated.entries().collect::<Vec<_>>()
+    );
+    assert_eq!(batched.encode(), repeated.encode());
+    assert_eq!(batched.pack_hash(), repeated.pack_hash());
+    assert_eq!(batched, repeated);
+
+    assert_eq!(batched.len(), 5);
+    assert_eq!(batched.blob_count(), 4);
+    let transient_hash = StateHash::from(blake3::hash(b"transient"));
+    assert_eq!(batched.blob(transient_hash), None);
+    assert_eq!(repeated.blob(transient_hash), None);
+    assert_eq!(batched.get("a.txt"), Some(&b"override-unique"[..]));
+    assert_eq!(
+        batched.entry("a.txt").unwrap().kind.as_deref(),
+        Some("text2")
+    );
+    assert_eq!(batched.get("keep.txt"), Some(&b"shared"[..]));
+    assert_eq!(batched.get("c.txt"), batched.get("dir/b.bin"));
+
+    let decoded = AssetPack::decode(&batched.encode()).unwrap();
+    assert_eq!(decoded, batched);
+    assert_eq!(decoded.pack_hash(), batched.pack_hash());
+}
+
+#[test]
+fn from_entries_error_cases_match_repeated_insert() {
+    let invalid_path_sources = vec![
+        AssetSource::new("ok.txt", b"ok".to_vec()),
+        AssetSource::new("../escape.txt", b"bad".to_vec()),
+    ];
+    let batch_err = AssetPack::from_entries(invalid_path_sources.clone()).unwrap_err();
+    let mut repeated = AssetPack::new();
+    repeated.insert("ok.txt", None, b"ok").unwrap();
+    let insert_err = repeated.insert("../escape.txt", None, b"bad").unwrap_err();
+    assert_eq!(batch_err, insert_err);
+    assert!(matches!(batch_err, AssetPackError::InvalidPath { .. }));
+
+    let invalid_kind_sources = vec![
+        AssetSource::new("ok.txt", b"ok".to_vec()).with_kind("text"),
+        AssetSource::new("other.txt", b"bad".to_vec()).with_kind("bad\nkind"),
+    ];
+    let batch_err = AssetPack::from_entries(invalid_kind_sources).unwrap_err();
+    let mut repeated = AssetPack::new();
+    repeated.insert("ok.txt", Some("text"), b"ok").unwrap();
+    let insert_err = repeated
+        .insert("other.txt", Some("bad\nkind"), b"bad")
+        .unwrap_err();
+    assert_eq!(batch_err, insert_err);
+    assert!(matches!(batch_err, AssetPackError::InvalidKind { .. }));
+
+    // Duplicate path: last writer wins and the old payload is pruned.
+    let pack = AssetPack::from_entries([
+        AssetSource::new("dup.txt", b"one".to_vec()),
+        AssetSource::new("dup.txt", b"two".to_vec()).with_kind("k"),
+    ])
+    .unwrap();
+    assert_eq!(pack.len(), 1);
+    assert_eq!(pack.blob_count(), 1);
+    assert_eq!(pack.get("dup.txt"), Some(&b"two"[..]));
+    assert_eq!(pack.entry("dup.txt").unwrap().kind.as_deref(), Some("k"));
+    let old_hash = StateHash::from(blake3::hash(b"one"));
+    assert_eq!(pack.blob(old_hash), None);
+}
+
+#[test]
+fn from_entries_handles_large_pack_and_is_order_independent() {
+    let sources: Vec<AssetSource> = (0..500)
+        .map(|i| {
+            AssetSource::new(
+                format!("textures/terrain/tile_{i:04}.bin"),
+                format!("payload-{i}").into_bytes(),
+            )
+            .with_kind(if i % 2 == 0 { "texture" } else { "data" })
+        })
+        .collect();
+    let forward = AssetPack::from_entries(sources.clone()).unwrap();
+    let reversed = AssetPack::from_entries(sources.into_iter().rev()).unwrap();
+    assert_eq!(forward.len(), 500);
+    assert_eq!(forward.blob_count(), 500);
+    assert_eq!(forward.encode(), reversed.encode());
+    assert_eq!(forward.pack_hash(), reversed.pack_hash());
+
+    let encoded = forward.encode();
+    let decoded = AssetPack::decode(&encoded).unwrap();
+    assert_eq!(decoded, forward);
+    assert_eq!(decoded.encode(), encoded);
+}
+
+#[test]
+fn asset_server_reload_entry_identical_reload_preserves_pack_bytes_and_handles() {
+    let pack = AssetPack::from_entries([
+        AssetSource::new("a.txt", b"alpha".to_vec()).with_kind("text"),
+        AssetSource::new("b.txt", b"beta".to_vec()),
+    ])
+    .unwrap();
+    let mut server = AssetServer::with_pack(pack);
+    let handle = server.handle_for_path("a.txt").unwrap();
+    let before_hash = server.pack().pack_hash();
+    let before_bytes = server.pack().encode();
+    let before_stats = server.stats();
+
+    // Identical reload keeps pack bytes, hash, generation, and handle unchanged.
+    let same = server.reload_entry("a.txt", b"alpha").unwrap();
+    assert_eq!(same, handle);
+    assert_eq!(server.pack().pack_hash(), before_hash);
+    assert_eq!(server.pack().encode(), before_bytes);
+    assert_eq!(server.generation("a.txt"), Some(1));
+    assert!(server.is_valid(handle));
+    let stats = server.stats();
+    assert_eq!(stats.revision, before_stats.revision + 1);
+    assert_eq!(stats.reload_count, before_stats.reload_count + 1);
+    assert_eq!(stats.invalidation_count, before_stats.invalidation_count);
+    assert_eq!(stats.entry_count, before_stats.entry_count);
+    assert_eq!(stats.blob_count, before_stats.blob_count);
+
+    // Missing path errors without touching state or counters.
+    let err = server.reload_entry("missing.txt", b"x").unwrap_err();
+    assert_eq!(err, AssetPackError::MissingEntry("missing.txt".to_string()));
+    assert_eq!(server.stats(), stats);
+    assert_eq!(server.pack().encode(), before_bytes);
+
+    // Changed reload replaces content, bumps generation, and prunes the old blob.
+    let new_handle = server.reload_entry("a.txt", b"beta").unwrap();
+    assert_eq!(new_handle.generation(), 2);
+    assert_ne!(new_handle.content_hash(), handle.content_hash());
+    assert!(!server.is_valid(handle));
+    assert!(server.is_valid(new_handle));
+    assert_eq!(server.read_path("a.txt"), Some(&b"beta"[..]));
+    assert_eq!(server.resolve(new_handle).unwrap().kind, Some("text"));
+    assert_eq!(
+        server.pack().entry("a.txt").unwrap().hash,
+        server.pack().entry("b.txt").unwrap().hash
+    );
+    assert_eq!(server.stats().blob_count, 1);
+    assert_eq!(
+        server.pack().blob(StateHash::from(blake3::hash(b"alpha"))),
+        None
+    );
+    assert_ne!(server.pack().pack_hash(), before_hash);
+    let encoded = server.pack().encode();
+    assert_eq!(AssetPack::decode(&encoded).unwrap(), *server.pack());
+
+    let stats = server.stats();
+    assert_eq!(stats.revision, before_stats.revision + 2);
+    assert_eq!(stats.reload_count, before_stats.reload_count + 2);
+    assert_eq!(
+        stats.invalidation_count,
+        before_stats.invalidation_count + 1
+    );
+    assert_eq!(stats.total_blob_bytes, 4);
 }

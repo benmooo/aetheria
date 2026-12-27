@@ -124,8 +124,10 @@ impl AssetPack {
     {
         let mut pack = Self::new();
         for source in entries {
-            pack.insert(&source.path, source.kind.as_deref(), &source.bytes)?;
+            pack.insert_validated_no_rehash(&source.path, source.kind.as_deref(), &source.bytes)?;
         }
+        pack.prune_unreferenced_blobs();
+        pack.recompute_pack_hash();
         Ok(pack)
     }
 
@@ -134,6 +136,18 @@ impl AssetPack {
     /// Identical payloads share a single stored blob. Replacing or removing content prunes
     /// blobs that are no longer referenced so the canonical encoding stays minimal.
     pub fn insert(
+        &mut self,
+        path: &str,
+        kind: Option<&str>,
+        bytes: &[u8],
+    ) -> Result<StateHash, AssetPackError> {
+        let hash = self.insert_validated_no_rehash(path, kind, bytes)?;
+        self.prune_unreferenced_blobs();
+        self.recompute_pack_hash();
+        Ok(hash)
+    }
+
+    fn insert_validated_no_rehash(
         &mut self,
         path: &str,
         kind: Option<&str>,
@@ -172,8 +186,6 @@ impl AssetPack {
                 size,
             },
         );
-        self.prune_unreferenced_blobs();
-        self.recompute_pack_hash();
         Ok(hash)
     }
 

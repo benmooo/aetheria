@@ -444,3 +444,58 @@ fn stats_reflect_runs_and_singles() {
 
     assert!(ReplayDeltaCodec::encoded_stats(b"bad").is_err());
 }
+
+#[test]
+fn multiplayer_identical_payloads_round_trip_player_ids() {
+    let inputs: Vec<ReplayInputEntryV2> = (0..20_u64)
+        .flat_map(|tick| {
+            [0_u8, 1_u8]
+                .into_iter()
+                .map(move |player_id| entry(tick + 1, player_id, 0, 0, 0, 0, 0))
+        })
+        .collect();
+    let log = ReplayLogV2 {
+        total_ticks: 20,
+        inputs: inputs.clone(),
+        ..ReplayLogV2::default()
+    };
+
+    let encoded = encode_replay_delta(&log).expect("encode");
+    let decoded = decode_replay_delta(&encoded).expect("decode");
+    assert_eq!(decoded, log);
+    assert_eq!(decoded.inputs, inputs);
+    for (decoded_row, expected) in decoded.inputs.iter().zip(&inputs) {
+        assert_eq!(decoded_row.player_id, expected.player_id);
+        assert_eq!(decoded_row.tick, expected.tick);
+    }
+
+    // No run token may span rows belonging to different players.
+    let stats = ReplayDeltaCodec::encoded_stats(&encoded).expect("stats");
+    assert_eq!(stats.input_count, inputs.len());
+    assert_eq!(stats.run_count, 0, "cross-player rows must not form runs");
+}
+
+#[test]
+fn same_player_constant_stride_runs_still_use_run_tokens() {
+    let inputs: Vec<ReplayInputEntryV2> = (0..1000_u64)
+        .map(|step| entry(5 + step * 3, 2, 1, -1, 1234, -4321, 0x0002_0004))
+        .collect();
+    let log = ReplayLogV2 {
+        total_ticks: 5 + 999 * 3,
+        inputs,
+        ..ReplayLogV2::default()
+    };
+
+    let encoded = encode_replay_delta(&log).expect("encode");
+    let decoded = decode_replay_delta(&encoded).expect("decode");
+    assert_eq!(decoded, log);
+
+    let stats = ReplayDeltaCodec::encoded_stats(&encoded).expect("stats");
+    assert_eq!(stats.input_count, log.inputs.len());
+    assert!(stats.run_count > 0, "same-player constant stride must RLE");
+    assert!(
+        encoded.len() < 128,
+        "same-player run encoded to {} bytes",
+        encoded.len()
+    );
+}

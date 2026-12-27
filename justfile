@@ -20,6 +20,9 @@ wasm-determinism:
 wasm-budget:
     cargo build --offline --target wasm32-unknown-unknown --release -p aetheria-wasm && node scripts/verify_wasm_determinism.mjs
 
+web-boot-smoke:
+    cargo build --offline --target wasm32-unknown-unknown --release -p aetheria-wasm && node scripts/verify_web_bundle_boot.mjs
+
 perf-budget:
     cargo test --offline -p aetheria-blueprint --test perf_budget
 

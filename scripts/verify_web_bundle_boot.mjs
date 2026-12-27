@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
+import { createContext, Script } from "node:vm";
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = dirname(SCRIPT_DIR);
@@ -230,7 +231,18 @@ function verifyBundleFiles(bundleDir) {
   const entryCount = apkg.readUInt32LE(12);
   assert(blobCount >= 1, "assets.apkg must contain at least one blob");
   assert(entryCount >= 1, "assets.apkg must contain at least one entry");
-  return { manifest, apkg };
+
+  const runtimeSource = readFileSync(join(bundleDir, "runtime.js"), "utf8");
+  assert(runtimeSource.includes("assets.apkg"), "runtime.js must reference/fetch assets.apkg");
+  assert(
+    runtimeSource.includes("aetheria_step(world, mx, my, 32767, 0, btn, 1)"),
+    "runtime.js must call aetheria_step with the real WASM ABI argument order",
+  );
+  assert(
+    !runtimeSource.includes("aetheria_step(world, 1, mx, my"),
+    "runtime.js must not use the broken aetheria_step argument order",
+  );
+  return { manifest, apkg, runtimeSource };
 }
 
 async function bootSmoke(bundleDir) {
@@ -358,6 +370,176 @@ async function bootSmoke(bundleDir) {
   }
 }
 
+async function runtimeJsSmoke(bundleDir) {
+  const { manifest, apkg, runtimeSource } = verifyBundleFiles(bundleDir);
+
+  const makeResponse = (url) => {
+    const name = String(url).replace(/^\.\//, "");
+    const allowed = ["release_manifest.json", "aetheria_player.wasm", "assets.apkg"];
+    if (!allowed.includes(name)) {
+      return {
+        ok: false,
+        status: 404,
+        json: async () => {
+          throw new Error(`unexpected fetch json: ${url}`);
+        },
+        arrayBuffer: async () => {
+          throw new Error(`unexpected fetch arrayBuffer: ${url}`);
+        },
+      };
+    }
+    const file = join(bundleDir, name);
+    assert(existsSync(file), `runtime.js fetched missing bundle file: ${name}`);
+    return {
+      ok: true,
+      status: 200,
+      json: async () => JSON.parse(readFileSync(file, "utf8")),
+      arrayBuffer: async () => {
+        const buf = readFileSync(file);
+        const copy = new Uint8Array(buf.byteLength);
+        copy.set(buf);
+        return copy.buffer;
+      },
+    };
+  };
+
+  let putImageDataCalls = 0;
+  let lastImageData = null;
+  const canvas = {
+    getContext(kind) {
+      assert(kind === "2d", `unexpected canvas context kind: ${kind}`);
+      return {
+        createImageData(w, h) {
+          return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) };
+        },
+        putImageData(img) {
+          putImageDataCalls += 1;
+          lastImageData = img;
+        },
+      };
+    },
+  };
+
+  let pendingFrame = null;
+  let nowMs = 0;
+  const consoleErrors = [];
+  let stepCalls = 0;
+  let lastStepArgs = null;
+
+  const wasmMock = {
+    Memory: WebAssembly.Memory,
+    Module: WebAssembly.Module,
+    Instance: WebAssembly.Instance,
+    async instantiate(bytes, imports) {
+      const res = await WebAssembly.instantiate(bytes, imports);
+      const raw = res.instance.exports;
+      const wrapped = {};
+      for (const key of Object.keys(raw)) {
+        if (key === "aetheria_step") {
+          wrapped[key] = (...args) => {
+            stepCalls += 1;
+            lastStepArgs = args;
+            return raw[key](...args);
+          };
+        } else {
+          wrapped[key] = raw[key];
+        }
+      }
+      return { module: res.module, instance: { exports: wrapped } };
+    },
+  };
+
+  const windowMock = { addEventListener() {}, __AETHERIA_RELEASE__: undefined };
+  const sandbox = {
+    window: windowMock,
+    document: {
+      getElementById(id) {
+        assert(id === "aetheria-canvas", `unexpected getElementById: ${id}`);
+        return canvas;
+      },
+    },
+    fetch: async (url) => makeResponse(url),
+    console: {
+      log() {},
+      warn: (...args) => consoleErrors.push(`warn: ${args.join(" ")}`),
+      error: (...args) => consoleErrors.push(`error: ${args.join(" ")}`),
+    },
+    performance: { now: () => nowMs },
+    requestAnimationFrame(cb) {
+      pendingFrame = cb;
+    },
+    TextEncoder,
+    TextDecoder,
+    Uint8Array,
+    Uint8ClampedArray,
+    DataView,
+    WebAssembly: wasmMock,
+    ArrayBuffer,
+    Math,
+    Set,
+    Promise,
+  };
+
+  const context = createContext(sandbox);
+  new Script(runtimeSource, { filename: "runtime.js" }).runInContext(context);
+
+  const deadline = Date.now() + 2000;
+  while (!pendingFrame) {
+    if (consoleErrors.length > 0) {
+      throw new Error(`runtime.js boot logged: ${consoleErrors.join("; ")}`);
+    }
+    if (Date.now() >= deadline) {
+      throw new Error("runtime.js boot timed out before requesting a frame");
+    }
+    await new Promise((r) => setTimeout(r, 10));
+  }
+
+  const release = windowMock.__AETHERIA_RELEASE__;
+  assert(release && typeof release === "object", "window.__AETHERIA_RELEASE__ was not set");
+  assert(release.spec_hash === manifest.spec_hash, "release does not expose loaded manifest");
+  assert(release.apkg && typeof release.apkg === "object", "release.apkg missing");
+  assert(release.apkg.version === 1, `release.apkg.version expected 1, got ${release.apkg.version}`);
+  assert(
+    release.apkg.bytes === apkg.length,
+    `release.apkg.bytes expected ${apkg.length}, got ${release.apkg.bytes}`,
+  );
+  assert(release.apkg.entries >= 1, "release.apkg.entries must be >= 1");
+  assert(release.apkg.blobs >= 1, "release.apkg.blobs must be >= 1");
+
+  const firstFrame = pendingFrame;
+  pendingFrame = null;
+  firstFrame(100);
+  assert(typeof pendingFrame === "function", "frame did not re-register requestAnimationFrame");
+  assert(stepCalls >= 1, "runtime.js frame did not advance any ticks");
+  assert(lastStepArgs && lastStepArgs.length === 7, "aetheria_step argument count mismatch");
+  assert(
+    lastStepArgs[3] === 32767 && lastStepArgs[4] === 0 && lastStepArgs[6] === 1,
+    `aetheria_step arguments do not match real ABI: ${JSON.stringify(lastStepArgs)}`,
+  );
+  assert(putImageDataCalls >= 1, "runtime.js frame did not call putImageData");
+  assert(
+    lastImageData && lastImageData.width === 640 && lastImageData.height === 360,
+    "runtime.js rendered frame has unexpected dimensions",
+  );
+  const pixels = lastImageData.data;
+  let nonZeroBytes = 0;
+  let nonZeroPixels = 0;
+  for (let i = 0; i < pixels.length; i += 4) {
+    for (let j = 0; j < 4; j++) if (pixels[i + j] !== 0) nonZeroBytes += 1;
+    if (pixels[i] || pixels[i + 1] || pixels[i + 2] || pixels[i + 3]) nonZeroPixels += 1;
+  }
+  assert(nonZeroPixels > 0, "runtime.js rendered RGBA frame is entirely zero");
+  assert(consoleErrors.length === 0, `runtime.js logged: ${consoleErrors.join("; ")}`);
+
+  return {
+    stepCalls,
+    putImageDataCalls,
+    nonZeroBytes,
+    nonZeroPixels,
+    apkg: release.apkg,
+  };
+}
+
 async function main(argv = process.argv.slice(2)) {
   const opts = parseArgs(argv);
   if (opts.help) {
@@ -383,6 +565,7 @@ async function main(argv = process.argv.slice(2)) {
     }
 
     const result = await bootSmoke(bundleDir);
+    const harness = await runtimeJsSmoke(bundleDir);
     console.log(
       [
         "Web bundle boot smoke PASSED",
@@ -392,6 +575,8 @@ async function main(argv = process.argv.slice(2)) {
         `  ticks: ${result.finalTick} (${result.distinctHashes} distinct hashes)`,
         `  render: 64x36 RGBA OK`,
         `  final hash: ${result.finalHash}`,
+        `  runtime.js harness: boot ok, 1 frame, ${harness.stepCalls} ticks, putImageData x${harness.putImageDataCalls}, nonzero pixels ${harness.nonZeroPixels}`,
+        `  runtime metadata: apkg v${harness.apkg.version} ${harness.apkg.bytes} bytes (${harness.apkg.entries} entries, ${harness.apkg.blobs} blobs)`,
       ].join("\n"),
     );
   } finally {

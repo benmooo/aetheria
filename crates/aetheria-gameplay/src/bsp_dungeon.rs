@@ -279,6 +279,12 @@ struct Rect {
     h: u32,
 }
 
+impl Rect {
+    const fn new(x: u32, y: u32, w: u32, h: u32) -> Self {
+        Self { x, y, w, h }
+    }
+}
+
 struct TreeNode {
     rect: Rect,
     left: Option<usize>,
@@ -298,12 +304,7 @@ struct BspBuilder {
 impl BspBuilder {
     fn new(config: &BspDungeonConfig) -> Self {
         let len = (config.width as usize) * (config.height as usize);
-        let root = Rect {
-            x: 0,
-            y: 0,
-            w: config.width,
-            h: config.height,
-        };
+        let root = Rect::new(0, 0, config.width, config.height);
         Self {
             rng: SplitMix64::new(config.seed),
             width: config.width,
@@ -325,6 +326,7 @@ impl BspBuilder {
         self.sort_rooms();
         self.carve_rooms();
         let _ = self.connect_node(0);
+        self.place_doors();
         let entry = self
             .rooms
             .first()
@@ -374,35 +376,15 @@ impl BspBuilder {
             let min = config.min_leaf_size;
             let offset = self.rng.range(min, rect.w - min);
             (
-                Rect {
-                    x: rect.x,
-                    y: rect.y,
-                    w: offset,
-                    h: rect.h,
-                },
-                Rect {
-                    x: rect.x + offset,
-                    y: rect.y,
-                    w: rect.w - offset,
-                    h: rect.h,
-                },
+                Rect::new(rect.x, rect.y, offset, rect.h),
+                Rect::new(rect.x + offset, rect.y, rect.w - offset, rect.h),
             )
         } else {
             let min = config.min_leaf_size;
             let offset = self.rng.range(min, rect.h - min);
             (
-                Rect {
-                    x: rect.x,
-                    y: rect.y,
-                    w: rect.w,
-                    h: offset,
-                },
-                Rect {
-                    x: rect.x,
-                    y: rect.y + offset,
-                    w: rect.w,
-                    h: rect.h - offset,
-                },
+                Rect::new(rect.x, rect.y, rect.w, offset),
+                Rect::new(rect.x, rect.y + offset, rect.w, rect.h - offset),
             )
         };
         let left_idx = self.nodes.len();
@@ -533,6 +515,33 @@ impl BspBuilder {
             to_room,
             waypoints,
         });
+    }
+
+    fn place_doors(&mut self) {
+        let w = self.width as usize;
+        let h = self.tiles.len() / w;
+        let at = |x: isize, y: isize, tile: BspTile| {
+            (x >= 0 && y >= 0 && x < w as isize && y < h as isize)
+                .then(|| self.tiles[y as usize * w + x as usize] == tile)
+                .is_some_and(|matches| matches)
+        };
+        let mut doors = Vec::new();
+        for (idx, &tile) in self.tiles.iter().enumerate() {
+            let (x, y) = ((idx % w) as isize, (idx / w) as isize);
+            if tile != BspTile::Corridor {
+                continue;
+            }
+            let (fl, fr) = (at(x - 1, y, BspTile::Floor), at(x + 1, y, BspTile::Floor));
+            let (fu, fd) = (at(x, y - 1, BspTile::Floor), at(x, y + 1, BspTile::Floor));
+            let (wl, wr) = (at(x - 1, y, BspTile::Wall), at(x + 1, y, BspTile::Wall));
+            let (wu, wd) = (at(x, y - 1, BspTile::Wall), at(x, y + 1, BspTile::Wall));
+            if ((fl != fr) && wu && wd) || ((fu != fd) && wl && wr) {
+                doors.push(idx);
+            }
+        }
+        for idx in doors {
+            self.tiles[idx] = BspTile::Door;
+        }
     }
 }
 

@@ -163,16 +163,25 @@ impl AssetServer {
         };
         let old_hash = existing.hash;
         let kind = existing.kind.clone();
-        let current_generation = self.generations.get(path).copied().unwrap_or(1);
-        let mut candidate = self.pack.clone();
-        let new_hash = candidate.insert(path, kind.as_deref(), bytes)?;
+        let max_payload = u32::MAX as usize;
+        if bytes.len() > max_payload {
+            return Err(AssetPackError::AssetTooLarge {
+                path: path.to_string(),
+                size: bytes.len(),
+                limit: max_payload,
+            });
+        }
+        let new_hash = StateHash::from(blake3::hash(bytes));
         let changed = new_hash != old_hash;
+        if changed {
+            self.pack.insert(path, kind.as_deref(), bytes)?;
+        }
+        let current_generation = self.generations.get(path).copied().unwrap_or(1);
         let new_generation = if changed {
             current_generation.saturating_add(1)
         } else {
             current_generation
         };
-        self.pack = candidate;
         self.generations.insert(path.to_string(), new_generation);
         self.revision = self.revision.saturating_add(1);
         self.reload_count = self.reload_count.saturating_add(1);
