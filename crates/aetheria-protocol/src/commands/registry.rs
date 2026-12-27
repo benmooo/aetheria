@@ -315,6 +315,22 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         false,
         "Validate and merge distributed bot farm shard results into a canonical PlaytestReport."
     ),
+    cmd_meta!(
+        "verify",
+        "verify.bisect",
+        "aetheria_verify_bisect",
+        Capability::Verify,
+        false,
+        "Logarithmic bisection locating the first invariant violation or hash divergence tick."
+    ),
+    cmd_meta!(
+        "verify",
+        "verify.branch_compare",
+        "aetheria_verify_branch_compare",
+        Capability::Verify,
+        false,
+        "Fork two replay branches at a tick and compare hashes, events, and metric deltas."
+    ),
     // perceive (3)
     cmd_meta!(
         "perceive",
@@ -453,6 +469,24 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         Capability::Verify,
         false,
         "Capture opt-in sim/render spans to Perfetto/speedscope *.trace.json and percentile summary."
+    ),
+    // pcg (1) — Deterministic procedural content generation
+    cmd_meta!(
+        "pcg",
+        "pcg.generate",
+        "aetheria_pcg_generate",
+        Capability::Read,
+        false,
+        "Generate deterministic WFC or BSP dungeon layouts with BFS reachability verification."
+    ),
+    // scene (1) — Atomic multi-entity scene patching
+    cmd_meta!(
+        "scene",
+        "scene.patch",
+        "aetheria_scene_patch",
+        Capability::Mutate,
+        true,
+        "Apply atomic prefab spawn, reparent, transform, and component patches with dry-run diff and invariant preflight."
     ),
     // qa (1) — Protocol QA Audit
     cmd_meta!(

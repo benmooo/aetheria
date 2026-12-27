@@ -117,6 +117,7 @@ impl SessionManager {
                 last_events: Vec::new(),
                 last_violations: Vec::new(),
                 prev_snapshot: None,
+                scene_hierarchy: aetheria_ecs::SceneHierarchy::new(),
             },
         );
 

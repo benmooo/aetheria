@@ -1,6 +1,6 @@
 //! Parameter and result types for `verify.*` commands.
 
-use aetheria_sim::{InputScript, InvariantViolation};
+use aetheria_sim::{InputFrame, InputScript, InvariantViolation, ReplayCheckpoint};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -238,4 +238,95 @@ pub struct VerifyFarmMergeParams {
 pub struct VerifyFarmMergeResult {
     /// Merged canonical `aetheria_verify::PlaytestReport` JSON.
     pub report: Value,
+}
+
+// ---------------------------------------------------------------------------
+// verify.{bisect, branch_compare} (root-cause MCP tools)
+// ---------------------------------------------------------------------------
+
+/// Params for `verify.bisect`.
+///
+/// When `world_id` is omitted, a fresh embedded blueprint simulation is built from
+/// `level_id`/`seed`, making the command usable from a one-shot CLI invocation.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct VerifyBisectParams {
+    /// Optional loaded session identifier (reconstructed from tick 0 when omitted).
+    #[serde(default)]
+    pub world_id: Option<String>,
+    /// Level ID used when `world_id` is omitted (defaults to `"floor_01_benchmark"`).
+    #[serde(default = "default_level_id")]
+    pub level_id: String,
+    /// Deterministic seed used when `world_id` is omitted.
+    #[serde(default = "default_seed")]
+    pub seed: u64,
+    /// Optional input script override; defaults to the session's recorded inputs or empty.
+    #[serde(default)]
+    pub inputs: Option<InputScript>,
+    /// Inclusive lower search bound tick (default `0`).
+    #[serde(default)]
+    pub start_tick: Option<u64>,
+    /// Inclusive upper search bound tick (default: session current tick, or `max_ticks`/`120`).
+    #[serde(default)]
+    pub end_tick: Option<u64>,
+    /// Alias horizon bound used when `end_tick` is omitted (e.g. `verify bisect --max-ticks N`).
+    #[serde(default)]
+    pub max_ticks: Option<u64>,
+    /// Alias horizon bound used when `end_tick` is omitted (e.g. `verify bisect --ticks N`).
+    #[serde(default)]
+    pub ticks: Option<u64>,
+    /// Optional invariant rule ID filter for violation bisection.
+    #[serde(default)]
+    pub rule_id: Option<String>,
+    /// When present, run hash-divergence bisection against these expected checkpoints.
+    #[serde(default)]
+    pub expected_checkpoints: Option<Vec<ReplayCheckpoint>>,
+}
+
+/// Result for `verify.bisect`.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct VerifyBisectResult {
+    /// Deterministic bisection report.
+    pub report: aetheria_verify::BisectReport,
+}
+
+/// Params for `verify.branch_compare`.
+///
+/// When `world_id` is omitted, a fresh embedded blueprint simulation is built from
+/// `level_id`/`seed` and advanced to `fork_tick` with empty inputs.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct VerifyBranchCompareParams {
+    /// Optional loaded session identifier (fork state restored from snapshot/checkpoint ring).
+    #[serde(default)]
+    pub world_id: Option<String>,
+    /// Level ID used when `world_id` is omitted (defaults to `"floor_01_benchmark"`).
+    #[serde(default = "default_level_id")]
+    pub level_id: String,
+    /// Deterministic seed used when `world_id` is omitted.
+    #[serde(default = "default_seed")]
+    pub seed: u64,
+    /// Tick at which both branches fork (default: session current tick, or `0` without a session).
+    #[serde(default)]
+    pub fork_tick: Option<u64>,
+    /// Number of ticks compared after `fork_tick` (default: `ticks`/`max_ticks`/`120`).
+    #[serde(default)]
+    pub horizon_ticks: Option<u64>,
+    /// Alias horizon bound used when `horizon_ticks` is omitted.
+    #[serde(default)]
+    pub ticks: Option<u64>,
+    /// Alias horizon bound used when `horizon_ticks` is omitted.
+    #[serde(default)]
+    pub max_ticks: Option<u64>,
+    /// Per-offset input frames for the baseline branch (one frame per comparison tick).
+    #[serde(default)]
+    pub baseline_inputs: Vec<InputFrame>,
+    /// Per-offset input frames for the counterfactual branch (one frame per comparison tick).
+    #[serde(default)]
+    pub branch_inputs: Vec<InputFrame>,
+}
+
+/// Result for `verify.branch_compare`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct VerifyBranchCompareResult {
+    /// Counterfactual replay branch comparison report.
+    pub report: aetheria_verify::ReplayBranchReport,
 }

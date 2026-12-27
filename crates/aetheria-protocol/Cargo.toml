@@ -19,6 +19,7 @@ aetheria-sim = { workspace = true }
 aetheria-perception = { workspace = true }
 aetheria-verify = { workspace = true }
 aetheria-render = { workspace = true }
+aetheria-gameplay = { workspace = true }
 aetheria-blueprint = { workspace = true }
 aetheria-audio = { workspace = true }
 aetheria-ui = { workspace = true }

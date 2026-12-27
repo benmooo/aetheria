@@ -224,6 +224,7 @@ dependencies = [
  "aetheria-audio",
  "aetheria-blueprint",
  "aetheria-ecs",
+ "aetheria-gameplay",
  "aetheria-math",
  "aetheria-net",
  "aetheria-perception",

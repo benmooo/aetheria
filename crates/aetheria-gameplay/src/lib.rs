@@ -3,6 +3,7 @@
 //! All seven modules are opt-in via [`GameplayModuleConfig`] and composed through
 //! [`GameplayRuntime`] or genre hooks such as [`PlatformerHooks`].
 
+pub mod bsp_dungeon;
 pub mod combat_core;
 pub mod config;
 pub mod crowd;
@@ -16,6 +17,9 @@ pub mod status_effects;
 pub mod timers_hsm;
 pub mod world_flow;
 
+pub use bsp_dungeon::{
+    BspCorridor, BspDungeon, BspDungeonConfig, BspDungeonGenerator, BspPoint, BspRoom, BspTile,
+};
 pub use combat_core::{
     Aabb2D, CombatCoreConfig, DamageResult, DamageSpec, Hitbox, HitboxOverlap, HitstopState,
     Hurtbox, MULT_SCALE_BP, ProjectileConfig, ProjectileState, ProjectileStepOutcome, SweepHit,

@@ -352,7 +352,7 @@ impl SessionManager {
     }
 }
 
-fn resolve_fork_snapshot(
+pub(super) fn resolve_fork_snapshot(
     session: &WorldSession,
     fork_tick: u64,
 ) -> Result<SimSnapshot, ProtocolError> {
@@ -399,7 +399,7 @@ fn resolve_fork_snapshot(
     sim.capture_snapshot().map_err(ProtocolError::from)
 }
 
-fn spawn_restored_sim(
+pub(super) fn spawn_restored_sim(
     project: &CompiledProject,
     level_id: &str,
     seed: u64,

@@ -21,6 +21,7 @@ pub mod material;
 pub mod prefabs;
 pub mod sprites;
 pub mod tables;
+pub mod wfc;
 
 #[cfg(test)]
 mod tests;
@@ -105,6 +106,7 @@ pub use tables::{
     EnemyDef, EnemyTableFile, LootEntry, LootTableDef, LootTableFile, WeaponDef, WeaponPattern,
     WeaponTableFile,
 };
+pub use wfc::{Wfc2D, Wfc2DConfig, Wfc2DOutput, WfcError, WfcTileRule};
 
 /// Returns this crate's canonical workspace name.
 pub const fn crate_name() -> &'static str {

@@ -4,9 +4,11 @@
 
 mod audio_ui_params;
 mod batch_trace_params;
+mod pcg_params;
 mod perceive_params;
 mod qa_spec_query_params;
 mod registry;
+mod scene_patch_params;
 mod schemas;
 mod sim_params;
 mod spec_params;
@@ -21,6 +23,9 @@ pub use batch_trace_params::{
     BatchCommandItem, BatchCommandResult, BatchItemOutcome, WorldBatchParams, WorldTraceParams,
     WorldTraceResult,
 };
+pub use pcg_params::{
+    PcgGenerateParams, PcgGenerateResult, PcgGenerationMetadata, PcgReachability,
+};
 pub use perceive_params::{
     PerceiveDiffParams, PerceiveDiffResult, PerceiveDigestParams, PerceiveDigestResult,
     PerceiveFrameParams, PerceiveFrameResult, SliceCompareParams, SliceCompareResult,
@@ -32,6 +37,10 @@ pub use qa_spec_query_params::{
     WorldQueryFilter, WorldQueryFilteredParams, WorldQueryFilteredResult,
 };
 pub use registry::{COMMAND_CATALOG, CommandMeta, command_catalog, lookup_command};
+pub use scene_patch_params::{
+    SceneEntityDiff, ScenePatchDiff, ScenePatchOp, ScenePatchParams, ScenePatchPreflight,
+    ScenePatchResult, SceneReparentRecord,
+};
 pub use schemas::command_schemas;
 pub use sim_params::{
     DiffModeWire, EntityDespawnParams, EntityDespawnResult, EntityInspectParams,
@@ -56,6 +65,7 @@ pub use ui_inspect_params::{
     UiTextInputSpec, UiWidgetAction,
 };
 pub use verify_params::{
+    VerifyBisectParams, VerifyBisectResult, VerifyBranchCompareParams, VerifyBranchCompareResult,
     VerifyFarmMergeParams, VerifyFarmMergeResult, VerifyFarmShardParams, VerifyFarmShardResult,
     VerifyInvariantsParams, VerifyInvariantsResult, VerifyMinimizeParams, VerifyMinimizeResult,
     VerifyPlaytestParams, VerifyPlaytestResult, VerifyReachabilityParams, VerifyReachabilityResult,

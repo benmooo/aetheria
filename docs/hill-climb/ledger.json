@@ -1112,6 +1112,68 @@
           "loc": 600
         }
       }
+    },
+    {
+      "spin": 18,
+      "rubricVersion": 5,
+      "timestamp": "2026-12-27T13:20:20.144Z",
+      "summary": "Spin 18 (Rubric v5 80/100): deterministic Wfc2D + BspDungeonGenerator with pcg.generate reachability, first-class verify.bisect/verify.branch_compare MCP root-cause commands, and semantic scene.patch with dry-run diff + invariant preflight",
+      "score": 80,
+      "maxScore": 100,
+      "delta": 25,
+      "pillars": [
+        {
+          "id": 1,
+          "name": "Lightweight Modularity & Runtime Hygiene",
+          "earned": 10,
+          "max": 10
+        },
+        {
+          "id": 2,
+          "name": "Production Asset Packs, Compound Physics & Crowd Steering",
+          "earned": 20,
+          "max": 20
+        },
+        {
+          "id": 3,
+          "name": "2D Skeletal Animation, Custom Materials, Interactive UI & Audio Graph",
+          "earned": 25,
+          "max": 25
+        },
+        {
+          "id": 4,
+          "name": "AI-Native PCG, Autonomous Root-Cause MCP & Semantic Scene Patching",
+          "earned": 25,
+          "max": 25
+        },
+        {
+          "id": 5,
+          "name": "Multi-Peer Determinism, Replay Compression & WASM Headroom",
+          "earned": 0,
+          "max": 10
+        },
+        {
+          "id": 6,
+          "name": "Turnkey .apkg Packaging, Headless Boot Smoke & Perf Floor",
+          "earned": 0,
+          "max": 10
+        }
+      ],
+      "qa": {
+        "totalProdFiles": 417,
+        "overTargetCount": 0,
+        "severeCount": 0,
+        "overWarnCount": 0,
+        "excessLoc": 0,
+        "singleFileMonolithCount": 0,
+        "boundaryViolationCount": 0,
+        "unusedWsDepCount": 0,
+        "worstFile": {
+          "path": "crates/aetheria-verify/src/mcp_eval.rs",
+          "crate": "aetheria-verify",
+          "loc": 600
+        }
+      }
     }
   ]
 }

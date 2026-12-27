@@ -5,8 +5,11 @@
 mod audio_ui_ops;
 mod batch_trace_ops;
 mod helpers;
+mod pcg_ops;
 mod perceive_ops;
 mod qa_audit_ops;
+mod root_cause_ops;
+mod scene_patch_ops;
 mod sim_ops;
 mod spec_diff_query_ops;
 mod spec_ops;
@@ -17,6 +20,7 @@ mod verify_ops;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use aetheria_ecs::SceneHierarchy;
 use aetheria_sim::{
     InputScript, InvariantViolation, ReplayCheckpoint, SimEvent, SimSnapshot, SimWorld,
 };
@@ -44,6 +48,7 @@ pub(super) struct WorldSession {
     pub(super) last_events: Vec<SimEvent>,
     pub(super) last_violations: Vec<InvariantViolation>,
     pub(super) prev_snapshot: Option<SimSnapshot>,
+    pub(super) scene_hierarchy: SceneHierarchy,
 }
 
 /// Multi-world deterministic session host (`ADR-0004` §2).
@@ -155,6 +160,12 @@ impl SessionManager {
             "verify.sweep" => to_val(self.verify_sweep(parse_params(params)?)?),
             "verify.farm_shard" => to_val(self.verify_farm_shard(parse_params(params)?)?),
             "verify.farm_merge" => to_val(self.verify_farm_merge(parse_params(params)?)?),
+            "verify.bisect" => to_val(self.verify_bisect(parse_params(params)?)?),
+            "verify.branch_compare" => to_val(self.verify_branch_compare(parse_params(params)?)?),
+            // pcg.*
+            "pcg.generate" => to_val(self.pcg_generate(parse_params(params)?)?),
+            // scene.*
+            "scene.patch" => to_val(self.scene_patch(parse_params(params)?)?),
             // perceive.*
             "perceive.digest" => to_val(self.perceive_digest(parse_params(params)?)?),
             "perceive.frame" => to_val(self.perceive_frame(parse_params(params)?)?),

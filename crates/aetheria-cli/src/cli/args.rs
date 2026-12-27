@@ -156,6 +156,12 @@ pub enum TopCommand {
         #[command(subcommand)]
         command: UiCommand,
     },
+    /// Procedural content generation (`pcg.*`).
+    Pcg {
+        /// PCG subcommand (`generate`).
+        #[command(subcommand)]
+        command: PcgCommand,
+    },
     /// Deterministic PNG/WAV asset ingestion (`asset.*`).
     Asset {
         /// Asset subcommand (`ingest`).
@@ -384,6 +390,50 @@ pub enum UiCommand {
         /// Optional serialized JSON data context string for dynamic bindings.
         #[arg(long)]
         context_json: Option<String>,
+        /// Optional JSON parameters object (flags override matching keys).
+        #[command(flatten)]
+        args: ParamsArg,
+    },
+}
+
+/// Subcommands under `aetheria pcg`.
+#[derive(Subcommand, Debug)]
+pub enum PcgCommand {
+    /// Generate a deterministic WFC or BSP dungeon layout (`pcg.generate`).
+    Generate {
+        /// Generator algorithm (`wfc_2d`/`wfc` or `bsp_dungeon`/`bsp`).
+        #[arg(long)]
+        algorithm: Option<String>,
+        /// Deterministic seed.
+        #[arg(long)]
+        seed: Option<u64>,
+        /// Grid width in cells/tiles.
+        #[arg(long)]
+        width: Option<u32>,
+        /// Grid height in cells/tiles.
+        #[arg(long)]
+        height: Option<u32>,
+        /// Optional WFC boundary tile name.
+        #[arg(long)]
+        boundary: Option<String>,
+        /// Optional WFC maximum backtrack budget.
+        #[arg(long)]
+        max_backtracks: Option<u32>,
+        /// Optional BSP minimum leaf size.
+        #[arg(long)]
+        min_leaf_size: Option<u32>,
+        /// Optional BSP maximum recursion depth.
+        #[arg(long)]
+        max_depth: Option<u32>,
+        /// Optional BSP room margin.
+        #[arg(long)]
+        room_margin: Option<u32>,
+        /// Optional BSP minimum room size.
+        #[arg(long)]
+        min_room_size: Option<u32>,
+        /// Disable BFS reachability verification.
+        #[arg(long)]
+        no_verify_reachability: bool,
         /// Optional JSON parameters object (flags override matching keys).
         #[command(flatten)]
         args: ParamsArg,

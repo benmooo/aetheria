@@ -7,15 +7,17 @@ use serde_json::Value;
 
 use super::{
     AudioInspectParams, EntityDespawnParams, EntityInspectParams, EntityPatchComponentParams,
-    EntityQueryParams, EntitySpawnParams, PerceiveDiffParams, PerceiveDigestParams,
-    PerceiveFrameParams, QaAuditParams, ReplayInspectParams, ReplayRecordParams,
-    ReplayVerifyParams, ScriptInspectParams, ScriptReloadParams, SliceCompareParams,
-    SliceExportParams, SpecDiffParams, SpecGuardrailsParams, SpecReloadParams, SpecSchemaParams,
-    SpecValidateParams, StudioAuditWorktreeParams, UiInspectParams, UiValidateParams,
-    VerifyFarmMergeParams, VerifyFarmShardParams, VerifyInvariantsParams, VerifyMinimizeParams,
-    VerifyPlaytestParams, VerifyReachabilityParams, VerifySweepParams, WorldBatchParams,
-    WorldDiffParams, WorldIdParams, WorldLoadParams, WorldQueryFilteredParams, WorldRewindParams,
-    WorldRunParams, WorldSnapshotParams, WorldStepParams, WorldTraceParams,
+    EntityQueryParams, EntitySpawnParams, PcgGenerateParams, PerceiveDiffParams,
+    PerceiveDigestParams, PerceiveFrameParams, QaAuditParams, ReplayInspectParams,
+    ReplayRecordParams, ReplayVerifyParams, ScenePatchParams, ScriptInspectParams,
+    ScriptReloadParams, SliceCompareParams, SliceExportParams, SpecDiffParams,
+    SpecGuardrailsParams, SpecReloadParams, SpecSchemaParams, SpecValidateParams,
+    StudioAuditWorktreeParams, UiInspectParams, UiValidateParams, VerifyBisectParams,
+    VerifyBranchCompareParams, VerifyFarmMergeParams, VerifyFarmShardParams,
+    VerifyInvariantsParams, VerifyMinimizeParams, VerifyPlaytestParams, VerifyReachabilityParams,
+    VerifySweepParams, WorldBatchParams, WorldDiffParams, WorldIdParams, WorldLoadParams,
+    WorldQueryFilteredParams, WorldRewindParams, WorldRunParams, WorldSnapshotParams,
+    WorldStepParams, WorldTraceParams,
 };
 
 /// Generates a deterministic map of dotted command name -> JSON Schema 2020-12 input schema.
@@ -69,6 +71,8 @@ pub fn command_schemas() -> BTreeMap<String, Value> {
     insert_schema!("verify.sweep", VerifySweepParams);
     insert_schema!("verify.farm_shard", VerifyFarmShardParams);
     insert_schema!("verify.farm_merge", VerifyFarmMergeParams);
+    insert_schema!("verify.bisect", VerifyBisectParams);
+    insert_schema!("verify.branch_compare", VerifyBranchCompareParams);
 
     insert_schema!("perceive.digest", PerceiveDigestParams);
     insert_schema!("perceive.frame", PerceiveFrameParams);
@@ -90,6 +94,8 @@ pub fn command_schemas() -> BTreeMap<String, Value> {
     insert_schema!("net.session", crate::h6_h7::NetSessionParams);
     insert_schema!("build.package", crate::h6_h7::BuildPackageParams);
     insert_schema!("profile.capture", crate::h6_h7::ProfileCaptureParams);
+    insert_schema!("pcg.generate", PcgGenerateParams);
+    insert_schema!("scene.patch", ScenePatchParams);
     insert_schema!("qa.audit", QaAuditParams);
 
     out

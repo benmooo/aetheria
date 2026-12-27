@@ -13,8 +13,8 @@ fn command_catalog_and_json_schema_2020_12_are_complete() {
     let catalog = command_catalog();
     assert_eq!(
         catalog.len(),
-        51,
-        "all 17 namespace tables must be registered"
+        55,
+        "all 19 namespace tables must be registered"
     );
 
     let namespaces: BTreeSet<&str> = catalog.iter().map(|c| c.namespace).collect();
@@ -22,7 +22,7 @@ fn command_catalog_and_json_schema_2020_12_are_complete() {
         namespaces,
         BTreeSet::from([
             "world", "entity", "spec", "script", "replay", "verify", "perceive", "slice", "studio",
-            "audio", "ui", "asset", "bench", "net", "build", "profile", "qa"
+            "audio", "ui", "pcg", "scene", "asset", "bench", "net", "build", "profile", "qa"
         ])
     );
 
@@ -464,7 +464,7 @@ fn end_to_end_jsonrpc_session_workflow() {
     // 11. spec.schema + world.unload
     let schemas = call(&mut mgr, 16, "spec.schema", json!({ "kind": "all" }));
     assert_eq!(schemas["component_schemas"].as_object().unwrap().len(), 16);
-    assert_eq!(schemas["command_schemas"].as_object().unwrap().len(), 51);
+    assert_eq!(schemas["command_schemas"].as_object().unwrap().len(), 55);
 
     let unloaded = call(
         &mut mgr,

@@ -159,6 +159,13 @@ pub fn run_cli(cli: Cli) -> ExitCode {
             &format!("perceive.{action}"),
             &args.params,
         ),
+        TopCommand::Pcg { command } => super::pcg_dispatch::dispatch_pcg_command(
+            &mut sessions,
+            &caps,
+            &cli.project,
+            cli.json,
+            command,
+        ),
         TopCommand::Call { method, args } => run_direct(
             &mut sessions,
             &caps,
