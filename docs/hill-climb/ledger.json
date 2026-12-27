@@ -926,6 +926,68 @@
           "loc": 600
         }
       }
+    },
+    {
+      "spin": 15,
+      "rubricVersion": 4,
+      "timestamp": "2026-12-27T07:54:44.669Z",
+      "summary": "Spin 15 (Rubric v4 100/100 Summit): multi-peer UDP+WebRTC+Spectator soak, CPU p95/p99 + conditional wgpu gpu_bench, turnkey web runtime.js bundle, and Rubric v4 CI/docs sync",
+      "score": 100,
+      "maxScore": 100,
+      "delta": 15,
+      "pillars": [
+        {
+          "id": 1,
+          "name": "Lightweight Modularity & Runtime Reachability",
+          "earned": 15,
+          "max": 15
+        },
+        {
+          "id": 2,
+          "name": "Unified Runtime & 2D Authoring DX",
+          "earned": 20,
+          "max": 20
+        },
+        {
+          "id": 3,
+          "name": "Live Presentation, Text Shaping & Audio Streaming",
+          "earned": 20,
+          "max": 20
+        },
+        {
+          "id": 4,
+          "name": "Live AI-Native Loop & Hot-Reload Daemon",
+          "earned": 25,
+          "max": 25
+        },
+        {
+          "id": 5,
+          "name": "Real-World Networking & WASM Headroom",
+          "earned": 10,
+          "max": 10
+        },
+        {
+          "id": 6,
+          "name": "Benchmarks, Turnkey Packaging & Native CI",
+          "earned": 10,
+          "max": 10
+        }
+      ],
+      "qa": {
+        "totalProdFiles": 389,
+        "overTargetCount": 0,
+        "severeCount": 0,
+        "overWarnCount": 0,
+        "excessLoc": 0,
+        "singleFileMonolithCount": 0,
+        "boundaryViolationCount": 0,
+        "unusedWsDepCount": 0,
+        "worstFile": {
+          "path": "crates/aetheria-verify/src/mcp_eval.rs",
+          "crate": "aetheria-verify",
+          "loc": 600
+        }
+      }
     }
   ]
 }

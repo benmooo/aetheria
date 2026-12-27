@@ -64,10 +64,10 @@ Welcome to the architectural and technical specification for **Aetheria** — an
 
 ## 5. Hill-Climbing Engine Evaluation
 
-- [Rubric](hill-climb/rubric.md) — Weighted 6-pillar scoring specification (100 points) for QA, core primitives, presentation, agent ergonomics, cross-target packaging, and CI/docs hygiene. Completed **Rubric v1** (`100/100`, Spin 3) and **Rubric v2** (`100/100`, Spin 7); active **Rubric v3** tracks deeper engine craft, autonomous debugging, and release hygiene.
+- [Rubric](hill-climb/rubric.md) — Weighted 6-pillar scoring specification (100 points) for QA, core primitives, presentation, agent ergonomics, cross-target packaging, and CI/docs hygiene. Completed **Rubric v1** (`100/100`, Spin 3), **Rubric v2** (`100/100`, Spin 7), **Rubric v3** (`100/100`, Spin 10), and **Rubric v4** (`100/100`, Spin 15: *Integration, Performance & Live-Loop Reality*).
 - [Ledger](hill-climb/ledger.json) — Machine-readable spin history, pillar scores, and QA telemetry.
 - [Spin 0 Baseline](hill-climb/spins/spin-00-baseline.md) — Initial audit snapshot prior to autonomous hill-climbing spins.
-- `scripts/hill_climb_audit.mjs` + `scripts/hill_climb/` modular audit suite (`--rubric 1|2|3`, `--strict-boundaries`, `--json`, `--record-spin`).
+- `scripts/hill_climb_audit.mjs` + `scripts/hill_climb/` modular audit suite (`--rubric 1|2|3|4`, `--strict-boundaries`, `--json`, `--record-spin`).
 
 ---
 

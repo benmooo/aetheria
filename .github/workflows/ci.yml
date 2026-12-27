@@ -34,8 +34,10 @@ jobs:
             echo "Forbidden rapier2d SIMD feature detected!"
             exit 1
           fi
-      - name: Project QA & strict boundary gate
-        run: node scripts/hill_climb_audit.mjs --rubric 3 --strict-boundaries
+      - name: Project QA & strict boundary gate (Rubric v3 & v4)
+        run: |
+          node scripts/hill_climb_audit.mjs --rubric 3 --strict-boundaries
+          node scripts/hill_climb_audit.mjs --rubric 4 --strict-boundaries
       - name: Check wasm32-unknown-unknown target portability
         run: cargo wasm-check
 
@@ -117,6 +119,8 @@ jobs:
         run: vulkaninfo --summary || true
       - name: Run wgpu Tier-2 headless render suite
         run: cargo test -p aetheria-render --features wgpu-backend
+      - name: Run conditional wgpu GPU pass-timing benchmark
+        run: cargo test -p aetheria-render --features wgpu-backend --test gpu_bench
 
   viewer:
     name: Director Console (viewer/) Build

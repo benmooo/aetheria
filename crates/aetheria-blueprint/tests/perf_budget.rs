@@ -1,4 +1,5 @@
-//! Snapshot size and tick-stability performance budget gate (`ci3.perf_budget_gate`).
+//! Snapshot size, CPU p95/p99 tick-latency, and stability performance budget gate
+//! (`ci3.perf_budget_gate` + `ci4.cpu_gpu_benchmarks`).
 
 #![allow(clippy::disallowed_types)]
 
@@ -7,13 +8,19 @@ use std::time::Instant;
 use aetheria_blueprint::{
     BENCHMARK_LEVEL_ID, BENCHMARK_SEED, build_blueprint_sim, canonical_benchmark_input_script,
 };
-use aetheria_sim::SimRunner;
+use aetheria_sim::{SimRunner, percentile_sorted_us};
 
 /// Maximum allowed serialized snapshot payload size (512 KiB).
 pub const SNAPSHOT_MAX_BYTES: usize = 512 * 1024;
 
 /// Generous debug-mode wall-time ceiling for the 600-tick benchmark step (15 s).
 pub const BENCHMARK_TICK_BUDGET_MS: u128 = 15_000;
+
+/// Debug-safe p95 per-tick CPU budget (50 ms).
+pub const TICK_P95_BUDGET_US: u64 = 50_000;
+
+/// Debug-safe p99 per-tick CPU budget (100 ms).
+pub const TICK_P99_BUDGET_US: u64 = 100_000;
 
 const PERF_BUDGET_TICKS: u64 = 600;
 
@@ -23,10 +30,14 @@ fn perf_budget_snapshot_size_and_tick_stability() {
         .expect("build canonical benchmark sim");
     let script = canonical_benchmark_input_script();
 
+    let mut tick_us: Vec<u64> = Vec::with_capacity(PERF_BUDGET_TICKS as usize);
     let start = Instant::now();
     for _ in 0..PERF_BUDGET_TICKS {
         let frames = script.frames_at(sim.tick());
+        let t0 = Instant::now();
         let report = sim.step(&frames);
+        let dt_us = u64::try_from(t0.elapsed().as_micros()).unwrap_or(u64::MAX);
+        tick_us.push(dt_us);
         assert!(
             report.violations.is_empty(),
             "unexpected invariant violation at tick {}: {:?}",
@@ -36,9 +47,25 @@ fn perf_budget_snapshot_size_and_tick_stability() {
     }
     let elapsed_ms = start.elapsed().as_millis();
 
+    tick_us.sort_unstable();
+    let p50_us = percentile_sorted_us(&tick_us, 50);
+    let p95_us = percentile_sorted_us(&tick_us, 95);
+    let p99_us = percentile_sorted_us(&tick_us, 99);
+    eprintln!(
+        "bench-cpu: {PERF_BUDGET_TICKS} ticks | total={elapsed_ms}ms | p50={p50_us}us | p95={p95_us}us | p99={p99_us}us"
+    );
+
     assert!(
         elapsed_ms <= BENCHMARK_TICK_BUDGET_MS,
         "{PERF_BUDGET_TICKS} benchmark ticks took {elapsed_ms} ms, exceeding budget {BENCHMARK_TICK_BUDGET_MS} ms"
+    );
+    assert!(
+        p95_us <= TICK_P95_BUDGET_US,
+        "tick p95={p95_us}us exceeds budget {TICK_P95_BUDGET_US}us"
+    );
+    assert!(
+        p99_us <= TICK_P99_BUDGET_US,
+        "tick p99={p99_us}us exceeds budget {TICK_P99_BUDGET_US}us"
     );
 
     let snap = sim.capture_snapshot().expect("capture benchmark snapshot");

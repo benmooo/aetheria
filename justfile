@@ -23,6 +23,12 @@ wasm-budget:
 perf-budget:
     cargo test --offline -p aetheria-blueprint --test perf_budget
 
+bench-cpu:
+    cargo test --offline --release -p aetheria-blueprint --test perf_budget -- --nocapture
+
+gpu-bench:
+    cargo test --offline -p aetheria-render --features wgpu-backend --test gpu_bench -- --nocapture
+
 determinism-check:
     cargo run --release --bin aetheria-determinism-check -- --verify scripts/canonical_determinism_hashes.json
 

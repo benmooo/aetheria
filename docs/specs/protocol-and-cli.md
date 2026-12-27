@@ -192,6 +192,11 @@ aetheria studio audit-worktree --role <ROLE> --files <CSV>
 | `ERR_PATH_ESCAPE` | `-32040` | `5` | No | Path attempted `..` traversal or symlink escape outside project root |
 | `ERR_CAPABILITY_DENIED` | `-32041` | `5` | No | Client or Tier-2 script lacked required capability |
 
+### Rubric v4 Live-Loop CLI Additions
+
+- **`aetheria daemon --watch`** — Runs `aetheriad` with `SpecWatcher` polling/monitoring project TOML files, computing `SpecDiffReport` via `SpecHotReloader`, validating atomically, and live-reloading valid changes into active sessions.
+- **`aetheria bench mcp-eval`** — Executes `McpAgentEvalHarness` (`run_mcp_agent_eval`) over `aetheria mcp` stdio/JSON-RPC using either the deterministic replayable `ScriptedDeterministicDriver` or optional `HttpLlmDriver`, emitting `McpEvalReport` (`pass_at_1`, `pass_rate`, `total_retries`, `total_tokens`, per-task turns).
+
 Every diagnostic entry returned in `error.diagnostics[]` or `spec.validate` follows this exact shape:
 
 ```json
