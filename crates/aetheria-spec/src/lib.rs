@@ -17,6 +17,7 @@ pub mod input_map;
 pub mod invariants;
 pub mod levels;
 pub mod manifest;
+pub mod material;
 pub mod prefabs;
 pub mod sprites;
 pub mod tables;
@@ -85,6 +86,12 @@ pub use levels::{
 pub use manifest::{
     ALLOWED_SCRIPT_CAPABILITIES, GameManifest, ProjectBudgets, ProjectInfo, ProjectPaths,
     SUPPORTED_FORMAT_VERSION, ScriptEntry, SimulationConfig, validate_manifest,
+};
+pub use material::{
+    MATERIAL_HASH_DOMAIN, MAX_MATERIAL_ID_LEN, MAX_SHADER_REF_LEN, MaterialAsset,
+    MaterialBlendMode, MaterialError, MaterialFile, MaterialRenderFlags,
+    SHADER_UNIFORM_ALIGNMENT_BYTES, SHADER_UNIFORM_LANES, ShaderUniformBlock, ShaderUniformValue,
+    parse_material_toml, parse_materials_toml,
 };
 pub use prefabs::{
     CompiledPrefab, MAX_PREFAB_INHERITANCE_DEPTH, PrefabDef, PrefabFile, PrefabInheritanceError,

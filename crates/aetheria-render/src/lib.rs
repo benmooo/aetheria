@@ -17,6 +17,7 @@ mod grading;
 mod graph;
 mod interpolate;
 mod lighting2d;
+mod material_registry;
 mod parallax;
 mod particles;
 mod postfx;
@@ -24,6 +25,7 @@ mod presentation;
 mod presenter;
 mod profile;
 mod scene;
+mod skeleton;
 mod sort_batch;
 mod tilemap;
 mod tracks;
@@ -55,6 +57,10 @@ pub use lighting2d::{
     evaluate_normal_lighting, evaluate_normal_lighting_rgba8, evaluate_normal_point_light,
     normalize_normal3,
 };
+pub use material_registry::{
+    MATERIAL_REGISTRY_HASH_DOMAIN, MaterialRegistry, MaterialRegistryError, PackedUniformBlock,
+    PackedUniformField, RegisteredMaterial, ShaderUniformBinding, blend_mode_for,
+};
 pub use parallax::{ParallaxLayer, ParallaxStack};
 pub use particles::{DEFAULT_PARTICLE_CAPACITY, Particle, ParticleRingBuffer};
 pub use postfx::{BloomConfig, PostFxConfig, TonemapOperator};
@@ -70,6 +76,10 @@ pub use profile::{
 pub use scene::{
     AtlasRegion, FONT_ATLAS_HEIGHT, FONT_ATLAS_WIDTH, GpuLight2D, GpuOccluder2D, LightingConfig,
     RenderScene, SceneLight2D, ShadowOccluder2D, SpriteAtlas,
+};
+pub use skeleton::{
+    Bone2D, EvaluatedBone, Skeleton2D, SkeletonError, SkeletonPose, TwoBoneIk2D,
+    evaluate_skeleton_2d,
 };
 pub use sort_batch::{
     BatchSortReport, DrawBatch, RenderSortKey, SortableDrawItem, sort_and_batch_draws,

@@ -164,7 +164,7 @@ impl McpServer {
                 || (meta.name == "audio.inspect"
                     && self.default_project != EMBEDDED_BLUEPRINT_URI
                     && !obj.contains_key("table_toml"))
-                || (meta.name == "ui.validate"
+                || ((meta.name == "ui.validate" || meta.name == "ui.inspect")
                     && self.default_project != EMBEDDED_BLUEPRINT_URI
                     && !obj.contains_key("screen_toml"))
                 || (meta.name == "asset.ingest"

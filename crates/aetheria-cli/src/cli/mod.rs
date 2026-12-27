@@ -4,6 +4,7 @@
 mod args;
 mod dispatch_core;
 mod dispatch_ext;
+mod ui_dispatch;
 
 pub use args::{
     AssetCommand, AudioCommand, BenchCommand, Cli, DEFAULT_IDLE_TTL_SECS, DEFAULT_SOCKET_PATH,

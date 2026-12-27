@@ -10,6 +10,7 @@ mod registry;
 mod schemas;
 mod sim_params;
 mod spec_params;
+mod ui_inspect_params;
 mod verify_params;
 
 pub use audio_ui_params::{
@@ -47,6 +48,12 @@ pub use spec_params::{
     SpecGuardrailsParams, SpecGuardrailsResult, SpecReloadParams, SpecReloadResult,
     SpecSchemaParams, SpecSchemaResult, SpecValidateParams, SpecValidateResult,
     StudioAuditWorktreeParams, StudioAuditWorktreeResult,
+};
+pub use ui_inspect_params::{
+    UiInspectParams, UiInspectResult, UiInspectScrollViewState, UiInspectSliderState,
+    UiInspectTextInputState, UiInspectViewport, UiInspectWidgetBounds, UiInspectWidgetState,
+    UiInteractiveWidgetKind, UiInteractiveWidgetSpec, UiScrollViewSpec, UiSliderSpec,
+    UiTextInputSpec, UiWidgetAction,
 };
 pub use verify_params::{
     VerifyFarmMergeParams, VerifyFarmMergeResult, VerifyFarmShardParams, VerifyFarmShardResult,

@@ -12,6 +12,7 @@ pub mod schema;
 pub mod shaping;
 pub mod tween;
 pub mod validate;
+pub mod widgets_interactive;
 
 #[cfg(test)]
 mod tests;
@@ -41,6 +42,10 @@ pub use tween::{
 pub use validate::{
     UiDiagnostic, UiDiagnosticCode, UiDiagnosticSeverity, UiValidationConfig, UiValidationReport,
     validate_ui_screen,
+};
+pub use widgets_interactive::{
+    ScrollAxis, ScrollView, ScrollViewEvent, ScrollbarThumb, Slider, SliderEvent,
+    SliderOrientation, TextInput, TextInputEvent, UiSliderAction, UiTextAction,
 };
 
 /// Returns this crate's canonical workspace name.

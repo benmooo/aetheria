@@ -8,6 +8,8 @@
 
 pub mod adaptive;
 pub mod backend;
+pub mod bus_graph;
+pub mod bus_graph_types;
 #[cfg(feature = "audio-codecs")]
 pub mod codecs;
 pub mod dsp;
@@ -17,6 +19,7 @@ pub mod priority;
 pub mod schema;
 pub mod snapshots;
 pub mod streaming;
+pub mod synth;
 pub mod wav;
 
 pub use adaptive::{
@@ -26,6 +29,11 @@ pub use adaptive::{
 pub use backend::{
     AudioBackend, AudioBus, AudioError, AudioPlayRequest, NullAudioBackend, RecordedAudioEvent,
     VoiceHandle,
+};
+pub use bus_graph::{
+    AudioBusGraph, AudioBusGraphError, AudioBusGraphSummary, AudioBusNode, AudioBusSend,
+    DEFAULT_BGM_BUS_GAIN, DEFAULT_MASTER_BUS_GAIN, DEFAULT_SFX_BUS_GAIN, DEFAULT_UI_BUS_GAIN,
+    MAX_BUS_GAIN,
 };
 #[cfg(feature = "audio-codecs")]
 pub use codecs::{DecodedAudioPcm, decode_audio_bytes};
@@ -53,6 +61,10 @@ pub use streaming::SymphoniaStreamReader;
 pub use streaming::{
     AudioStreamSource, DEFAULT_RING_CAPACITY_FRAMES, DEFAULT_STREAM_CHUNK_FRAMES,
     RingBufferedBgmStream, StreamingAudioTrack, WavChunkStreamReader,
+};
+pub use synth::{
+    AdsrEnvelope, MAX_SYNTH_DURATION_MS, MAX_SYNTH_GAIN, MAX_SYNTH_SAMPLE_RATE,
+    MIN_SYNTH_SAMPLE_RATE, ProceduralSynth, SynthWaveform, SynthesizedClip,
 };
 pub use wav::{WavError, WavFormat, WavInfo, parse_wav_header, wav_pcm_bytes};
 

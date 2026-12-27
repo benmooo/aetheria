@@ -10,6 +10,8 @@ mod qa_audit_ops;
 mod sim_ops;
 mod spec_diff_query_ops;
 mod spec_ops;
+mod ui_inspect_ops;
+mod ui_inspect_widgets;
 mod verify_ops;
 
 use std::collections::BTreeMap;
@@ -166,6 +168,7 @@ impl SessionManager {
             "audio.inspect" => to_val(self.audio_inspect(parse_params(params)?)?),
             // ui.*
             "ui.validate" => to_val(self.ui_validate(parse_params(params)?)?),
+            "ui.inspect" => to_val(self.ui_inspect(parse_params(params)?)?),
             // asset.* (Horizon 6)
             "asset.ingest" => to_val(crate::h6_h7::handle_asset_ingest(parse_params(params)?)?),
             // bench.* (Horizon 6)

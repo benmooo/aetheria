@@ -150,9 +150,9 @@ pub enum TopCommand {
         #[command(subcommand)]
         command: AudioCommand,
     },
-    /// Declarative UI layout, i18n, and occlusion validation (`ui.*`).
+    /// Declarative UI layout, i18n, and stateful interactive widget inspection (`ui.*`).
     Ui {
-        /// UI subcommand (`validate`).
+        /// UI subcommand (`validate`, `inspect`).
         #[command(subcommand)]
         command: UiCommand,
     },
@@ -330,6 +330,36 @@ pub enum AudioCommand {
 pub enum UiCommand {
     /// Validate `ui/*.toml` layout bounds, i18n keys, focus graph, and safe-zone occlusion.
     Validate {
+        /// Optional relative path to a single UI screen TOML inside `--project`.
+        #[arg(long)]
+        screen: Option<String>,
+        /// Optional relative directory inside `--project` containing `*.toml` UI screens.
+        #[arg(long)]
+        ui_dir: Option<String>,
+        /// Optional inline `ui/*.toml` screen content.
+        #[arg(long)]
+        screen_toml: Option<String>,
+        /// Optional inline primary locale TOML content.
+        #[arg(long)]
+        locale_toml: Option<String>,
+        /// Optional relative path to primary locale TOML inside `--project`.
+        #[arg(long)]
+        locale: Option<String>,
+        /// Optional viewport width in pixels.
+        #[arg(long)]
+        viewport_w: Option<u32>,
+        /// Optional viewport height in pixels.
+        #[arg(long)]
+        viewport_h: Option<u32>,
+        /// Optional serialized JSON data context string for dynamic bindings.
+        #[arg(long)]
+        context_json: Option<String>,
+        /// Optional JSON parameters object (flags override matching keys).
+        #[command(flatten)]
+        args: ParamsArg,
+    },
+    /// Solve UI layout and apply stateful ScrollView/TextInput/Slider interactions.
+    Inspect {
         /// Optional relative path to a single UI screen TOML inside `--project`.
         #[arg(long)]
         screen: Option<String>,

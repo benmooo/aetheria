@@ -11,11 +11,11 @@ use super::{
     PerceiveFrameParams, QaAuditParams, ReplayInspectParams, ReplayRecordParams,
     ReplayVerifyParams, ScriptInspectParams, ScriptReloadParams, SliceCompareParams,
     SliceExportParams, SpecDiffParams, SpecGuardrailsParams, SpecReloadParams, SpecSchemaParams,
-    SpecValidateParams, StudioAuditWorktreeParams, UiValidateParams, VerifyFarmMergeParams,
-    VerifyFarmShardParams, VerifyInvariantsParams, VerifyMinimizeParams, VerifyPlaytestParams,
-    VerifyReachabilityParams, VerifySweepParams, WorldBatchParams, WorldDiffParams, WorldIdParams,
-    WorldLoadParams, WorldQueryFilteredParams, WorldRewindParams, WorldRunParams,
-    WorldSnapshotParams, WorldStepParams, WorldTraceParams,
+    SpecValidateParams, StudioAuditWorktreeParams, UiInspectParams, UiValidateParams,
+    VerifyFarmMergeParams, VerifyFarmShardParams, VerifyInvariantsParams, VerifyMinimizeParams,
+    VerifyPlaytestParams, VerifyReachabilityParams, VerifySweepParams, WorldBatchParams,
+    WorldDiffParams, WorldIdParams, WorldLoadParams, WorldQueryFilteredParams, WorldRewindParams,
+    WorldRunParams, WorldSnapshotParams, WorldStepParams, WorldTraceParams,
 };
 
 /// Generates a deterministic map of dotted command name -> JSON Schema 2020-12 input schema.
@@ -81,6 +81,7 @@ pub fn command_schemas() -> BTreeMap<String, Value> {
 
     insert_schema!("audio.inspect", AudioInspectParams);
     insert_schema!("ui.validate", UiValidateParams);
+    insert_schema!("ui.inspect", UiInspectParams);
 
     insert_schema!("asset.ingest", crate::h6_h7::AssetIngestParams);
     insert_schema!("bench.agent", crate::h6_h7::BenchAgentParams);

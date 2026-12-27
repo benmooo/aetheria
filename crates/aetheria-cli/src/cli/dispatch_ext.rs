@@ -13,7 +13,7 @@ use crate::transport::StdoutFrameWriter;
 
 use super::args::{
     AssetCommand, AudioCommand, BenchCommand, NetCommand, QaCommand, SliceCommand, StudioCommand,
-    TopCommand, UiCommand,
+    TopCommand,
 };
 use super::dispatch_core::{emit_error, exit_code_from_protocol, run_direct};
 
@@ -132,57 +132,9 @@ pub(super) fn dispatch_ext_command(
                 run_direct(sessions, caps, project, json_mode, "audio.inspect", &raw)
             }
         },
-        TopCommand::Ui { command } => match command {
-            UiCommand::Validate {
-                screen,
-                ui_dir,
-                screen_toml,
-                locale_toml,
-                locale,
-                viewport_w,
-                viewport_h,
-                context_json,
-                args,
-            } => {
-                let mut params: Value = match serde_json::from_str(&args.params) {
-                    Ok(v) => v,
-                    Err(err) => {
-                        let proto =
-                            ProtocolError::invalid_params(format!("Invalid --params JSON: {err}"));
-                        emit_error(json_mode, &proto);
-                        return exit_code_from_protocol(proto.cli_exit_code);
-                    }
-                };
-                if let Some(obj) = params.as_object_mut() {
-                    if let Some(v) = screen {
-                        obj.insert("screen_path".to_string(), Value::String(v));
-                    }
-                    if let Some(v) = ui_dir {
-                        obj.insert("ui_dir".to_string(), Value::String(v));
-                    }
-                    if let Some(v) = screen_toml {
-                        obj.insert("screen_toml".to_string(), Value::String(v));
-                    }
-                    if let Some(v) = locale_toml {
-                        obj.insert("locale_toml".to_string(), Value::String(v));
-                    }
-                    if let Some(v) = locale {
-                        obj.insert("locale_path".to_string(), Value::String(v));
-                    }
-                    if let Some(v) = viewport_w {
-                        obj.insert("viewport_w".to_string(), Value::from(v));
-                    }
-                    if let Some(v) = viewport_h {
-                        obj.insert("viewport_h".to_string(), Value::from(v));
-                    }
-                    if let Some(v) = context_json {
-                        obj.insert("context_json".to_string(), Value::String(v));
-                    }
-                }
-                let raw = serde_json::to_string(&params).unwrap_or_else(|_| "{}".to_string());
-                run_direct(sessions, caps, project, json_mode, "ui.validate", &raw)
-            }
-        },
+        TopCommand::Ui { command } => {
+            super::ui_dispatch::dispatch_ui_command(sessions, caps, project, json_mode, command)
+        }
         TopCommand::Asset { command } => match command {
             AssetCommand::Ingest {
                 input,

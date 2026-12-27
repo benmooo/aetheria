@@ -252,7 +252,7 @@ pub(super) fn run_direct(
             || (method == "audio.inspect"
                 && default_project != EMBEDDED_BLUEPRINT_URI
                 && !obj.contains_key("table_toml"))
-            || (method == "ui.validate"
+            || ((method == "ui.validate" || method == "ui.inspect")
                 && default_project != EMBEDDED_BLUEPRINT_URI
                 && !obj.contains_key("screen_toml"))
             || (method == "asset.ingest"

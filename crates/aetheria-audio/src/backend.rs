@@ -46,6 +46,9 @@ pub enum AudioError {
     /// Audio bytes failed format validation.
     #[error("invalid audio format: {0}")]
     InvalidFormat(#[from] WavError),
+    /// A synthesis, routing, or configuration parameter failed validation.
+    #[error("invalid audio parameter: {0}")]
+    InvalidParameter(String),
     /// Backend-specific runtime error.
     #[error("audio backend error: {0}")]
     Backend(String),

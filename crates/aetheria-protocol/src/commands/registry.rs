@@ -375,7 +375,7 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         false,
         "Validate tables/audio.toml, asset refs, buses, voice caps, and playback dry-run log."
     ),
-    // ui (1) — Horizon 4
+    // ui (2) — Horizon 4 + stateful interactive inspection
     cmd_meta!(
         "ui",
         "ui.validate",
@@ -383,6 +383,14 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         Capability::Read,
         false,
         "Validate ui/*.toml layout bounds, i18n keys, focus graph, and gameplay safe-zone occlusion."
+    ),
+    cmd_meta!(
+        "ui",
+        "ui.inspect",
+        "aetheria_ui_inspect",
+        Capability::Read,
+        false,
+        "Solve UI layout and inspect stateful ScrollView, TextInput, and Slider interactions."
     ),
     // asset (1) — Horizon 6
     cmd_meta!(
